@@ -847,6 +847,10 @@ void DeskLink::noteLine(const QByteArray &line)
             emit remoteDeskProfile(raw);
         return;
     }
+    if (line == "rstart") {
+        if (weHost_) emit remoteReconnect();
+        return;
+    }
     if (line == "psrst") {
         emit remotePsReset();
         return;
@@ -891,6 +895,16 @@ void DeskLink::noteLine(const QByteArray &line)
             hostProto_ = proto;
             hostRig_ = label;
             emit remoteRig(proto, label);
+            publish();
+        }
+        return;
+    }
+    if (line.startsWith("rhealth ")) {
+        bool ok = false;
+        const int h = line.mid(8).trimmed().toInt(&ok);
+        if (ok && h >= 0 && h <= 3 && h != hostHealth_) {
+            hostHealth_ = h;
+            emit remoteRadioHealth(h);
             publish();
         }
         return;
@@ -1398,6 +1412,12 @@ void DeskLink::requestRemotePsReset()
     sendLine("psrst");
 }
 
+void DeskLink::requestRemoteReconnect()
+{
+    if (!deskSide()) return;
+    sendLine("rstart");
+}
+
 void DeskLink::requestRemotePsArm(bool on)
 {
     if (!deskSide()) return;
@@ -1420,6 +1440,12 @@ void DeskLink::sendRig(int protocol, const QString &label)
     safe.replace(QLatin1Char('\r'), QLatin1Char(' '));
     sendLine("rig " + QByteArray::number(protocol)
              + (safe.isEmpty() ? QByteArray() : " " + safe.toUtf8()));
+}
+
+void DeskLink::sendRadioHealth(int health)
+{
+    if (!peer_ || !weHost_) return;
+    sendLine("rhealth " + QByteArray::number(std::clamp(health, 0, 3)));
 }
 
 void DeskLink::sendAdcCount(int n)
@@ -1748,11 +1774,14 @@ void DeskLink::closePeer(const QString &why)
     peerName_.clear();
     const bool hadRig = hostProto_ != 0 || !hostRig_.isEmpty();
     const bool hadAdc = hostAdc_ != 0;
+    const bool hadHealth = hostHealth_ != 0;
+    hostHealth_ = 0;
     hostProto_ = 0;
     hostRig_.clear();
     hostAdc_ = 0;
     if (hadRig) emit remoteRig(0, {});
     if (hadAdc) emit remoteAdc(0);
+    if (hadHealth) emit remoteRadioHealth(0);
     rxBuf_.clear();
     lastRxMs_ = -1;
     pumpTimer_->stop();

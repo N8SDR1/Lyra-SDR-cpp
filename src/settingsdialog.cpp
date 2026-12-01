@@ -4979,6 +4979,31 @@ QWidget *SettingsDialog::buildHardwareTab() {
         form->addRow(radioBox);
     }
 
+    // Radio-lost timeout (MainWindow::tickRadioWatch).  After 15 s with no
+    // packets the status bar turns amber; after this many seconds the radio
+    // is declared lost, the session closes and CAT answers only PS0;.
+    {
+        auto *lost = new QSpinBox(page);
+        lost->setRange(20, 60);
+        lost->setSuffix(tr(" s"));
+        lost->setValue(std::clamp(QSettings().value(
+            QStringLiteral("radio/lostTimeoutSecs"), 30).toInt(), 20, 60));
+        lost->setToolTip(tr(
+            "How long the radio may send nothing before Lyra treats it as "
+            "lost (powered off, cable pulled, network down).\n\n"
+            "After 15 s of silence the status bar shows \"Radio not "
+            "responding\". At this limit Lyra closes the session, any "
+            "transmission is dropped, CAT clients see the radio as off "
+            "(PS0;), and a remote desk is told. Press Start to reconnect.\n\n"
+            "Raise it if a busy or slow network gives false alarms."));
+        connect(lost, qOverload<int>(&QSpinBox::valueChanged), this,
+                [](int v) {
+                    QSettings().setValue(
+                        QStringLiteral("radio/lostTimeoutSecs"), v);
+                });
+        form->addRow(tr("Radio lost after:"), lost);
+    }
+
     // #199 — filter-board enable + OC readout + OC editor moved to the
     // "Filters / BCD" tab (buildFiltersBcdTab); the Hardware tab was full.
 

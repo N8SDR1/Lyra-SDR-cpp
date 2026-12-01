@@ -85,6 +85,13 @@ public:
     bool start();   // open port; false on failure
     void stop();    // close port
 
+    // Radio state from MainWindow (covers both P1 and P2).  running drives
+    // the PS power-status reply.  lost = the radio went silent mid-session:
+    // like a Kenwood that has been switched off, CAT then answers only PS
+    // (PS0;) and stays silent for everything else, so the client sees
+    // "rig not responding" instead of stale frequency/mode.
+    void setRadioState(bool running, bool lost);
+
 signals:
     void enabledChanged(bool on);
     void statusMessage(const QString &msg);
@@ -131,6 +138,8 @@ private:
     int       tcpPort_   = 60000;
     RigModel  model_     = RigModel::Ts480;
     int       aiMode_    = 0;        // Kenwood Auto-Information level (0..4)
+    bool      radioRunning_ = false; // either wire path live (MainWindow)
+    bool      radioLost_    = false; // radio went silent mid-session
 
     static constexpr int kRxBufCap = 4096;
 };

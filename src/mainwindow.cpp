@@ -1440,6 +1440,16 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         };
         st->postDeskPsPlot(unpack(0), unpack(128), unpack(256), unpack(384));
     });
+    // Desk asked to start the host radio (Reconnect radio).  Receive only:
+    // Start never keys the transmitter.  Ignored while a radio is running
+    // or a connect attempt is already in progress.
+    connect(desk_, &DeskLink::remoteReconnect, this, [this]() {
+        if (!desk_ || !desk_->isHost() || radioRunning()) return;
+        if (connWatchdog_ && connWatchdog_->isActive()) return;
+        statusBar()->showMessage(
+            tr("Remote desk asked to reconnect the radio…"), 8000);
+        onStartStop();
+    });
     connect(desk_, &DeskLink::remotePsReset, this, [this]() {
         if (!desk_ || !desk_->isHost()) return;
         if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_))
@@ -1483,6 +1493,8 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
             rx->clearDeskSpectrumRx2();
         if (desk_) desk_->setLocalSidetone(false);
     });
+    connect(desk_, &DeskLink::remoteRadioHealth, this,
+            [this](int) { updateConnState(); });
     connect(desk_, &DeskLink::remoteRig, this, [this](int protocol, const QString &) {
         if (frontEnd_) frontEnd_->setDeskProtocol(protocol);
         if (p2Bridge_ && protocol != 2 && !p2Bridge_->isRunning())
@@ -1864,6 +1876,8 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     });
     connect(desk_, &DeskLink::peerReady, this, [this]() {
         if (!desk_ || !desk_->isHost()) return;
+        radioHealthSent_ = -1;   // new peer — send the current radio health
+        pushRadioHealth();
         auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
         auto *rx = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
         // Pitch before the DDS, so the desk's first carrier paint
@@ -2242,6 +2256,12 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         });
         catServers_.append(cat);
     }
+    // Radio-lost monitor (see tickRadioWatch).  1 Hz, always running —
+    // it idles cheaply while no radio is connected.
+    radioWatch_ = new QTimer(this);
+    radioWatch_->setInterval(1000);
+    connect(radioWatch_, &QTimer::timeout, this, &MainWindow::tickRadioWatch);
+    radioWatch_->start();
     // A TCI client's "start;" (SDRLogger+ sends one on every connect) must
     // only start a stopped radio.  onStartStop() toggles, so the check has
     // to cover BOTH wire paths — it used to look at the Protocol 1 stream
@@ -4329,8 +4349,20 @@ void MainWindow::buildToolbar() {
     startStopAction_ = tb->addAction(tr("▶  Start"));
     startStopAction_->setToolTip(
         tr("Connect to the radio and start streaming (and stop it)."));
-    connect(startStopAction_, &QAction::triggered,
-            this, &MainWindow::onStartStop);
+    connect(startStopAction_, &QAction::triggered, this, [this]() {
+        // Remote desk: the button is shown only as Reconnect radio (the
+        // shack's radio is lost or stopped).  Ask the host to start it.
+        if (desk_ && desk_->attached() && !desk_->isHost() && !radioRunning()) {
+            const int hh = desk_->hostRadioHealth();
+            if (hh == 2 || hh == 3) {
+                desk_->requestRemoteReconnect();
+                statusBar()->showMessage(
+                    tr("Asked the shack to reconnect the radio…"), 8000);
+            }
+            return;
+        }
+        onStartStop();
+    });
     // Grab the backing toolbar button so updateConnState() can tint it
     // green (Start / stopped) vs red (Stop / running).
     startStopBtn_ = qobject_cast<QToolButton *>(
@@ -5188,6 +5220,11 @@ void MainWindow::beginConnect(const QString &preferIp) {
         return;
     }
     connectInFlight_ = true;
+    // A fresh connect attempt ends a declared "radio lost" state.
+    if (radioHealth_ != RadioHealth::Ok) {
+        radioHealth_ = RadioHealth::Ok;
+        pushRadioHealth();
+    }
     // Arm the "radio never answered" watchdog for this attempt. It's cancelled
     // by updateConnState() the moment either wire path reports running, or by
     // a manual Stop; on timeout it tells the operator the radio wasn't found
@@ -5387,6 +5424,99 @@ void MainWindow::disarmConnWatchdog() {
     if (connWatchdog_) connWatchdog_->stop();
 }
 
+namespace {
+constexpr int kRadioWarnSecs = 15;   // amber "not responding"
+int radioLostSecs() {
+    return std::clamp(QSettings().value(
+        QStringLiteral("radio/lostTimeoutSecs"), 30).toInt(), 20, 60);
+}
+} // namespace
+
+void MainWindow::tickRadioWatch() {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    const bool p1Running = st && st->isRunning();
+    const bool p2Running = p2Bridge_ && p2Bridge_->isRunning();
+    const bool deskRole = desk_ && desk_->attached() && !desk_->isHost();
+    if ((!p1Running && !p2Running) || deskRole) {
+        // Nothing to watch.  A "not responding" warning clears; a declared
+        // loss stays until the operator reconnects (beginConnect clears it).
+        radioWatchArmed_ = false;
+        radioSilentTicks_ = 0;
+        if (radioHealth_ == RadioHealth::Warn) {
+            radioHealth_ = RadioHealth::Ok;
+            updateConnState();
+        }
+        return;
+    }
+    const quint64 count = p2Running
+        ? p2Bridge_->radioPacketCount()
+        : static_cast<quint64>(st->totalDatagrams());
+    if (!radioWatchArmed_ || count != radioWatchLast_) {
+        radioWatchArmed_ = true;
+        radioWatchLast_ = count;
+        radioSilentTicks_ = 0;
+        if (radioHealth_ != RadioHealth::Ok) {
+            if (radioHealth_ == RadioHealth::Warn)
+                qInfo("[radio] packets from the radio resumed");
+            radioHealth_ = RadioHealth::Ok;
+            updateConnState();
+        }
+        return;
+    }
+    ++radioSilentTicks_;
+    if (radioSilentTicks_ < kRadioWarnSecs) return;
+    const int lostSecs = radioLostSecs();
+    if (radioSilentTicks_ >= lostSecs) {
+        declareRadioLost();
+        return;
+    }
+    if (radioHealth_ != RadioHealth::Warn)
+        qWarning("[radio] no packets from the radio for %d s", radioSilentTicks_);
+    radioHealth_ = RadioHealth::Warn;
+    updateConnState();   // refreshes the seconds counter in the status text
+}
+
+void MainWindow::declareRadioLost() {
+    const int secs = radioSilentTicks_;
+    qWarning("[radio] no packets from the radio for %d s — radio lost, "
+             "closing the session", secs);
+    radioHealth_ = RadioHealth::Lost;
+    radioSilentTicks_ = 0;
+    radioWatchArmed_ = false;
+    // Close the session cleanly (drops MOX/PTT) so Start reconnects from
+    // scratch — a radio that was power-cycled won't resume streaming to
+    // the old session anyway.
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (p2Bridge_ && p2Bridge_->isRunning())
+        p2Bridge_->close();
+    else if (st && st->isRunning())
+        st->close();
+    updateConnState();
+    statusBar()->showMessage(
+        tr("The radio stopped responding (no data for %1 s). Check its power "
+           "and network cable, then press Start to reconnect.").arg(secs),
+        30000);
+}
+
+void MainWindow::pushRadioHealth() {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    const bool anyRunning = (st && st->isRunning()) ||
+                            (p2Bridge_ && p2Bridge_->isRunning());
+    const bool lost = radioHealth_ == RadioHealth::Lost;
+    for (auto *cat : std::as_const(catServers_))
+        cat->setRadioState(anyRunning, lost);
+    // Desk value: 0 ok, 1 not responding, 2 lost, 3 stopped (nothing
+    // running, not lost).  3 lets the desk offer Reconnect radio.
+    const int h = lost ? 2
+                : radioHealth_ == RadioHealth::Warn ? 1
+                : anyRunning ? 0 : 3;
+    if (desk_ && desk_->attached() && desk_->isHost()
+            && h != radioHealthSent_) {
+        desk_->sendRadioHealth(h);
+        radioHealthSent_ = h;
+    }
+}
+
 void MainWindow::updateConnState() {
     auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
     const bool running   = st && st->isRunning();
@@ -5401,8 +5531,15 @@ void MainWindow::updateConnState() {
                                              : tr("▶  Start"));
     }
     const bool deskRole = desk_ && desk_->attached() && !desk_->isHost();
-    const bool hideLocalStart = deskRole && !anyRunning;
+    // On a remote desk the button only appears as Reconnect radio, when
+    // the shack's radio is lost (2) or stopped (3).
+    const int deskHostHealth = deskRole ? desk_->hostRadioHealth() : 0;
+    const bool deskReconnect = deskRole && !anyRunning
+                               && (deskHostHealth == 2 || deskHostHealth == 3);
+    const bool hideLocalStart = deskRole && !anyRunning && !deskReconnect;
     if (startStopAction_) {
+        if (deskReconnect)
+            startStopAction_->setText(tr("↻  Reconnect radio"));
         startStopAction_->setEnabled(!hideLocalStart);
         startStopAction_->setVisible(!hideLocalStart);
     }
@@ -5411,7 +5548,10 @@ void MainWindow::updateConnState() {
         // (it says "Stop") — the colour signals the ACTION the click does.
         startStopBtn_->setVisible(!hideLocalStart);
         startStopBtn_->setEnabled(!hideLocalStart);
-        startStopBtn_->setToolTip(deskRole
+        startStopBtn_->setToolTip(deskReconnect
+            ? tr("Ask the shack PC to start its radio again. Receive only; "
+                 "it does not transmit.")
+            : deskRole
             ? tr("This desk uses the shack radio. Detach to start a radio here.")
             : QString());
         startStopBtn_->setStyleSheet(
@@ -5423,7 +5563,17 @@ void MainWindow::updateConnState() {
         // The P1 stream and the P2 bridge are mutually exclusive; show
         // whichever is live (Saturn sessions are tagged so the operator
         // knows which wire path is up).
-        if (running && st)
+        const bool warn = radioHealth_ == RadioHealth::Warn
+                          && (running || p2Running);
+        const bool lost = radioHealth_ == RadioHealth::Lost
+                          && !running && !p2Running;
+        const int hostHealth = deskRole ? desk_->hostRadioHealth() : 0;
+        if (warn)
+            connStatus_->setText(
+                tr("Radio not responding (%1 s)…").arg(radioSilentTicks_));
+        else if (lost)
+            connStatus_->setText(tr("Radio lost — press Start to reconnect"));
+        else if (running && st)
             connStatus_->setText(tr("Connected to %1").arg(st->targetIp()));
         else if (p2Running) {
             // Show the resolved marketed model (BrickSDR, Saturn, …) rather
@@ -5437,15 +5587,29 @@ void MainWindow::updateConnState() {
             const QString who = desk_->peerName().isEmpty()
                 ? desk_->savedHostName() : desk_->peerName();
             const QString rig = desk_->hostRigLabel();
-            connStatus_->setText(rig.isEmpty()
-                ? tr("Host rig · %1").arg(who)
-                : tr("Host rig · %1 · %2").arg(who, rig));
+            if (hostHealth == 2)
+                connStatus_->setText(
+                    tr("Host rig · %1 · radio lost (not responding)").arg(who));
+            else if (hostHealth == 1)
+                connStatus_->setText(
+                    tr("Host rig · %1 · radio not responding…").arg(who));
+            else if (hostHealth == 3)
+                connStatus_->setText(
+                    tr("Host rig · %1 · radio stopped").arg(who));
+            else
+                connStatus_->setText(rig.isEmpty()
+                    ? tr("Host rig · %1").arg(who)
+                    : tr("Host rig · %1 · %2").arg(who, rig));
         }
         else
             connStatus_->setText(tr("Disconnected"));
         // Green = connected, cyan = the shack's radio, red = disconnected.
         connStatus_->setStyleSheet(
-            (running || p2Running)
+            (warn || hostHealth == 1)
+                ? QStringLiteral("QLabel{color:#f0c040;font-weight:bold;}")
+            : (lost || hostHealth == 2)
+                ? QStringLiteral("QLabel{color:#e53935;font-weight:bold;}")
+            : (running || p2Running)
                 ? QStringLiteral("QLabel{color:#4caf50;font-weight:bold;}")
                 : deskRole
                     ? QStringLiteral("QLabel{color:#7ec8e3;font-weight:bold;}")
@@ -5466,6 +5630,7 @@ void MainWindow::updateConnState() {
         deskMenuShown_ = deskRole;
         rebuildRigMenu();
     }
+    pushRadioHealth();
 }
 
 void MainWindow::updateTciStatus() {

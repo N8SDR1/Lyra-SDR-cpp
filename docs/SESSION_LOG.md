@@ -4,6 +4,17 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-01 — v0.25.49 Double Double RELEASED (radio lost, CAT PS0;, desk Reconnect radio)
+
+From W9JSW: CAT kept answering an amp after the radio dropped, and the
+remote desk had no status and no way back. Lyra now counts radio packets
+each second (P1 datagrams, P2 status packets): amber at 15 s, lost at
+Settings → Hardware → Radio lost after (20–60 s, default 30), which closes
+the session. CAT `PS` answers on P1 and P2; while lost only `PS0;`, AI
+clients get `PS0;`/`PS1;`. Desk gets `rhealth` 0–3 and a Reconnect radio
+button (`rstart`, receive only). Commits `7bd12f2`, `5a8a5d0`. Star name
+stays **Double Double**. Tag `v0.25.49`. QRV-service tree left unstaged.
+
 ## 2026-11-27 — v0.25.48 Double Double RELEASED (HamQSL hourly, PROP 80–10, Settings lazy tabs)
 
 Solar / PROP: HamQSL fetch every 60 minutes; heat-map chips 80–10 m only

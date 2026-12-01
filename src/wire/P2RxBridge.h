@@ -129,6 +129,10 @@ public:
     // Resolved marketed-model display name for the connection banner
     // (e.g. "BrickSDR", "Saturn (ANAN G2)"); empty until a session opens.
     QString modelLabel() const { return modelLabel_; }
+    // Count of status packets received from the radio since construction.
+    // The radio sends status about 5 times a second in RX, so a count that
+    // stops moving means the radio has gone silent (radio-lost monitor).
+    quint64 radioPacketCount() const { return radioPackets_; }
 
     // Live telemetry in real units, converted from the radio's HP
     // status stream with the ACTIVE hardware profile's constants
@@ -386,6 +390,7 @@ private:
     QString    deskAntExt1_;
     int        adcOverloadTier_ = 0;
     int        adcOverloadMask_ = 0;
+    quint64    radioPackets_ = 0;   // status packets seen (radio-lost monitor)
     int        adc1Peak_ = 0;
     int        adc2Peak_ = 0;
     int        overloadDecayPackets_ = 0;
