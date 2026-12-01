@@ -377,6 +377,18 @@ QByteArray CatServer::dispatch(const QByteArray &c) {
         return QByteArray("ID")
              + (model_ == RigModel::Ts2000 ? "019" : "020") + ";";
 
+    // Power status first — it is the one command a switched-off rig still
+    // answers, and PS1 must work while the radio is lost (reconnect).
+    if (id == "PS") {
+        if (rd)
+            return QByteArray("PS") + (radioRunning_ && !radioLost_ ? "1" : "0")
+                 + ";";
+        if (arg.startsWith('1')) emit startRequested();
+        else                     emit stopRequested();
+        return {};
+    }
+    if (radioLost_) return {};   // radio gone: no reply, like a rig that's off
+
     if (id == "IF") return buildIf();
 
     if (id == "FA") {
@@ -421,16 +433,6 @@ QByteArray CatServer::dispatch(const QByteArray &c) {
     if (id == "FR") return rd ? QByteArray("FR0;") : QByteArray();   // RX = VFO A
     if (id == "FT") return rd ? QByteArray("FT0;") : QByteArray();   // split: stub
 
-    if (id == "PS") {
-        if (rd)
-            return QByteArray("PS") + ((stream_ && stream_->isRunning()) ? "1"
-                                                                         : "0")
-                 + ";";
-        if (arg.startsWith('1')) emit startRequested();
-        else                     emit stopRequested();
-        return {};
-    }
-
     if (id == "AI") {
         if (rd) return QByteArray("AI") + QByteArray::number(aiMode_) + ";";
         aiMode_ = std::clamp(arg.toInt(), 0, 4);
@@ -452,8 +454,19 @@ QByteArray CatServer::dispatch(const QByteArray &c) {
 }
 
 void CatServer::onRadioChanged() {
-    if (aiMode_ > 0 && running())
+    if (aiMode_ > 0 && running() && !radioLost_)
         broadcast(buildIf());
+}
+
+void CatServer::setRadioState(bool runningNow, bool lost) {
+    const bool wasOn = radioRunning_ && !radioLost_;
+    radioRunning_ = runningNow;
+    radioLost_    = lost;
+    const bool isOn = radioRunning_ && !radioLost_;
+    // Auto-information clients hear about the power change unprompted,
+    // the way a Kenwood reports PS when it's switched on or off.
+    if (wasOn != isOn && aiMode_ > 0 && running())
+        broadcast(isOn ? QByteArray("PS1;") : QByteArray("PS0;"));
 }
 
 } // namespace lyra::cat

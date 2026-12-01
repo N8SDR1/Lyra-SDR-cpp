@@ -164,6 +164,7 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                    quint16 adc1Peak, quint16 adc2Peak,
                    quint16 ain3Raw, quint16 ain4Raw, quint16,
                    quint8, quint16 ducFifo) {
+                ++radioPackets_;
                 if (!running_) return;
                 adcOverloadMask_ = overflows;
                 adc1Peak_ = adc1Peak;

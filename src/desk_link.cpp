@@ -895,6 +895,16 @@ void DeskLink::noteLine(const QByteArray &line)
         }
         return;
     }
+    if (line.startsWith("rhealth ")) {
+        bool ok = false;
+        const int h = line.mid(8).trimmed().toInt(&ok);
+        if (ok && h >= 0 && h <= 2 && h != hostHealth_) {
+            hostHealth_ = h;
+            emit remoteRadioHealth(h);
+            publish();
+        }
+        return;
+    }
     if (line.startsWith("antb ")) {
         const QList<QByteArray> p = line.mid(5).split(' ');
         if (p.size() == 3) {
@@ -1422,6 +1432,12 @@ void DeskLink::sendRig(int protocol, const QString &label)
              + (safe.isEmpty() ? QByteArray() : " " + safe.toUtf8()));
 }
 
+void DeskLink::sendRadioHealth(int health)
+{
+    if (!peer_ || !weHost_) return;
+    sendLine("rhealth " + QByteArray::number(std::clamp(health, 0, 2)));
+}
+
 void DeskLink::sendAdcCount(int n)
 {
     if (!peer_ || !weHost_) return;
@@ -1748,11 +1764,14 @@ void DeskLink::closePeer(const QString &why)
     peerName_.clear();
     const bool hadRig = hostProto_ != 0 || !hostRig_.isEmpty();
     const bool hadAdc = hostAdc_ != 0;
+    const bool hadHealth = hostHealth_ != 0;
+    hostHealth_ = 0;
     hostProto_ = 0;
     hostRig_.clear();
     hostAdc_ = 0;
     if (hadRig) emit remoteRig(0, {});
     if (hadAdc) emit remoteAdc(0);
+    if (hadHealth) emit remoteRadioHealth(0);
     rxBuf_.clear();
     lastRxMs_ = -1;
     pumpTimer_->stop();

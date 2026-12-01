@@ -53,6 +53,8 @@ public:
     bool    allowDesk() const { return allow_; }
     int     hostProtocol() const { return hostProto_; }
     QString hostRigLabel() const { return hostRig_; }
+    // Host radio health: 0 ok, 1 not responding, 2 lost (radio went silent).
+    int     hostRadioHealth() const { return hostHealth_; }
     bool    attached() const { return peer_ != nullptr; }
     bool    isHost() const { return weHost_; }
     bool    attaching() const { return attaching_; }
@@ -108,6 +110,7 @@ public:
     Q_INVOKABLE void requestRemotePsReset();
     Q_INVOKABLE void requestRemotePsArm(bool on);
     void sendRig(int protocol, const QString &label);
+    void sendRadioHealth(int health);   // host → desk: 0 ok / 1 warn / 2 lost
     void sendFrontEnd(int value, bool autoOn, int adc);
     void sendAntenna(bool alex, int count, int mask, int trx, int rx,
                      const QString &ext1);
@@ -221,6 +224,7 @@ signals:
     void remotePsArm(bool on);
     void sessionEnded(bool wasHost);
     void remoteRig(int protocol, const QString &label);
+    void remoteRadioHealth(int health);
     void remoteFrontEnd(int value, bool autoOn, int adc);
     void remoteAntenna(bool alex, int count, int mask, int trx, int rx,
                        const QString &ext1);
@@ -293,6 +297,7 @@ private:
     bool    tailscaleUp_ = false;
     bool    allow_       = false;
     int     hostProto_   = 0;
+    int     hostHealth_  = 0;
     QString hostRig_;
     bool    hosting_     = false;
     bool    attaching_   = false;

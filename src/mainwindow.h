@@ -123,6 +123,17 @@ public:
     void armConnWatchdog();
     void disarmConnWatchdog();
 
+    // Radio-lost monitor.  Once a second, checks that packets are still
+    // arriving from the connected radio (P1 EP6 datagrams / P2 status).
+    // 15 s of silence → amber "Radio not responding"; the operator-set
+    // timeout (radio/lostTimeoutSecs, 20..60 s, default 30) → the radio
+    // is declared lost: the session closes, the status turns red, CAT
+    // answers only PS0; and a remote desk is told.  Counted in timer
+    // ticks, not wall time, so a long UI freeze can't trip it on its own.
+    void tickRadioWatch();
+    void declareRadioLost();
+    void pushRadioHealth();   // CAT + remote desk
+
     // Exposed so main.cpp's early aboutToQuit teardown handler can
     // close the P2 session before destroy_cmaster() tears down the
     // router/DSP state the session's IQ callbacks dispatch into.
@@ -412,6 +423,13 @@ private:
     QMetaObject::Connection     scanDoneConn_;                // one-shot scan-finished (no-radio reset)
     QMetaObject::Connection     probeConn_;                   // one-shot probe→open/scan-fallback
     QTimer                     *connWatchdog_ = nullptr;      // per-attempt "radio never answered" timer
+    enum class RadioHealth { Ok = 0, Warn = 1, Lost = 2 };
+    QTimer                     *radioWatch_ = nullptr;        // 1 Hz radio-lost monitor
+    RadioHealth                 radioHealth_ = RadioHealth::Ok;
+    bool                        radioWatchArmed_ = false;     // baseline count taken
+    quint64                     radioWatchLast_ = 0;          // last packet count seen
+    int                         radioSilentTicks_ = 0;        // 1 s ticks with no new packets
+    int                         radioHealthSent_ = -1;        // last value pushed to CAT/desk
     // Drives drag-to-dock for the custom title bars (see makeDockTitleBar);
     // restores tear-out / move / snap-to-edge re-dock / tabify that the
     // replaced title bar removed.  Installed as each title bar's event filter.
