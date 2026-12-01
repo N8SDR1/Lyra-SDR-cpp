@@ -847,6 +847,10 @@ void DeskLink::noteLine(const QByteArray &line)
             emit remoteDeskProfile(raw);
         return;
     }
+    if (line == "rstart") {
+        if (weHost_) emit remoteReconnect();
+        return;
+    }
     if (line == "psrst") {
         emit remotePsReset();
         return;
@@ -898,7 +902,7 @@ void DeskLink::noteLine(const QByteArray &line)
     if (line.startsWith("rhealth ")) {
         bool ok = false;
         const int h = line.mid(8).trimmed().toInt(&ok);
-        if (ok && h >= 0 && h <= 2 && h != hostHealth_) {
+        if (ok && h >= 0 && h <= 3 && h != hostHealth_) {
             hostHealth_ = h;
             emit remoteRadioHealth(h);
             publish();
@@ -1408,6 +1412,12 @@ void DeskLink::requestRemotePsReset()
     sendLine("psrst");
 }
 
+void DeskLink::requestRemoteReconnect()
+{
+    if (!deskSide()) return;
+    sendLine("rstart");
+}
+
 void DeskLink::requestRemotePsArm(bool on)
 {
     if (!deskSide()) return;
@@ -1435,7 +1445,7 @@ void DeskLink::sendRig(int protocol, const QString &label)
 void DeskLink::sendRadioHealth(int health)
 {
     if (!peer_ || !weHost_) return;
-    sendLine("rhealth " + QByteArray::number(std::clamp(health, 0, 2)));
+    sendLine("rhealth " + QByteArray::number(std::clamp(health, 0, 3)));
 }
 
 void DeskLink::sendAdcCount(int n)

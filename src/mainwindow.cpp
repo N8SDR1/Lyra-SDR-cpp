@@ -1440,6 +1440,16 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         };
         st->postDeskPsPlot(unpack(0), unpack(128), unpack(256), unpack(384));
     });
+    // Desk asked to start the host radio (Reconnect radio).  Receive only:
+    // Start never keys the transmitter.  Ignored while a radio is running
+    // or a connect attempt is already in progress.
+    connect(desk_, &DeskLink::remoteReconnect, this, [this]() {
+        if (!desk_ || !desk_->isHost() || radioRunning()) return;
+        if (connWatchdog_ && connWatchdog_->isActive()) return;
+        statusBar()->showMessage(
+            tr("Remote desk asked to reconnect the radio…"), 8000);
+        onStartStop();
+    });
     connect(desk_, &DeskLink::remotePsReset, this, [this]() {
         if (!desk_ || !desk_->isHost()) return;
         if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_))
@@ -4339,8 +4349,20 @@ void MainWindow::buildToolbar() {
     startStopAction_ = tb->addAction(tr("▶  Start"));
     startStopAction_->setToolTip(
         tr("Connect to the radio and start streaming (and stop it)."));
-    connect(startStopAction_, &QAction::triggered,
-            this, &MainWindow::onStartStop);
+    connect(startStopAction_, &QAction::triggered, this, [this]() {
+        // Remote desk: the button is shown only as Reconnect radio (the
+        // shack's radio is lost or stopped).  Ask the host to start it.
+        if (desk_ && desk_->attached() && !desk_->isHost() && !radioRunning()) {
+            const int hh = desk_->hostRadioHealth();
+            if (hh == 2 || hh == 3) {
+                desk_->requestRemoteReconnect();
+                statusBar()->showMessage(
+                    tr("Asked the shack to reconnect the radio…"), 8000);
+            }
+            return;
+        }
+        onStartStop();
+    });
     // Grab the backing toolbar button so updateConnState() can tint it
     // green (Start / stopped) vs red (Stop / running).
     startStopBtn_ = qobject_cast<QToolButton *>(
@@ -5483,7 +5505,11 @@ void MainWindow::pushRadioHealth() {
     const bool lost = radioHealth_ == RadioHealth::Lost;
     for (auto *cat : std::as_const(catServers_))
         cat->setRadioState(anyRunning, lost);
-    const int h = static_cast<int>(radioHealth_);
+    // Desk value: 0 ok, 1 not responding, 2 lost, 3 stopped (nothing
+    // running, not lost).  3 lets the desk offer Reconnect radio.
+    const int h = lost ? 2
+                : radioHealth_ == RadioHealth::Warn ? 1
+                : anyRunning ? 0 : 3;
     if (desk_ && desk_->attached() && desk_->isHost()
             && h != radioHealthSent_) {
         desk_->sendRadioHealth(h);
@@ -5505,8 +5531,15 @@ void MainWindow::updateConnState() {
                                              : tr("▶  Start"));
     }
     const bool deskRole = desk_ && desk_->attached() && !desk_->isHost();
-    const bool hideLocalStart = deskRole && !anyRunning;
+    // On a remote desk the button only appears as Reconnect radio, when
+    // the shack's radio is lost (2) or stopped (3).
+    const int deskHostHealth = deskRole ? desk_->hostRadioHealth() : 0;
+    const bool deskReconnect = deskRole && !anyRunning
+                               && (deskHostHealth == 2 || deskHostHealth == 3);
+    const bool hideLocalStart = deskRole && !anyRunning && !deskReconnect;
     if (startStopAction_) {
+        if (deskReconnect)
+            startStopAction_->setText(tr("↻  Reconnect radio"));
         startStopAction_->setEnabled(!hideLocalStart);
         startStopAction_->setVisible(!hideLocalStart);
     }
@@ -5515,7 +5548,10 @@ void MainWindow::updateConnState() {
         // (it says "Stop") — the colour signals the ACTION the click does.
         startStopBtn_->setVisible(!hideLocalStart);
         startStopBtn_->setEnabled(!hideLocalStart);
-        startStopBtn_->setToolTip(deskRole
+        startStopBtn_->setToolTip(deskReconnect
+            ? tr("Ask the shack PC to start its radio again. Receive only; "
+                 "it does not transmit.")
+            : deskRole
             ? tr("This desk uses the shack radio. Detach to start a radio here.")
             : QString());
         startStopBtn_->setStyleSheet(
@@ -5557,6 +5593,9 @@ void MainWindow::updateConnState() {
             else if (hostHealth == 1)
                 connStatus_->setText(
                     tr("Host rig · %1 · radio not responding…").arg(who));
+            else if (hostHealth == 3)
+                connStatus_->setText(
+                    tr("Host rig · %1 · radio stopped").arg(who));
             else
                 connStatus_->setText(rig.isEmpty()
                     ? tr("Host rig · %1").arg(who)
