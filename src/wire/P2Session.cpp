@@ -841,7 +841,9 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
         // EXT1 is a DeskHPSDR-only analog-bit combo. Do not collapse
         // that with MAP Ext1 (Brick3 silk RX2, Alex bit 9).
         const P2RxInput analogIn =
-            isPureSignalLive() ? P2RxInput::Trx : rxInput_;
+            isPureSignalLive()
+                ? (psFeedbackExternal_ ? P2RxInput::Bypass : P2RxInput::Trx)
+                : rxInput_;
         const quint16 rxw =
             profile_->alexRxWord(ddcFreqHz_[0], analogIn, hpfBypass_);
         pkt[1432] = static_cast<char>(txw >> 8);
@@ -1033,6 +1035,16 @@ void P2Session::setAttOnTx(bool enabled, int db) {
     if (!open_)
         return;
     if (P2TxSafetyGate::evaluate(txIntent_, txSafety_).transmit)
+        applyTxControlNow();
+}
+
+void P2Session::setPsFeedbackExternal(bool on) {
+    if (psFeedbackExternal_ == on)
+        return;
+    psFeedbackExternal_ = on;
+    if (!open_)
+        return;
+    if (isPureSignalLive())
         applyTxControlNow();
 }
 

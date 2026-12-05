@@ -106,6 +106,7 @@ void (*SetPSDeadlockMinFrac)(int, double) = nullptr;
 void (*SetPSHWPeak)(int, double) = nullptr;
 void (*GetPSHWPeak)(int, double*) = nullptr;
 void (*GetPSMaxTX)(int, double*) = nullptr;
+double (*GetTXAMeter)(int, int) = nullptr;   // PS diagnostic log: TX level before/after the PS stage
 void* GetPSDisp = nullptr;
 int  (*GetWDSPVersion)() = nullptr;
 void (*SetPSFeedbackRate)(int, int) = nullptr;
@@ -197,6 +198,7 @@ void (*SetPSFeedbackRate)(int, int) = nullptr;
     X(SetPSHWPeak)          \
     X(GetPSHWPeak)          \
     X(GetPSMaxTX)           \
+    X(GetTXAMeter)          \
     X(GetPSDisp)            \
     X(GetWDSPVersion)       \
     X(SetPSFeedbackRate)

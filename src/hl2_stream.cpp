@@ -691,6 +691,12 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
         QSettings().value(QStringLiteral("tx/rx2GroundOnTx"),
                           kDefaultRx2GroundOnTx).toBool(),
         std::memory_order_relaxed);
+    psFeedbackExternal_ = QSettings().value(
+        lyra::rig::scope::rigKey(QStringLiteral("tx/psFeedbackExternal")),
+        false).toBool();
+    qWarning("[PS] feedback input: %s",
+             psFeedbackExternal_ ? "external sampler (RX BYPASS jack)"
+                                 : "internal coupler");
     // #94 External TX Inhibit — persisted, fail-safe (stays locked across
     // restarts until the operator clears it).
     txInhibit_ = QSettings().value(QStringLiteral("tx/inhibit"), false).toBool();
@@ -5309,6 +5315,17 @@ void HL2Stream::applyRx2GroundBit(bool transmitting) {
                     transmitting;
     if (lyra::wire::prbpfilter2)
         lyra::wire::prbpfilter2->_rx2_gnd = gnd ? 1 : 0;
+}
+
+void HL2Stream::setPsFeedbackExternal(bool on) {
+    if (psFeedbackExternal_ == on)
+        return;
+    psFeedbackExternal_ = on;
+    QSettings().setValue(
+        lyra::rig::scope::rigKey(QStringLiteral("tx/psFeedbackExternal")), on);
+    qWarning("[PS] feedback input: %s",
+             on ? "external sampler (RX BYPASS jack)" : "internal coupler");
+    emit psFeedbackExternalChanged(on);
 }
 
 void HL2Stream::setRx2GroundOnTx(bool on) {

@@ -3,6 +3,7 @@
 #include "ps/PsCalcThread.h"
 
 #include "wire/wdspcalls.h"
+#include "wire/P2TxCmaster.h"
 
 #include <QSettings>
 #include <QtGlobal>
@@ -97,6 +98,9 @@ void PsFsm::setMox(bool on) {
     liveFbValid_ = false;
     liveFbHistN_ = 0;
     liveFbAgeTicks_ = 0;
+    liveFbFresh_ = false;
+    liveOutCount_ = 0;
+    moxTicks_ = 0;
     if (on) {
         settleTicks_ = 3;  // let the coupler level settle after keyup
         // Keep last pad (DeskHPSDR per-band ps_tx_att). Do not reseed
@@ -310,16 +314,24 @@ void PsFsm::onTick() {
 }
 
 void PsFsm::updateLiveFb(float peakRx, float peakTx, int spr) {
+    liveFbFresh_ = false;
     if (!mox_ || spr <= 0) {
         liveFbValid_ = false;
         liveFbHistN_ = 0;
         liveFbAgeTicks_ = 0;
         return;
     }
+    // Ignore the first ~0.5 s after key-up: while the radio switches the
+    // feedback routing, both DDCs briefly carry the antenna input (peaks
+    // far above SetPk) and the ratio is meaningless.
+    if (++moxTicks_ <= 5)
+        return;
     // Only trust windows with real drive: near the top of the range the
     // ratio is what the engine calls FB (256 * RX / TX at the hw peak).
+    // A TX peak well above SetPk cannot be the TX reference — reject it.
     const double gate = std::max(0.02, 0.3 * hwPeak_);
-    if (peakTx >= gate && peakRx > 1.0e-9f) {
+    const double ceil = 1.5 * hwPeak_;
+    if (peakTx >= gate && peakTx <= ceil && peakRx > 1.0e-9f) {
         int v = static_cast<int>(std::lround(
             256.0 * static_cast<double>(peakRx) / static_cast<double>(peakTx)));
         v = std::clamp(v, 0, 999);
@@ -334,6 +346,7 @@ void PsFsm::updateLiveFb(float peakRx, float peakTx, int spr) {
             liveFb_ = v;
         }
         liveFbValid_ = true;
+        liveFbFresh_ = true;
         liveFbAgeTicks_ = 0;
     } else if (liveFbValid_ && ++liveFbAgeTicks_ > kTicksPerSec) {
         // No usable drive for ~1 s (voice pause): fall back to engine FB.
@@ -368,6 +381,22 @@ void PsFsm::diagTick(const int *info, float peakRx, float peakTx) {
                  info[4], liveFbValid_ ? liveFb_ : -1, lastAttDb_,
                  diagPeakRx_, diagPeakTx_, maxTx_, hwPeak_,
                  diagEngineResets_);
+        // TX level before the PS stage (ALC meter, after the two-tone
+        // generator) and after it (output meter), plus the IQ peak sent
+        // to the radio. With a working correction on a compressing amp
+        // the output peak should rise relative to the ALC peak.
+        const double alcPk = lyra::wire::GetTXAMeter
+            ? lyra::wire::GetTXAMeter(kTxa, 12) : -999.0;   // TXA_ALC_PK
+        const double outPk = lyra::wire::GetTXAMeter
+            ? lyra::wire::GetTXAMeter(kTxa, 15) : -999.0;   // TXA_OUT_PK
+        qWarning("[PS] corrGain lo/mid/top=%.3f/%.3f/%.3f"
+                 " corrPh lo/mid=%.1f/%.1f deg phsRef=%.1f deg%s"
+                 " ampComp=%.2f dB  alcPk=%.2f outPk=%.2f dB ducPk=%.3f",
+                 corrGainLow_, corrGainMid_, corrGainTop_,
+                 corrPhLow_, corrPhMid_, corrPhsRef_,
+                 corrValid_ ? "" : " (no curve yet)",
+                 ampCompDb_, alcPk, outPk,
+                 lyra::wire::p2TxCmasterLastPeak());
     }
     diagPeakRx_ = 0.f;
     diagPeakTx_ = 0.f;
@@ -417,8 +446,17 @@ void PsFsm::tickAutoAtt(int fb) {
     if (liveFbValid_) {
         // Live FB follows the coupler, so act on it directly; then
         // give the new pad ~0.5 s to show up before judging again.
-        if (!autoAttNeedsStep(fb, lastAttDb_, attMinDb_, attMaxDb_))
+        // Step only after two fresh readings in a row agree it is out
+        // of the window — one odd window must not move the pad.
+        if (!liveFbFresh_)
             return;
+        if (!autoAttNeedsStep(fb, lastAttDb_, attMinDb_, attMaxDb_)) {
+            liveOutCount_ = 0;
+            return;
+        }
+        if (++liveOutCount_ < 2)
+            return;
+        liveOutCount_ = 0;
         if (!writeAttPad(lastAttDb_ + autoAttDeltaDb(fb)))
             return;
         autoAttState_ = kAttHoldForReset;
@@ -480,7 +518,34 @@ void PsFsm::pollAmpPlot() {
                 dispXmCor_.data(), dispYmCor_.data(),
                 dispXaCor_.data(), dispYaCor_.data(),
                 &nsamps, &cpts, &phsRef);
-    (void)phsRef;
+    corrPhsRef_ = phsRef;
+    // Diagnostic summary: correction gain/phase the engine applies at
+    // 25 % / 50 % / 100 % of the drive range (1.0 / 0 deg = none), and the
+    // measured amplifier compression (top vs mid of the scatter).
+    if (cpts > 2) {
+        const int n = std::min(cpts, kDispPts);
+        const int iLow = (n - 1) / 4, iMid = (n - 1) / 2, iTop = n - 1;
+        corrGainLow_ = dispYmCor_[static_cast<size_t>(iLow)];
+        corrGainMid_ = dispYmCor_[static_cast<size_t>(iMid)];
+        corrGainTop_ = dispYmCor_[static_cast<size_t>(iTop)];
+        corrPhLow_   = dispYaCor_[static_cast<size_t>(iLow)];
+        corrPhMid_   = dispYaCor_[static_cast<size_t>(iMid)];
+        corrValid_   = true;
+    }
+    {
+        double sTop = 0.0, sMid = 0.0;
+        int nTop = 0, nMid = 0;
+        const int lim = (nsamps > 0) ? std::min(nsamps, kN) : 0;
+        for (int i = 0; i < lim; ++i) {
+            const double xin = dispX_[static_cast<size_t>(i)];
+            const double g   = dispYm_[static_cast<size_t>(i)];
+            if (g <= 0.0) continue;
+            if (xin >= 0.9) { sTop += g; ++nTop; }
+            else if (xin >= 0.4 && xin <= 0.6) { sMid += g; ++nMid; }
+        }
+        if (nTop > 0 && nMid > 0 && sMid > 0.0)
+            ampCompDb_ = 20.0 * std::log10((sTop / nTop) / (sMid / nMid));
+    }
 
     int scatterN = kN;
     if (nsamps > 0)

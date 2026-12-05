@@ -5352,7 +5352,31 @@ QWidget *SettingsDialog::buildHardwareTab() {
             connect(psLog, &QCheckBox::toggled, grp, [](bool on) {
                 lyra::ps::PsFsm::setDiagLogEnabled(on);
             });
-            g->addWidget(psLog, 8, 0, 1, 2);
+            auto *psFb = new QCheckBox(
+                tr("PureSignal feedback from external sampler (RX BYPASS jack)"),
+                grp);
+            psFb->setChecked(stream_->psFeedbackExternal());
+            psFb->setToolTip(tr(
+                "ANAN (Protocol 2) with an external sampler, e.g. the coupler "
+                "after a linear amplifier, cabled to the RX BYPASS jack. "
+                "While PureSignal transmits, the feedback receiver listens "
+                "to that jack instead of the radio's internal coupler, so "
+                "PureSignal corrects the whole chain including the amp. "
+                "Same as Thetis \"RX1 out on TX\" / deskHPSDR PS feedback "
+                "\"Bypass\". Leave off if you use the internal coupler. "
+                "Saved per radio."));
+            connect(psFb, &QCheckBox::toggled, stream_,
+                    &lyra::ipc::HL2Stream::setPsFeedbackExternal);
+            connect(stream_, &lyra::ipc::HL2Stream::psFeedbackExternalChanged,
+                    psFb, [psFb](bool on) {
+                        if (psFb->isChecked() != on) psFb->setChecked(on);
+                    });
+            auto *psRow = new QWidget(grp);
+            auto *psCol = new QVBoxLayout(psRow);
+            psCol->setContentsMargins(0, 0, 0, 0);
+            psCol->addWidget(psFb);
+            psCol->addWidget(psLog);
+            g->addWidget(psRow, 8, 0, 1, 2);
         }
 
         // --- Auto-mute RX while transmitting (task #26) ---

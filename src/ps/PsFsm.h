@@ -98,6 +98,14 @@ private:
     int  liveFbHist_[3] = {0, 0, 0};
     int  liveFbHistN_ = 0;
     int  settleTicks_ = 0;
+    int  moxTicks_ = 0;          // ticks since MOX on (key-up junk guard)
+    bool liveFbFresh_ = false;   // a new live sample arrived this tick
+    int  liveOutCount_ = 0;      // consecutive fresh out-of-window readings
+    // Correction summary from GetPSDisp (diagnostic log only).
+    bool   corrValid_ = false;
+    double corrGainLow_ = 0.0, corrGainMid_ = 0.0, corrGainTop_ = 0.0;
+    double corrPhLow_ = 0.0, corrPhMid_ = 0.0, corrPhsRef_ = 0.0;
+    double ampCompDb_ = 0.0;
     int  tickNo_ = 0;
     // Diagnostic-log state.
     int  diagTicks_ = 0;

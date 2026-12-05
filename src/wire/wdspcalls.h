@@ -274,6 +274,7 @@ extern void (*SetPSDeadlockMinFrac)(int channel, double frac);
 extern void (*SetPSHWPeak)(int channel, double peak);
 extern void (*GetPSHWPeak)(int channel, double* peak);
 extern void (*GetPSMaxTX)(int channel, double* maxtx);
+extern double (*GetTXAMeter)(int channel, int meterType);
 extern void* GetPSDisp;
 extern int  (*GetWDSPVersion)();
 extern void (*SetPSFeedbackRate)(int channel, int rate);
