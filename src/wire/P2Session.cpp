@@ -834,18 +834,37 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
     if (profile_) {
         const quint16 txw =
             profile_->alexTxWord(ducFreqHz_, trxAntenna_);
-        // While TX+PS, analog RX bits stay Trx/Internal (create-default
-        // alex_antenna=0). LOCKED 2026-10-10: no Internal/EXT1/ByPass
-        // picker — Thetis has none; Brick3 rear PS-A is already the
-        // coupler via ALEX_PS_BIT (bit 18) below. DeskHPSDR's PS-menu
-        // EXT1 is a DeskHPSDR-only analog-bit combo. Do not collapse
-        // that with MAP Ext1 (Brick3 silk RX2, Alex bit 9).
+        // While TX+PS, analog RX bits start from Trx/Internal (create-
+        // default alex_antenna=0); the PS feedback input picker below
+        // then ORs in the Ext1 / ByPass route bits. Brick3 rear PS-A is
+        // the coupler via ALEX_PS_BIT (bit 18) below. Do not collapse the
+        // PS Ext1 route with MAP Ext1 (Brick3 silk RX2, Alex bit 9).
         const P2RxInput analogIn =
-            isPureSignalLive()
-                ? (psFeedbackExternal_ ? P2RxInput::Bypass : P2RxInput::Trx)
-                : rxInput_;
-        const quint16 rxw =
-            profile_->alexRxWord(ddcFreqHz_[0], analogIn, hpfBypass_);
+            isPureSignalLive() ? P2RxInput::Trx : rxInput_;
+        const bool mkiiOrSaturn =
+            profile_->alexRxWord == &orionMkiiAlexRxWord ||
+            profile_->alexRxWord == &saturnAlexRxWord;
+        // Orion MkII / Saturn band-pass board: take the BPF1 filters out
+        // of the feedback path while PureSignal is keyed (bit 12 bypass,
+        // no band filter). Inductors in the BPF can add passive IMD that
+        // the PS feedback then carries, so the correction would chase
+        // distortion that is not in the transmitted signal. Classic Alex
+        // HPF boards keep their HPF, as before.
+        const bool psBpfBypass = mkiiOrSaturn && isPureSignalLive();
+        quint16 rxw = profile_->alexRxWord(
+            ddcFreqHz_[0], analogIn, hpfBypass_ || psBpfBypass);
+        // PureSignal feedback input while keyed — same Alex bits as the
+        // deskHPSDR PS menu: Ext1 = EXT1 (bit 9) + BYPASS (bit 11),
+        // ByPass = BYPASS (bit 11). Orion MkII / Saturn have no
+        // EXT1-on-TX path, so Ext1 falls back to ByPass there. Applied on
+        // every P2 profile, including BrickSDR2 whose receive word is
+        // otherwise zero.
+        if (isPureSignalLive() && psFeedbackInput_ != 0) {
+            quint16 fb = 1u << 11;
+            if (psFeedbackInput_ == 1 && !mkiiOrSaturn)
+                fb |= 1u << 9;
+            rxw = static_cast<quint16>(rxw | fb);
+        }
         pkt[1432] = static_cast<char>(txw >> 8);
         pkt[1433] = static_cast<char>(txw & 0xFF);
         pkt[1434] = static_cast<char>(rxw >> 8);
@@ -910,7 +929,7 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
         wrBeU32(pkt.data() + 9, phaseWord(ducFreqHz_));
     }
     // ALEX_PS_BIT (bit 18): alex1 whenever PS on; alex0 when TX.
-    // Analog RX bits stay Internal. No PS-input picker (Thetis has none).
+    // Analog RX route bits come from the PS feedback input picker above.
     if (psArmed_)
         pkt[1429] = static_cast<char>(
             static_cast<unsigned char>(pkt[1429]) | 0x04);
@@ -1038,10 +1057,11 @@ void P2Session::setAttOnTx(bool enabled, int db) {
         applyTxControlNow();
 }
 
-void P2Session::setPsFeedbackExternal(bool on) {
-    if (psFeedbackExternal_ == on)
+void P2Session::setPsFeedbackInput(int input) {
+    input = std::clamp(input, 0, 2);
+    if (psFeedbackInput_ == input)
         return;
-    psFeedbackExternal_ = on;
+    psFeedbackInput_ = input;
     if (!open_)
         return;
     if (isPureSignalLive())

@@ -451,8 +451,8 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 [this](int) { pushAttOnTxToSession(); });
         connect(stream_, &lyra::ipc::HL2Stream::rx2GroundOnTxChanged, this,
                 [this](bool) { pushRx2GroundToSession(); });
-        connect(stream_, &lyra::ipc::HL2Stream::psFeedbackExternalChanged,
-                this, [this](bool) { pushPsFeedbackToSession(); });
+        connect(stream_, &lyra::ipc::HL2Stream::psFeedbackInputChanged,
+                this, [this](int) { pushPsFeedbackToSession(); });
         auto pushPs = [this]() {
             if (!session_ || !stream_) return;
             const bool armed = stream_->psLiveArmed();
@@ -976,8 +976,8 @@ void P2RxBridge::pushRx2GroundToSession() {
 void P2RxBridge::pushPsFeedbackToSession() {
     if (!open_ || !session_ || !stream_) return;
     auto *s = session_;
-    const bool ext = stream_->psFeedbackExternal();
-    QMetaObject::invokeMethod(s, [s, ext]() { s->setPsFeedbackExternal(ext); });
+    const int in = stream_->psFeedbackInput();
+    QMetaObject::invokeMethod(s, [s, in]() { s->setPsFeedbackInput(in); });
 }
 
 void P2RxBridge::setRxAttenuationDb(int db) {
@@ -1532,7 +1532,7 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
     const bool attOnTxEn = stream_ ? stream_->attOnTxEnabled() : true;
     const int attOnTxDb = stream_ ? stream_->attOnTxDb() : 31;
     const bool rx2Gnd = stream_ ? stream_->rx2GroundOnTx() : true;
-    const bool psExt = stream_ ? stream_->psFeedbackExternal() : false;
+    const int psExt = stream_ ? stream_->psFeedbackInput() : 0;
     auto *st = stream_;
     if (st) {
         st->setP2DrivePath(true);
@@ -1571,7 +1571,7 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
         s->setAdcAttenuation(adc, att);
         s->setAttOnTx(attOnTxEn, attOnTxDb);
         s->setRx2GroundOnTx(rx2Gnd);
-        s->setPsFeedbackExternal(psExt);
+        s->setPsFeedbackInput(psExt);
         if (s->angeliaRxSlots()) {
             s->setDdcAdc(2, 0);
             s->setDdcAdc(3, 1);

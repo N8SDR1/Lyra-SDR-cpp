@@ -541,10 +541,10 @@ class HL2Stream : public QObject {
     // keyed. Default ON. Hidden on one-converter radios (no RX2 jack).
     Q_PROPERTY(bool rx2GroundOnTx READ rx2GroundOnTx
                WRITE setRx2GroundOnTx NOTIFY rx2GroundOnTxChanged)
-    // PureSignal feedback from an external sampler on the RX BYPASS
-    // jack instead of the internal coupler (P2 Alex radios). Per rig.
-    Q_PROPERTY(bool psFeedbackExternal READ psFeedbackExternal
-               WRITE setPsFeedbackExternal NOTIFY psFeedbackExternalChanged)
+    // PureSignal feedback input on Protocol 2 radios, per rig:
+    // 0 = Internal coupler, 1 = Ext1, 2 = ByPass (RX BYPASS jack).
+    Q_PROPERTY(int psFeedbackInput READ psFeedbackInput
+               WRITE setPsFeedbackInput NOTIFY psFeedbackInputChanged)
     // #94 — External TX Inhibit.  Operator hard lockout: blocks ALL keying
     // (MOX / HW-PTT / CW / TUN / TCI / Auto-ID) at the requestMox funnel, to
     // protect external gear (a 2nd SDR / scope) sharing the setup.  Engaging
@@ -1120,7 +1120,7 @@ public:
     bool    rx2GroundOnTx()         const {
         return rx2GroundOnTx_.load(std::memory_order_relaxed);
     }
-    bool    psFeedbackExternal()    const { return psFeedbackExternal_; }
+    int     psFeedbackInput()       const { return psFeedbackInput_; }
     bool    txInhibit()             const { return txInhibit_;             }
     int     attOnTxDb()             const { return attOnTxDb_;             }
     // #201 — transient convert lockout: the offline MP4 converter blocks
@@ -1628,7 +1628,7 @@ public slots:
     // wire live so the operator sees the effect mid-TX.
     void setAttOnTxEnabled(bool on);
     void setRx2GroundOnTx(bool on);
-    void setPsFeedbackExternal(bool on);
+    void setPsFeedbackInput(int input);
     void setTxInhibit(bool on);   // #94 External TX Inhibit (hard keying lockout)
     void setAttOnTxDb(int db);
     // #169 — SWR-protection operator surface.  Each persists under
@@ -1916,7 +1916,7 @@ signals:
     // §15.31 — ATT-on-TX operator surface.
     void attOnTxEnabledChanged(bool on);
     void rx2GroundOnTxChanged(bool on);
-    void psFeedbackExternalChanged(bool on);
+    void psFeedbackInputChanged(int input);
     void txInhibitChanged(bool on);   // #94
     void voxEnabledChanged(bool on);  // #91
     void voxKeyingChanged(bool on);   // #91
@@ -2856,7 +2856,7 @@ private:
     bool   attOnTxHeldByPs_        = false;
     // UI write / wire-thread read (P1 apply + P2 HP overlay).
     std::atomic<bool> rx2GroundOnTx_{kDefaultRx2GroundOnTx};
-    bool   psFeedbackExternal_    = false;
+    int    psFeedbackInput_       = 0;
     bool   txInhibit_             = false;   // #94 External TX Inhibit (persisted)
     bool   convertLockout_        = false;   // #201 transient MP4-convert keying lockout
     int    attOnTxDb_              = kAttOnTxDb;   // 0..31; default 31

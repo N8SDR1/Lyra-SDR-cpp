@@ -253,11 +253,9 @@ public:
     // authorises transmit WITH PA enabled.
     void setAttOnTx(bool enabled, int db);
     void setRx2GroundOnTx(bool on);
-    // PureSignal feedback input while keyed: the radio's internal
-    // coupler (Trx, default) or an external sampler on the RX BYPASS
-    // jack (Bypass) — Thetis "RX1 out on TX" / deskHPSDR PS feedback
-    // antenna "Bypass".
-    void setPsFeedbackExternal(bool on);
+    // PureSignal feedback input while keyed (deskHPSDR PS menu):
+    // 0 = Internal coupler, 1 = Ext1, 2 = ByPass (RX BYPASS jack).
+    void setPsFeedbackInput(int input);
     // P7 scaffold: DeskHPSDR generic P2 PS (ALEX_PS_BIT + DDC0/DDC1 lock).
     void setPureSignalArmed(bool on);
     void setTxProducerSink(P2TxPump::InputSink sink) {
@@ -501,7 +499,7 @@ private:
     bool         attOnTxEnabled_ = true;
     int          attOnTxDb_      = 31;
     std::atomic<bool> rx2GroundOnTx_{true};
-    bool         psFeedbackExternal_{false};
+    int          psFeedbackInput_{0};
     bool         psArmed_{false};
     // SUB audio from DDC1 — independent of enableDdc(1) for PS replica.
     bool         subRx2Wanted_{false};

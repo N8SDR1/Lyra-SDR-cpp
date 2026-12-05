@@ -5352,29 +5352,37 @@ QWidget *SettingsDialog::buildHardwareTab() {
             connect(psLog, &QCheckBox::toggled, grp, [](bool on) {
                 lyra::ps::PsFsm::setDiagLogEnabled(on);
             });
-            auto *psFb = new QCheckBox(
-                tr("PureSignal feedback from external sampler (RX BYPASS jack)"),
-                grp);
-            psFb->setChecked(stream_->psFeedbackExternal());
+            auto *psFbRow = new QWidget(grp);
+            auto *psFbLay = new QHBoxLayout(psFbRow);
+            psFbLay->setContentsMargins(0, 0, 0, 0);
+            psFbLay->addWidget(new QLabel(tr("PureSignal feedback input:"), psFbRow));
+            auto *psFb = new QComboBox(psFbRow);
+            psFb->addItem(tr("Internal coupler"));
+            psFb->addItem(tr("Ext1"));
+            psFb->addItem(tr("ByPass (RX BYPASS jack)"));
+            psFb->setCurrentIndex(stream_->psFeedbackInput());
             psFb->setToolTip(tr(
-                "ANAN (Protocol 2) with an external sampler, e.g. the coupler "
-                "after a linear amplifier, cabled to the RX BYPASS jack. "
-                "While PureSignal transmits, the feedback receiver listens "
-                "to that jack instead of the radio's internal coupler, so "
-                "PureSignal corrects the whole chain including the amp. "
-                "Same as Thetis \"RX1 out on TX\" / deskHPSDR PS feedback "
-                "\"Bypass\". Leave off if you use the internal coupler. "
-                "Saved per radio."));
-            connect(psFb, &QCheckBox::toggled, stream_,
-                    &lyra::ipc::HL2Stream::setPsFeedbackExternal);
-            connect(stream_, &lyra::ipc::HL2Stream::psFeedbackExternalChanged,
-                    psFb, [psFb](bool on) {
-                        if (psFb->isChecked() != on) psFb->setChecked(on);
+                "Protocol 2 radios (ANAN and BrickSDR). Where PureSignal "
+                "takes its feedback while transmitting. Internal coupler: "
+                "the radio's own coupler. Ext1 / ByPass: an external "
+                "sampler (for example the one in a linear amplifier) cabled "
+                "to that jack, so PureSignal corrects the whole chain "
+                "including the amp. Same choice as the deskHPSDR PS menu "
+                "and Thetis \"Ext1 out on TX\" / \"RX1 out on TX\". "
+                "On ANAN-7000/8000 and G2, "
+                "Ext1 uses the ByPass route. Saved per radio."));
+            connect(psFb, qOverload<int>(&QComboBox::currentIndexChanged),
+                    stream_, &lyra::ipc::HL2Stream::setPsFeedbackInput);
+            connect(stream_, &lyra::ipc::HL2Stream::psFeedbackInputChanged,
+                    psFb, [psFb](int in) {
+                        if (psFb->currentIndex() != in) psFb->setCurrentIndex(in);
                     });
+            psFbLay->addWidget(psFb);
+            psFbLay->addStretch(1);
             auto *psRow = new QWidget(grp);
             auto *psCol = new QVBoxLayout(psRow);
             psCol->setContentsMargins(0, 0, 0, 0);
-            psCol->addWidget(psFb);
+            psCol->addWidget(psFbRow);
             psCol->addWidget(psLog);
             g->addWidget(psRow, 8, 0, 1, 2);
         }
