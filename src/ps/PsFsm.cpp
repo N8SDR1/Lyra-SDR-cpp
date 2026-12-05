@@ -4,7 +4,11 @@
 
 #include "wire/wdspcalls.h"
 
+#include <QSettings>
+#include <QtGlobal>
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -13,6 +17,10 @@ namespace lyra::ps {
 
 namespace {
 constexpr int kTxa = 1;
+constexpr int kTickMs = 100;          // FB / auto-att check cadence
+constexpr int kTicksPerSec = 1000 / kTickMs;
+
+std::atomic<bool> g_diagLog{false};
 
 int peakToDbfs(float peak, int spr) {
     if (spr <= 0) return -999;
@@ -23,9 +31,19 @@ int peakToDbfs(float peak, int spr) {
 }
 
 PsFsm::PsFsm(QObject *parent) : QObject(parent) {
-    timer_.setInterval(250);
+    g_diagLog.store(QSettings().value(QStringLiteral("ps/diagLog"),
+                                      false).toBool());
+    timer_.setInterval(kTickMs);
     connect(&timer_, &QTimer::timeout, this, &PsFsm::onTick);
 }
+
+void PsFsm::setDiagLogEnabled(bool on) {
+    if (g_diagLog.exchange(on) == on) return;
+    QSettings().setValue(QStringLiteral("ps/diagLog"), on);
+    qWarning("[PS] diagnostic log %s", on ? "ON" : "OFF");
+}
+
+bool PsFsm::diagLogEnabled() { return g_diagLog.load(); }
 
 QVariantList PsFsm::info() const {
     QVariantList out;
@@ -65,13 +83,22 @@ void PsFsm::setFeedbackRateHz(int hz) {
 void PsFsm::setArmed(bool on) {
     if (armed_ == on) return;
     armed_ = on;
+    if (g_diagLog.load())
+        qWarning("[PS] %s  hwPeak=%.3f att=%d", on ? "ARMED" : "DISARMED",
+                 hwPeak_, lastAttDb_);
     if (on) pushArm();
     else pushDisarm();
 }
 
 void PsFsm::setMox(bool on) {
+    if (g_diagLog.load() && on != mox_)
+        qWarning("[PS] MOX %s  att=%d", on ? "on" : "off", lastAttDb_);
     mox_ = on;
+    liveFbValid_ = false;
+    liveFbHistN_ = 0;
+    liveFbAgeTicks_ = 0;
     if (on) {
+        settleTicks_ = 3;  // let the coupler level settle after keyup
         // Keep last pad (DeskHPSDR per-band ps_tx_att). Do not reseed
         // to 0/31 on every PTT — that dumps FB to 300+ then hunts.
         autoAttState_ = kAttMonitor;
@@ -124,12 +151,14 @@ void PsFsm::reset() {
     if (SetPSRunCal)
         SetPSRunCal(kTxa, 0);
 
+    if (g_diagLog.load())
+        qWarning("[PS] RESET (operator)  att=%d", lastAttDb_);
     wipeOperatorUi();
     autoAttState_ = kAttMonitor;
     lastSeenFb_ = -1;
     staleFbTicks_ = 0;
     waitingNewCal_ = true;
-    wipeTicksLeft_ = 4;  // ~1 s at 250 ms — stay blank until a new cal
+    wipeTicksLeft_ = kTicksPerSec;  // ~1 s — stay blank until a new cal
     emit telemetryChanged();
 
     ++resetGen_;
@@ -221,6 +250,7 @@ void PsFsm::pushDisarm() {
 
 void PsFsm::onTick() {
     if (!armed_ || !lyra::wire::GetPSInfo) return;
+    ++tickNo_;
     int info[16] = {};
     lyra::wire::GetPSInfo(kTxa, info);
 
@@ -229,10 +259,21 @@ void PsFsm::onTick() {
     ddc0Dbfs_  = peakToDbfs(d.peakDdc0, d.spr);
     ddc1Dbfs_  = peakToDbfs(d.peakDdc1, d.spr);
 
+    // The engine writes info[4] only when a calibration pass succeeds,
+    // so it can sit frozen after a drive or pad change. The live ratio
+    // follows the coupler every tick; prefer it when it is valid.
+    engineFb_ = info[4];
+    updateLiveFb(d.peakDdc0, d.peakDdc1, d.spr);
+    if (lyra::wire::GetPSMaxTX)
+        lyra::wire::GetPSMaxTX(kTxa, &maxTx_);
+    diagTick(info, d.peakDdc0, d.peakDdc1);
+    const int fbNow = liveFbValid_ ? liveFb_ : info[4];
+
     if (wipeTicksLeft_ > 0) {
         --wipeTicksLeft_;
+        if (liveFbValid_) feedbackLevel_ = liveFb_;
         emit telemetryChanged();
-        tickAutoAtt(info[4]);
+        tickAutoAtt(fbNow);
         return;
     }
 
@@ -240,9 +281,7 @@ void PsFsm::onTick() {
     if (waitingNewCal_ && rawCal > calBaseline_)
         waitingNewCal_ = false;
 
-    feedbackLevel_ = info[4];
-    if (lyra::wire::GetPSMaxTX)
-        lyra::wire::GetPSMaxTX(kTxa, &maxTx_);
+    feedbackLevel_ = fbNow;
 
     if (waitingNewCal_) {
         // Keep the panel/graph blank until WDSP starts a new collection.
@@ -264,16 +303,86 @@ void PsFsm::onTick() {
     correcting_ = info[14] != 0;
     info_[14] = correcting_ ? 1 : 0;
     fsmState_ = info[15];
-    pollAmpPlot();
+    if (tickNo_ % 3 == 0)  // keep the plot at ~3 Hz
+        pollAmpPlot();
     emit telemetryChanged();
     tickAutoAtt(feedbackLevel_);
+}
+
+void PsFsm::updateLiveFb(float peakRx, float peakTx, int spr) {
+    if (!mox_ || spr <= 0) {
+        liveFbValid_ = false;
+        liveFbHistN_ = 0;
+        liveFbAgeTicks_ = 0;
+        return;
+    }
+    // Only trust windows with real drive: near the top of the range the
+    // ratio is what the engine calls FB (256 * RX / TX at the hw peak).
+    const double gate = std::max(0.02, 0.3 * hwPeak_);
+    if (peakTx >= gate && peakRx > 1.0e-9f) {
+        int v = static_cast<int>(std::lround(
+            256.0 * static_cast<double>(peakRx) / static_cast<double>(peakTx)));
+        v = std::clamp(v, 0, 999);
+        liveFbHist_[2] = liveFbHist_[1];
+        liveFbHist_[1] = liveFbHist_[0];
+        liveFbHist_[0] = v;
+        liveFbHistN_ = std::min(liveFbHistN_ + 1, 3);
+        if (liveFbHistN_ == 3) {
+            int a = liveFbHist_[0], b = liveFbHist_[1], c = liveFbHist_[2];
+            liveFb_ = std::max(std::min(a, b), std::min(std::max(a, b), c));
+        } else {
+            liveFb_ = v;
+        }
+        liveFbValid_ = true;
+        liveFbAgeTicks_ = 0;
+    } else if (liveFbValid_ && ++liveFbAgeTicks_ > kTicksPerSec) {
+        // No usable drive for ~1 s (voice pause): fall back to engine FB.
+        liveFbValid_ = false;
+        liveFbHistN_ = 0;
+    }
+}
+
+void PsFsm::diagTick(const int *info, float peakRx, float peakTx) {
+    if (!g_diagLog.load()) return;
+    diagPeakRx_ = std::max(diagPeakRx_, peakRx);
+    diagPeakTx_ = std::max(diagPeakTx_, peakTx);
+
+    const int chk6 = info[6];
+    if ((chk6 & 2) && !(diagLastChk6_ & 2)) {
+        ++diagEngineResets_;
+        qWarning("[PS] ENGINE RESET (top-of-range check, sln.chk 0x%x)"
+                 "  liveFb=%d engFb=%d att=%d maxTx=%.3f hwPeak=%.3f",
+                 chk6, liveFbValid_ ? liveFb_ : -1, info[4], lastAttDb_,
+                 maxTx_, hwPeak_);
+    }
+    diagLastChk6_ = chk6;
+
+    if (++diagTicks_ < kTicksPerSec) return;
+    diagTicks_ = 0;
+    if (mox_) {
+        qWarning("[PS] st=%d corr=%d cal=%d try=%d fit=%x/%x/%x/%x chk=0x%x"
+                 " engFb=%d liveFb=%d att=%d rxPk=%.4f txPk=%.4f"
+                 " maxTx=%.3f hwPeak=%.3f resets=%d",
+                 info[15], info[14], info[5], info[7],
+                 info[0], info[1], info[2], info[3], chk6,
+                 info[4], liveFbValid_ ? liveFb_ : -1, lastAttDb_,
+                 diagPeakRx_, diagPeakTx_, maxTx_, hwPeak_,
+                 diagEngineResets_);
+    }
+    diagPeakRx_ = 0.f;
+    diagPeakTx_ = 0.f;
 }
 
 bool PsFsm::writeAttPad(int next) {
     if (next < attMinDb_) next = attMinDb_;
     if (next > attMaxDb_) next = attMaxDb_;
     if (next == lastAttDb_) return false;
+    if (g_diagLog.load())
+        qWarning("[PS] auto-att %d -> %d dB  (FB used=%d, live=%d, engine=%d)",
+                 lastAttDb_, next, feedbackLevel_,
+                 liveFbValid_ ? liveFb_ : -1, engineFb_);
     lastAttDb_ = next;
+    liveFbHistN_ = 0;  // next live sample reflects the new pad
     if (attnWriter_)
         attnWriter_(next);
     emit telemetryChanged();
@@ -300,12 +409,28 @@ void PsFsm::tickAutoAtt(int fb) {
     }
 
     if (!mox_ || !attnWriter_) return;
+    if (settleTicks_ > 0) {
+        --settleTicks_;
+        return;
+    }
+
+    if (liveFbValid_) {
+        // Live FB follows the coupler, so act on it directly; then
+        // give the new pad ~0.5 s to show up before judging again.
+        if (!autoAttNeedsStep(fb, lastAttDb_, attMinDb_, attMaxDb_))
+            return;
+        if (!writeAttPad(lastAttDb_ + autoAttDeltaDb(fb)))
+            return;
+        autoAttState_ = kAttHoldForReset;
+        settleTicks_ = 5;
+        return;
+    }
 
     // DeskHPSDR ps_menu.c two-tone timer (not Thetis PSForm timer2):
     // step when FB changes, or after ~1 s stagnant. Never wait for
     // info[5]. A 31 dB leftover pad can keep collect from finishing;
     // Desk still sees FB=0 and walks ATT down.
-    constexpr int kStagnantTicks = 4;  // 4 × 250 ms ≈ Desk 10 × 100 ms
+    constexpr int kStagnantTicks = 10;  // 10 × 100 ms, as Desk
     if (fb == lastSeenFb_ && staleFbTicks_ <= kStagnantTicks) {
         ++staleFbTicks_;
         return;

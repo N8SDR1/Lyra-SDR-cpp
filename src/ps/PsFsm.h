@@ -35,7 +35,14 @@ public:
     bool plotHeld() const { return plotHeld_; }
 
     int  autoAttDb() const { return lastAttDb_; }
+    // Shown FB: live coupler/TX ratio when valid, else engine info[4].
     int  feedbackLevel() const { return feedbackLevel_; }
+    int  engineFeedbackLevel() const { return engineFb_; }
+    int  liveFeedbackLevel() const { return liveFbValid_ ? liveFb_ : -1; }
+
+    // Optional "[PS]" diagnostic lines into lyra-log.txt (ps/diagLog).
+    static void setDiagLogEnabled(bool on);
+    static bool diagLogEnabled();
     int  fsmState() const { return fsmState_; }
     bool correcting() const { return correcting_; }
     int  calCount() const { return calCount_; }
@@ -63,6 +70,8 @@ private:
     void wipeOperatorUi();
     void tickAutoAtt(int fb);
     bool writeAttPad(int next);
+    void updateLiveFb(float peakRx, float peakTx, int spr);
+    void diagTick(const int *info, float peakRx, float peakTx);
 
     enum AutoAttState : int {
         kAttMonitor = 0,
@@ -79,6 +88,24 @@ private:
     bool armed_ = false;
     bool mox_ = false;
     int  feedbackLevel_ = 0;
+    int  engineFb_ = 0;
+    // Live FB = 256 * peak|DDC0| / peak|DDC1| over the poll window
+    // (engine FB is 256 * RX/TX at the hw peak; same ratio, but the
+    // engine only writes it after a successful calibration pass).
+    int  liveFb_ = 0;
+    bool liveFbValid_ = false;
+    int  liveFbAgeTicks_ = 0;
+    int  liveFbHist_[3] = {0, 0, 0};
+    int  liveFbHistN_ = 0;
+    int  settleTicks_ = 0;
+    int  tickNo_ = 0;
+    // Diagnostic-log state.
+    int  diagTicks_ = 0;
+    int  diagEngineResets_ = 0;
+    int  diagLastChk6_ = 0;
+    int  diagLastState_ = -1;
+    float diagPeakRx_ = 0.f;
+    float diagPeakTx_ = 0.f;
     int  fsmState_ = 0;
     int  calCount_ = 0;
     bool correcting_ = false;

@@ -11,6 +11,7 @@
 #include "hl2_discovery.h"
 #include "mainwindow.h"   // Share-a-layout buttons call MainWindow export/import
 #include "hl2_stream.h"
+#include "ps/PsFsm.h"      // PureSignal diagnostic log toggle
 #include "wire/P2RxBridge.h"
 #include "wire/P2Session.h"
 #include "hardware/HardwareCatalog.h"
@@ -5337,6 +5338,21 @@ QWidget *SettingsDialog::buildHardwareTab() {
             psHelp->setWordWrap(true);
             psHelp->setStyleSheet(QStringLiteral("QLabel{color:#8fa6ba;}"));
             g->addWidget(psHelp, 7, 0, 1, 2);
+
+            auto *psLog = new QCheckBox(
+                tr("PureSignal diagnostic log"), grp);
+            psLog->setChecked(lyra::ps::PsFsm::diagLogEnabled());
+            psLog->setToolTip(tr(
+                "Writes a [PS] line to lyra-log.txt once a second while "
+                "transmitting with PureSignal on: engine state, "
+                "calibration count, engine and live feedback level, "
+                "attenuator, peak levels, and every engine reset or "
+                "attenuator step. Help → Show Log opens it. "
+                "Diagnostic only — it does not change PureSignal."));
+            connect(psLog, &QCheckBox::toggled, grp, [](bool on) {
+                lyra::ps::PsFsm::setDiagLogEnabled(on);
+            });
+            g->addWidget(psLog, 8, 0, 1, 2);
         }
 
         // --- Auto-mute RX while transmitting (task #26) ---
