@@ -202,7 +202,7 @@ Rectangle {
                 font.bold: root.txNow && root.liveOn
                 font.pixelSize: 12
             }
-            ToolTip.text: qsTr("PS auto-att, remembered per TX band. Hunts from live FB (DeskHPSDR two-tone timer), not from cal count. A leftover 31 dB pad comes down if the coupler is starved. 0 dB is normal when FB is already in-band. Brick/Hermes: ADC0 0…31 dB. HL2: TX step-att −28…+31 dB.")
+            ToolTip.text: qsTr("PS auto-att, remembered per TX band. In voice it steps only after a calibration, from the engine's FB (window 128–181), so it does not chase the FB chip while you talk. During 2-tone it follows the live FB. 0 dB is normal when FB is already in-band. Brick/Hermes: ADC0 0…31 dB. HL2: TX step-att −28…+31 dB.")
             ToolTip.delay: 800
             ToolTip.visible: attHover.hovered && Prefs.tooltipsEnabled
         }

@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
+#include <atomic>
 #include <functional>
 #include <vector>
 
@@ -28,6 +29,9 @@ public:
 
     void setArmed(bool on);
     void setMox(bool on);
+    // Two-tone test running. The auto-attenuator follows the live FB only
+    // during a two-tone; in voice it waits for a calibration attempt.
+    void setTwoToneActive(bool on) { twoTone_.store(on); }
     void reset();
     void setHwPeak(double peak);
     void captureGetPk();
@@ -144,6 +148,9 @@ private:
     int  wipeTicksLeft_ = 0;
     bool waitingNewCal_ = false;
     int  info_[16] = {};
+    std::atomic<bool> twoTone_{false};
+    int  prevInfo5_ = -1;        // engine calibration-attempt counter
+    bool calAttempt_ = false;    // counter advanced this tick
     int  ddc0Dbfs_ = -999;
     int  ddc1Dbfs_ = -999;
     int  feedSpr_ = 0;

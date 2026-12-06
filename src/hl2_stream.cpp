@@ -3881,6 +3881,8 @@ void HL2Stream::setTwoToneEnabled(bool on) {
 
     const bool prev = twoToneEnabled_.exchange(on, std::memory_order_relaxed);
     if (prev == on) return;
+    if (psFsm_)
+        psFsm_->setTwoToneActive(on);
 
     std::function<void(bool)> fwd;
     {

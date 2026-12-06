@@ -3372,11 +3372,16 @@ TUN per band.
 Turn Drive down before keying into an amplifier and walk it up; learned
 watts-cap ceilings are reset once on a P2 rig, so re-run **TUN**.
 
-**PS jack vs MAP RX2.** Plug the sampler return into the Brick3 rear
-**PS** jack. Lyra already uses that port when PureSignal is on. There
-is **no** Internal/EXT1 switch (Thetis does not have one either).
-MAP **RX2** is a receive jack, not the PS coupler. Do not retune MAP
-to “fix” PureSignal.
+**Feedback input (Protocol 2).** **Settings → Hardware → Transmit →
+PureSignal feedback input** picks where the feedback comes from:
+**Internal coupler** (the radio's own coupler), **Ext1**, or **ByPass**
+(an external sampler, for example the one in a linear amplifier, cabled
+to that jack, so PureSignal corrects the whole chain including the amp).
+Same choice as the deskHPSDR PS menu and Thetis "Ext1 out on TX" /
+"RX1 out on TX". Saved per radio. On ANAN-7000DLE / 8000DLE / Orion MkII
+/ G2, the band-pass filter is bypassed while PureSignal is on (as
+Thetis "BPF ByPass on PS"). MAP **RX2** is a receive jack, not the PS
+coupler. Do not retune MAP to “fix” PureSignal.
 
 **Dummy load first.** Bring PS up into a **dummy load**, not the
 antenna. You need enough RF for the coupler to see (on a bare HL2 that
@@ -3394,6 +3399,7 @@ PC dies.
 | Surface | What it is |
 |---|---|
 | **Settings → TX** | **Coupler installed** (default **off**). First **ON** on the PureSignal dock sets this for you, same as Thetis. Uncheck to disable PS on a radio with no tap. Drive / watts cap / ATT-on-TX stay separate. |
+| **Settings → Hardware → Transmit** | **PureSignal feedback input** (Protocol 2), **PureSignal correction hold**, **Warn when PureSignal sees the amplifier over-driven**, and **PureSignal diagnostic log**. See below. |
 | Header **Options → PureSignal** | Opens the compact **PURESIGNAL** dock |
 | Header **Options → Amp View** | Opens the **AMP VIEW** plot (last two chips on the Options row) |
 | PureSignal dock **2-tone** | Two equal tones that **key MOX**. Same generator as the TX dock. Average power reads about half of TUN. |
@@ -3470,14 +3476,50 @@ chip or Lyra (same as Amp View and Diversity).
   ATT-31 PROT lamp. Lyra **keeps the last pad across PTT and per TX
   band** (20 m can sit at 8 dB while 40 m stays 0) so the next key
   on that band does not re-hunt from the seed.
+- **OVER-DRIVE** chip — appears for a few seconds when PureSignal
+  stops correcting because the amplifier is driven past what it can
+  correct. Reduce drive. Can be turned off in Settings (below).
 - **Reset** — restart the calibrator. Use after a stuck state, not as
   a daily ritual. Engine chips (**st / cal / D0 / D1**) live on
   **Amp View**, not this strip. **D0/D1 both ~0** with drive up
   usually means **not enough RF into the coupler**.
 
-Auto-att only **steps** when the engine says a new calibration attempt
-happened **and** FB is outside 129–181. It should **not** slam ATT on
-every keyup.
+**How the auto-att decides.**
+
+- **Voice** (and any time there is no 2-tone): the pad is judged only
+  right after the engine finishes a calibration attempt, using the
+  engine's own FB, which it measures at the drive peak. It steps only
+  if FB is above 181, or at 128 or below with pad left to take out.
+  The FB chip wanders while you talk — that is normal, and the pad
+  does not chase it, so the calibration can finish. The first
+  calibration in voice can take around 10 seconds of continuous
+  talking; after that it keeps refining while you talk.
+- **2-tone**: the steady tone gives a steady live FB, so the pad
+  follows it directly (Protocol 2 window 140–165, HL2 129–181). This is
+  the quickest way to set the pad on a new band: a 10-second 2-tone,
+  then talk.
+- The pad is **not** reset on each key-up, and PureSignal keeps its
+  correction between transmissions. It starts over only after a pad
+  step, an engine reset (over-drive, or repeated failed calibrations),
+  **Reset**, or turning PS off.
+
+### PureSignal settings (Settings → Hardware → Transmit)
+
+- **PureSignal feedback input** — Internal coupler / Ext1 / ByPass
+  (Protocol 2 only). See *Feedback input* above.
+- **PureSignal correction hold** — how far into over-drive PureSignal
+  keeps correcting before it stops and starts again.
+  **Normal (engine standard)** stops as soon as the amplifier is
+  over-driven. **Lenient (recommended)**, the default, keeps correcting
+  a little further, closest to the PureSignal of earlier WDSP versions.
+  **Most lenient** keeps correcting well into saturation but cannot
+  fully clean up a saturated amplifier. Whatever you choose, the real
+  cure for over-drive is less drive. Takes effect at the next key-down.
+- **Warn when PureSignal sees the amplifier over-driven** — shows the
+  OVER-DRIVE chip (default on).
+- **PureSignal diagnostic log** — writes a `[PS]` line to the log once a
+  second while transmitting with PureSignal on. Diagnostic only; turn
+  it on when a tester asks for a log.
 
 ### Amp View
 

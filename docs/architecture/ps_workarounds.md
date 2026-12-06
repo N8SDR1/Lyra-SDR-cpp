@@ -19,7 +19,8 @@ same deadlock setter as W1.
 | ps-beta-2 | bf4c145 | 0.25.49.2 | External sampler feedback, key-up guard, correction log |
 | ps-beta-3 | 757b89c | 0.25.49.3 | BPF bypass during PS (MkII/Saturn), feedback input picker |
 | ps-beta-4 | 53562d7 | 0.25.49.4 | WDSP deadlock setter (0.02), first key-down att fix, engine detection |
-| ps-beta-5 | (this tag) | 0.25.49.5 | Correction hold setting (0.04 default), over-drive warning, this list |
+| ps-beta-5 | d1923ad | 0.25.49.5 | Correction hold setting (0.04 default), over-drive warning, this list |
+| ps-beta-6 | (this tag) | 0.25.49.6 | Voice auto-att: step only after a calibration attempt, engine FB, 128–181 (W4 scope) |
 
 The classic-engine experiment is on branch `feature/ps-classic`
 (uncommitted, bench only). It is not in any release.
@@ -74,7 +75,16 @@ The classic-engine experiment is on branch `feature/ps-classic`
 - **Why:** the engine only updates info[4] after a successful
   calibration, so it freezes after a drive or pad change and the
   auto-attenuator never reacts.
-- **Where:** `PsFsm::updateLiveFb`, `PsFsm::tickAutoAtt` (betas 1–2).
+- **Scope (since 2026-12-06, after beta 5):** used for pad steps **only
+  during a two-tone test**. In voice the live FB swings syllable to
+  syllable; stepping on it reset PureSignal every second or two so it
+  never calibrated (Ext1 + VK amp log, 40 m), and on pauses it fell back
+  to engine FB 0 and dropped the pad to 0 dB. Voice now follows the
+  reference behaviour: judge the pad only when the engine's calibration
+  attempt counter (info[5]) advances, using engine FB (info[4]), window
+  128–181. The live FB is still shown on the panel.
+- **Where:** `PsFsm::updateLiveFb`, `PsFsm::tickAutoAtt` (betas 1–2),
+  `PsFsm::setTwoToneActive` (fed from `HL2Stream::setTwoToneEnabled`).
 - **Remove when:** the engine reports a live feedback level (or updates
   info[4] on every collection).
 

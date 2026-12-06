@@ -327,6 +327,8 @@ void PsFsm::onTick() {
     // so it can sit frozen after a drive or pad change. The live ratio
     // follows the coupler every tick; prefer it when it is valid.
     engineFb_ = info[4];
+    calAttempt_ = prevInfo5_ >= 0 && info[5] > prevInfo5_;
+    prevInfo5_ = info[5];
     updateLiveFb(d.peakDdc0, d.peakDdc1, d.spr);
     if (lyra::wire::GetPSMaxTX)
         lyra::wire::GetPSMaxTX(kTxa, &maxTx_);
@@ -536,7 +538,9 @@ void PsFsm::tickAutoAtt(int fb) {
         return;
     }
 
-    if (liveFbValid_) {
+    // PS-WORKAROUND W4 (docs/architecture/ps_workarounds.md)
+    // Two-tone only: a steady tone gives a steady live FB.
+    if (twoTone_.load() && liveFbValid_) {
         // Live FB follows the coupler, so act on it directly; then
         // give the new pad ~0.5 s to show up before judging again.
         // Step only after two fresh readings in a row agree it is out
@@ -557,21 +561,29 @@ void PsFsm::tickAutoAtt(int fb) {
         return;
     }
 
-    // DeskHPSDR ps_menu.c two-tone timer (not Thetis PSForm timer2):
-    // step when FB changes, or after ~1 s stagnant. Never wait for
-    // info[5]. A 31 dB leftover pad can keep collect from finishing;
-    // Desk still sees FB=0 and walks ATT down.
-    constexpr int kStagnantTicks = 10;  // 10 × 100 ms, as Desk
-    if (fb == lastSeenFb_ && staleFbTicks_ <= kStagnantTicks) {
-        ++staleFbTicks_;
+    // Voice (and two-tone without a live reading): judge the pad only
+    // right after the engine finishes a calibration attempt, using the
+    // engine's own FB, which it measures at the drive peak. Voice level
+    // changes between syllables do not move the pad, so collection can
+    // finish. Window 128..181.
+    (void)fb;
+    if (!calAttempt_)
         return;
+    const int efb = engineFb_;
+    if (!(efb > 181 || (efb <= 128 && lastAttDb_ > attMinDb_)))
+        return;
+    const bool hl2 = attMinDb_ < 0;
+    double ddB;
+    if (efb <= 256) {
+        ddB = 20.0 * std::log10(static_cast<double>(efb) / 152.293);
+        if (std::isnan(ddB)) ddB = hl2 ? 10.0 : 31.1;
+        if (ddB < -100.0) ddB = hl2 ? -10.0 : -100.0;
+        if (ddB > 100.0) ddB = hl2 ? 10.0 : 100.0;
+    } else {
+        ddB = hl2 ? 10.0 : 31.1;
     }
-    lastSeenFb_ = fb;
-    staleFbTicks_ = 0;
-
-    if (!autoAttNeedsStep(fb, lastAttDb_, attMinDb_, attMaxDb_))
-        return;
-    if (!writeAttPad(lastAttDb_ + autoAttDeltaDb(fb)))
+    const int delta = static_cast<int>(std::lround(ddB));
+    if (!writeAttPad(lastAttDb_ + delta))
         return;
     autoAttState_ = kAttHoldForReset;
 }
