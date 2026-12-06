@@ -43,6 +43,21 @@ public:
     // Optional "[PS]" diagnostic lines into lyra-log.txt (ps/diagLog).
     static void setDiagLogEnabled(bool on);
     static bool diagLogEnabled();
+
+    // Correction hold: the engine's top-of-range check
+    // (SetPSDeadlockMinFrac). 0.06 normal (stock WDSP), 0.04 lenient
+    // (default), 0.02 most lenient. Saved in ps/holdThreshold; takes effect
+    // when PS is armed and on every key-down.
+    static void setHoldThreshold(double frac);
+    static double holdThreshold();
+
+    // Over-drive warning: the PS 3.0 engine flags info[6] bit 1 when it
+    // gives up because the corrected signal can no longer reach the top
+    // of the drive range. Shown for a few seconds after each flag.
+    // Saved in ps/overdriveWarning (default on).
+    static void setOverdriveWarningEnabled(bool on);
+    static bool overdriveWarningEnabled();
+    bool overdriven() const;
     int  fsmState() const { return fsmState_; }
     bool correcting() const { return correcting_; }
     int  calCount() const { return calCount_; }
@@ -70,6 +85,7 @@ private:
     void wipeOperatorUi();
     void tickAutoAtt(int fb);
     bool writeAttPad(int next);
+    void tickOverdrive(int chk6);
     void updateLiveFb(float peakRx, float peakTx, int spr);
     void diagTick(const int *info, float peakRx, float peakTx);
 
@@ -111,6 +127,8 @@ private:
     int  diagTicks_ = 0;
     int  diagEngineResets_ = 0;
     int  diagLastChk6_ = 0;
+    int  lastChk6_ = 0;
+    int  overdriveTicks_ = 0;        // >0 while the warning is showing
     int  diagLastState_ = -1;
     float diagPeakRx_ = 0.f;
     float diagPeakTx_ = 0.f;

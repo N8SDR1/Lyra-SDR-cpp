@@ -111,6 +111,7 @@ void* GetPSDisp = nullptr;
 int  (*GetWDSPVersion)() = nullptr;
 void (*SetPSFeedbackRate)(int, int) = nullptr;
 
+// PS-WORKAROUND W6 (docs/architecture/ps_workarounds.md)
 // PS engine family. The classic engine (cubic-spline calcc/iqc, as in
 // Thetis 2.10) exports psccF; the 2.x NURBS engine does not. Both builds
 // report the same GetWDSPVersion, so the export is the only reliable

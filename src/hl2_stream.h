@@ -359,6 +359,7 @@ class HL2Stream : public QObject {
     Q_PROPERTY(int psAutoAttDb READ psAutoAttDb NOTIFY psAutoAttDbChanged)
     Q_PROPERTY(int psFsmState READ psFsmState NOTIFY psFsmStateChanged)
     Q_PROPERTY(bool psCorrecting READ psCorrecting NOTIFY psCorrectingChanged)
+    Q_PROPERTY(bool psOverdriven READ psOverdriven NOTIFY psOverdrivenChanged)
     Q_PROPERTY(int psCalCount READ psCalCount NOTIFY psCalCountChanged)
     Q_PROPERTY(int psDdc0Dbfs READ psDdc0Dbfs NOTIFY psDdc0DbfsChanged)
     Q_PROPERTY(int psDdc1Dbfs READ psDdc1Dbfs NOTIFY psDdc1DbfsChanged)
@@ -1079,6 +1080,7 @@ public:
     int     psAutoAttDb() const;
     int     psFsmState() const;
     bool    psCorrecting() const;
+    bool    psOverdriven() const;
     int     psCalCount() const;
     int     psDdc0Dbfs() const;
     int     psDdc1Dbfs() const;
@@ -1877,6 +1879,7 @@ signals:
     void psAutoAttDbChanged(int db);
     void psFsmStateChanged(int state);
     void psCorrectingChanged(bool on);
+    void psOverdrivenChanged(bool on);
     void psCalCountChanged(int n);
     void psDdc0DbfsChanged(int db);
     void psDdc1DbfsChanged(int db);

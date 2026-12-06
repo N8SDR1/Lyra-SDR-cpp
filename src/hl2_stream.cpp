@@ -438,6 +438,7 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
         emit psAutoAttDbChanged(psAutoAttDb());
         emit psFsmStateChanged(psFsmState());
         emit psCorrectingChanged(psCorrecting());
+        emit psOverdrivenChanged(psOverdriven());
         emit psCalCountChanged(psCalCount());
         emit psDdc0DbfsChanged(psDdc0Dbfs());
         emit psDdc1DbfsChanged(psDdc1Dbfs());
@@ -4086,6 +4087,12 @@ int HL2Stream::psFsmState() const {
 bool HL2Stream::psCorrecting() const {
     if (deskPs_) return deskPsCorr_;
     return psFsm_ && psFsm_->correcting();
+}
+
+bool HL2Stream::psOverdriven() const {
+    // Remote desk: not mirrored yet; the shack side shows it.
+    if (deskPs_) return false;
+    return psFsm_ && psFsm_->overdriven();
 }
 
 int HL2Stream::psCalCount() const {

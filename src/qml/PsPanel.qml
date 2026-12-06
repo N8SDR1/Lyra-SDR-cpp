@@ -229,6 +229,29 @@ Rectangle {
             ToolTip.visible: fbHover.hovered && Prefs.tooltipsEnabled
         }
 
+        Rectangle {
+            id: overChip
+            visible: Stream.psOverdriven
+            implicitHeight: 26
+            implicitWidth: overTxt.implicitWidth + 16
+            radius: 4
+            color: "#3a1210"
+            border.color: "#ff5a3c"
+            border.width: 2
+            HoverHandler { id: overHover }
+            Label {
+                id: overTxt
+                anchors.centerIn: parent
+                text: qsTr("OVER-DRIVE")
+                color: "#ff8a6c"
+                font.bold: true
+                font.pixelSize: 12
+            }
+            ToolTip.text: qsTr("PureSignal stopped correcting because the amplifier is over-driven: the corrected signal can no longer reach the top of the drive range. Reduce drive. Turn this warning off in Settings → Hardware → Transmit.")
+            ToolTip.delay: 300
+            ToolTip.visible: overHover.hovered && Prefs.tooltipsEnabled
+        }
+
         Button {
             id: resetBtn
             focusPolicy: Qt.NoFocus

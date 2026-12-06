@@ -5379,10 +5379,70 @@ QWidget *SettingsDialog::buildHardwareTab() {
                     });
             psFbLay->addWidget(psFb);
             psFbLay->addStretch(1);
+
+            auto *psHoldRow = new QWidget(grp);
+            auto *psHoldLay = new QHBoxLayout(psHoldRow);
+            psHoldLay->setContentsMargins(0, 0, 0, 0);
+            psHoldLay->addWidget(
+                new QLabel(tr("PureSignal correction hold:"), psHoldRow));
+            auto *psHold = new QComboBox(psHoldRow);
+            psHold->addItem(tr("Normal (engine standard)"), 0.06);
+            psHold->addItem(tr("Lenient (recommended)"), 0.04);
+            psHold->addItem(tr("Most lenient"), 0.02);
+            {
+                const double cur = lyra::ps::PsFsm::holdThreshold();
+                int idx = 1;
+                for (int i = 0; i < psHold->count(); ++i)
+                    if (std::fabs(psHold->itemData(i).toDouble() - cur) < 1e-6)
+                        idx = i;
+                psHold->setCurrentIndex(idx);
+            }
+            psHold->setToolTip(tr(
+                "How readily PureSignal gives up on a correction and "
+                "starts again. After each calibration it checks that the "
+                "corrected signal can still reach the top of the drive "
+                "range; if too little of it can, it discards the "
+                "correction and recalibrates, which you see as the "
+                "correction dropping out and the power meter jumping.\n\n"
+                "Normal: the WDSP engine's own setting. It stops "
+                "correcting once the amplifier is over-driven, which is "
+                "its way of telling you to reduce drive.\n"
+                "Lenient: keeps correcting a little further into "
+                "over-drive. Closest to the PureSignal of earlier WDSP "
+                "versions. Recommended.\n"
+                "Most lenient: keeps correcting even when the amplifier "
+                "is well into saturation. The correction stays on, but "
+                "it cannot fully clean up a saturated amplifier, and the "
+                "engine no longer stops to show you that.\n\n"
+                "Whichever you choose, the real cure for over-drive is "
+                "less drive. Takes effect at the next key-down."));
+            connect(psHold, qOverload<int>(&QComboBox::currentIndexChanged),
+                    grp, [psHold](int i) {
+                        lyra::ps::PsFsm::setHoldThreshold(
+                            psHold->itemData(i).toDouble());
+                    });
+            psHoldLay->addWidget(psHold);
+            psHoldLay->addStretch(1);
+
+            auto *psOver = new QCheckBox(
+                tr("Warn when PureSignal sees the amplifier over-driven"), grp);
+            psOver->setChecked(lyra::ps::PsFsm::overdriveWarningEnabled());
+            psOver->setToolTip(tr(
+                "Shows OVER-DRIVE on the PureSignal panel for a few "
+                "seconds whenever PureSignal stops correcting because "
+                "the amplifier is driven past what it can correct. The "
+                "correction hold setting above decides how far that is. "
+                "Not shown with the classic PureSignal engine."));
+            connect(psOver, &QCheckBox::toggled, grp, [](bool on) {
+                lyra::ps::PsFsm::setOverdriveWarningEnabled(on);
+            });
+
             auto *psRow = new QWidget(grp);
             auto *psCol = new QVBoxLayout(psRow);
             psCol->setContentsMargins(0, 0, 0, 0);
             psCol->addWidget(psFbRow);
+            psCol->addWidget(psHoldRow);
+            psCol->addWidget(psOver);
             psCol->addWidget(psLog);
             g->addWidget(psRow, 8, 0, 1, 2);
         }

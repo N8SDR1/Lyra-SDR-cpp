@@ -22,6 +22,22 @@ constexpr int kTickMs = 100;          // FB / auto-att check cadence
 constexpr int kTicksPerSec = 1000 / kTickMs;
 
 std::atomic<bool> g_diagLog{false};
+std::atomic<double> g_holdThreshold{0.04};
+std::atomic<bool> g_overdriveWarn{true};
+constexpr int kOverdriveHoldTicks = 5 * kTicksPerSec;
+
+double clampHold(double f) {
+    // Only the three offered steps; anything else falls back to 0.04.
+    if (std::fabs(f - 0.02) < 1e-6) return 0.02;
+    if (std::fabs(f - 0.06) < 1e-6) return 0.06;
+    return 0.04;
+}
+
+// PS-WORKAROUND W1/W2 (docs/architecture/ps_workarounds.md)
+void applyHoldThreshold() {
+    if (lyra::wire::SetPSDeadlockMinFrac)
+        lyra::wire::SetPSDeadlockMinFrac(kTxa, g_holdThreshold.load());
+}
 
 int peakToDbfs(float peak, int spr) {
     if (spr <= 0) return -999;
@@ -34,6 +50,10 @@ int peakToDbfs(float peak, int spr) {
 PsFsm::PsFsm(QObject *parent) : QObject(parent) {
     g_diagLog.store(QSettings().value(QStringLiteral("ps/diagLog"),
                                       false).toBool());
+    g_holdThreshold.store(clampHold(QSettings().value(
+        QStringLiteral("ps/holdThreshold"), 0.04).toDouble()));
+    g_overdriveWarn.store(QSettings().value(
+        QStringLiteral("ps/overdriveWarning"), true).toBool());
     timer_.setInterval(kTickMs);
     connect(&timer_, &QTimer::timeout, this, &PsFsm::onTick);
 }
@@ -45,6 +65,29 @@ void PsFsm::setDiagLogEnabled(bool on) {
 }
 
 bool PsFsm::diagLogEnabled() { return g_diagLog.load(); }
+
+void PsFsm::setHoldThreshold(double frac) {
+    frac = clampHold(frac);
+    if (g_holdThreshold.exchange(frac) == frac) return;
+    QSettings().setValue(QStringLiteral("ps/holdThreshold"), frac);
+    // Not pushed here: the TX channel may not exist yet. The engine
+    // picks it up on the next arm or key-down.
+    if (g_diagLog.load())
+        qWarning("[PS] correction hold threshold -> %.2f", frac);
+}
+
+double PsFsm::holdThreshold() { return g_holdThreshold.load(); }
+
+void PsFsm::setOverdriveWarningEnabled(bool on) {
+    if (g_overdriveWarn.exchange(on) == on) return;
+    QSettings().setValue(QStringLiteral("ps/overdriveWarning"), on);
+}
+
+bool PsFsm::overdriveWarningEnabled() { return g_overdriveWarn.load(); }
+
+bool PsFsm::overdriven() const {
+    return overdriveTicks_ > 0 && g_overdriveWarn.load();
+}
 
 QVariantList PsFsm::info() const {
     QVariantList out;
@@ -117,6 +160,8 @@ void PsFsm::setMox(bool on) {
         resumeAfterReset();
         autoAttState_ = kAttMonitor;
     }
+    if (on)
+        applyHoldThreshold();
     if (lyra::wire::SetPSMox)
         lyra::wire::SetPSMox(kTxa, on ? 1 : 0);
 }
@@ -160,6 +205,8 @@ void PsFsm::reset() {
         qWarning("[PS] RESET (operator)  att=%d", lastAttDb_);
     wipeOperatorUi();
     autoAttState_ = kAttMonitor;
+    overdriveTicks_ = 0;
+    lastChk6_ = 0;
     lastSeenFb_ = -1;
     staleFbTicks_ = 0;
     waitingNewCal_ = true;
@@ -212,12 +259,17 @@ void PsFsm::pushArm() {
     // Desk sets 0.02 in tolerance mode 2. Engine default is 0.06,
     // which aborts LCOLLECT when the TX replica does not fill the
     // top bucket (Greg's still: D1 ~−18 dB vs SetPk 0.29).
-    if (SetPSDeadlockMinFrac) SetPSDeadlockMinFrac(kTxa, 0.02);
-    if (g_diagLog.load())
-        qWarning("[PS] deadlock threshold: %s",
-                 SetPSDeadlockMinFrac ? "0.02 (set)"
-                 : ps_engine_classic() ? "n/a (classic engine)"
-                                       : "0.06 (engine default, setter missing)");
+    applyHoldThreshold();
+    if (g_diagLog.load()) {
+        if (SetPSDeadlockMinFrac)
+            qWarning("[PS] deadlock threshold: %.2f (set)",
+                     g_holdThreshold.load());
+        else
+            qWarning("[PS] deadlock threshold: %s",
+                     ps_engine_classic()
+                         ? "n/a (classic engine)"
+                         : "0.06 (engine default, setter missing)");
+    }
     if (SetPSFeedbackRate) SetPSFeedbackRate(kTxa, feedbackRateHz_);
     if (SetPSControl)
         SetPSControl(kTxa, 1, 0, 0, 0);
@@ -253,6 +305,8 @@ void PsFsm::pushDisarm() {
     wipeTicksLeft_ = 0;
     calBaseline_ = 0;
     lastSeenFb_ = -1;
+    overdriveTicks_ = 0;
+    lastChk6_ = 0;
     staleFbTicks_ = 0;
     autoAttState_ = kAttMonitor;
     emit telemetryChanged();
@@ -276,6 +330,7 @@ void PsFsm::onTick() {
     updateLiveFb(d.peakDdc0, d.peakDdc1, d.spr);
     if (lyra::wire::GetPSMaxTX)
         lyra::wire::GetPSMaxTX(kTxa, &maxTx_);
+    tickOverdrive(info[6]);
     diagTick(info, d.peakDdc0, d.peakDdc1);
     const int fbNow = liveFbValid_ ? liveFb_ : info[4];
 
@@ -319,6 +374,27 @@ void PsFsm::onTick() {
     tickAutoAtt(feedbackLevel_);
 }
 
+// PS-WORKAROUND W3 (docs/architecture/ps_workarounds.md)
+void PsFsm::tickOverdrive(int chk6) {
+    // Bit 1 of info[6] is the PS 3.0 engine's over-drive stop (the
+    // threshold set by the correction hold setting). The classic engine
+    // uses that bit for something else, so it gets no warning.
+    const bool flag = mox_ && !lyra::wire::ps_engine_classic() && (chk6 & 2);
+    const bool was = overdriveTicks_ > 0;
+    if (flag && !(lastChk6_ & 2))
+        qWarning("[PS] over-drive: engine stopped correcting (amplifier "
+                 "over-driven)  maxTx=%.3f hwPeak=%.3f att=%d",
+                 maxTx_, hwPeak_, lastAttDb_);
+    lastChk6_ = mox_ ? chk6 : 0;
+    if (flag)
+        overdriveTicks_ = kOverdriveHoldTicks;
+    else if (overdriveTicks_ > 0)
+        --overdriveTicks_;
+    if (was != (overdriveTicks_ > 0))
+        emit telemetryChanged();
+}
+
+// PS-WORKAROUND W4 (docs/architecture/ps_workarounds.md)
 void PsFsm::updateLiveFb(float peakRx, float peakTx, int spr) {
     liveFbFresh_ = false;
     if (!mox_ || spr <= 0) {
@@ -448,6 +524,7 @@ void PsFsm::tickAutoAtt(int fb) {
     }
 
     if (!mox_ || !attnWriter_) return;
+    // PS-WORKAROUND W5 (docs/architecture/ps_workarounds.md)
     // First ~0.5 s after key-down: no live FB yet and the engine FB is
     // still 0 (no calibration since arm/reset). Judging that 0 as "too
     // low" dropped the pad all the way to 0 dB for a moment on the first
