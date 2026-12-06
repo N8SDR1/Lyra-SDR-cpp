@@ -111,6 +111,12 @@ void* GetPSDisp = nullptr;
 int  (*GetWDSPVersion)() = nullptr;
 void (*SetPSFeedbackRate)(int, int) = nullptr;
 
+// PS engine family. The classic engine (cubic-spline calcc/iqc, as in
+// Thetis 2.10) exports psccF; the 2.x NURBS engine does not. Both builds
+// report the same GetWDSPVersion, so the export is the only reliable
+// signal. Resolved once in resolve_wdsp_calls(); not counted as missing.
+static bool g_psClassic = false;
+
 // X-macro over every table entry: one line per symbol; the resolver
 // below expands it.  Adding a symbol = one extern in the header, one
 // storage definition above, one line here.
@@ -229,12 +235,21 @@ int resolve_wdsp_calls()
 
 #undef LYRA_RESOLVE
 
+    g_psClassic = GetProcAddress(h, "psccF") != nullptr;
+    qInfo("[wdspcalls] PureSignal engine: %s",
+          g_psClassic ? "classic (cubic spline)" : "PS 3.0 (NURBS)");
+
     return missing;
 }
 
 int wdsp_engine_version()
 {
     return GetWDSPVersion ? GetWDSPVersion() : 0;
+}
+
+bool ps_engine_classic()
+{
+    return g_psClassic;
 }
 
 void get_ps_disp(int channel,
@@ -247,8 +262,7 @@ void get_ps_disp(int channel,
     if (!GetPSDisp)
         return;
 
-    const int ver = wdsp_engine_version();
-    if (ver >= 200) {
+    if (!g_psClassic && wdsp_engine_version() >= 200) {
         using Fn = void (*)(int, double*, double*, double*, double*,
                             double*, double*, double*, double*,
                             int*, int*, double*);

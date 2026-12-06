@@ -254,9 +254,11 @@ extern void (*SetTXAAMCarrierLevel)(int channel, double c_level);
 // SetPSFeedbackRate / SetPSMox / SetPSRunCal / SetPS*Delay.
 // GetPSDisp arity changed at engine 2.00 (cubic cm/cc/cs replaced
 // by NURBS corr arrays + nsamps/cpts/phs). Stored untyped; call
-// only through get_ps_disp(). 1.x-only knobs that 2.x dropped
-// (psccF, SetPSPtol, SetPSPinMode, SetPSMapMode, SetPSStabilize,
-// SetPSIntsAndSpi) are not resolved — Lyra never called them.
+// only through get_ps_disp(). Classic-engine-only knobs (psccF,
+// SetPSPtol, SetPSPinMode, SetPSMapMode, SetPSStabilize,
+// SetPSIntsAndSpi) are not resolved; the classic engine's TXA create
+// defaults (16 ints, 256 spi, ptol 0.8, pin/map on, stabilize off)
+// are what Lyra runs with.
 extern void (*pscc)(int channel, int size, double* tx, double* rx);
 extern void (*SetPSRunCal)(int channel, int run);
 extern void (*SetPSMox)(int channel, int mox);
@@ -292,10 +294,16 @@ int resolve_wdsp_calls();
 // Bundled 1.29 → 129; TAPR 2.10 → 210.
 int  wdsp_engine_version();
 
-// Version-gated GetPSDisp. Always pass live buffers (2.x memcpy
-// does not tolerate nullptr). Engine < 200 fills cm/cc/cs and
-// leaves nsamps/cpts/phs at 0; engine >= 200 fills NURBS corr
-// arrays plus the three out-params. No-op if GetPSDisp is null.
+// True when the loaded wdsp.dll carries the classic PureSignal engine
+// (cubic-spline calcc/iqc; exports psccF). False for the 2.x NURBS
+// engine. Valid after resolve_wdsp_calls().
+bool ps_engine_classic();
+
+// Engine-aware GetPSDisp. Always pass live buffers (2.x memcpy does
+// not tolerate nullptr). The classic engine (or any engine < 200)
+// fills cm/cc/cs and leaves nsamps/cpts/phs at 0; the 2.x NURBS engine
+// fills the corr arrays plus the three out-params. No-op if GetPSDisp
+// is null.
 void get_ps_disp(int channel,
                  double* x, double* ym, double* yc, double* ys,
                  double* cm, double* cc, double* cs,

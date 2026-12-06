@@ -1,0 +1,67 @@
+--- a/Source/calcc.c
++++ b/Source/calcc.c
+@@ -199,6 +199,8 @@
+ 		CurveEMA      m_calavg_save, c_calavg_save, s_calavg_save;
+ 	} util;
+ 	HANDLE hCorrChangeExited;
++	// Lyra: runtime top-bucket deadlock threshold (default DEADLOCK_MIN_FRAC).
++	double deadlock_min_frac;
+ } calcc, * CALCC;
+ 
+ void __cdecl doPSCorrChange(void* arg);
+@@ -1029,6 +1031,7 @@
+ 	a->size = size;
+ 	a->rate = rate;
+ 	a->hw_scale = hw_scale;
++	a->deadlock_min_frac = DEADLOCK_MIN_FRAC;
+ 	a->ctrl.moxdelay = moxdelay;
+ 	a->ctrl.loopdelay = loopdelay;
+ 	a->mox = mox;
+@@ -1983,7 +1986,7 @@
+ 				else if (full)
+ 					a->ctrl.state = MOXCHECK;
+ 				else if (top_bucket_useful_frac(&a->m_calavg,
+-					a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < DEADLOCK_MIN_FRAC)
++					a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < a->deadlock_min_frac)
+ 				{
+ 					a->ctrl.state = LRESET;
+ 					a->info[6] |= 2;
+@@ -2024,7 +2027,7 @@
+ 					else if (a->scOK)
+ 					{
+ 						if (top_bucket_useful_frac(&a->m_calavg,
+-							a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < DEADLOCK_MIN_FRAC)
++							a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < a->deadlock_min_frac)
+ 						{
+ 							a->ctrl.state = LRESET;
+ 							a->info[6] |= 2;
+@@ -2245,6 +2248,19 @@
+ 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
+ }
+ 
++PORT
++void SetPSDeadlockMinFrac (int channel, double frac)
++{
++	// Lyra: same entry point as the deskHPSDR WDSP build. Clamped 0..1.
++	CALCC a;
++	if (frac < 0.0) frac = 0.0;
++	if (frac > 1.0) frac = 1.0;
++	EnterCriticalSection (&txa[channel].calcc.cs_update);
++	a = txa[channel].calcc.p;
++	a->deadlock_min_frac = frac;
++	LeaveCriticalSection (&txa[channel].calcc.cs_update);
++}
++
+ PORT
+ void GetPSHWPeak (int channel, double* peak)
+ {
+--- a/Source/wdsp.h
++++ b/Source/wdsp.h
+@@ -302,6 +302,7 @@
+ WDSP_API void SetPSControl (int channel, int reset, int mancal, int automode, int turnon);
+ WDSP_API void SetPSFeedbackRate (int channel, int rate);
+ WDSP_API void SetPSHWPeak (int channel, double peak);
++WDSP_API void SetPSDeadlockMinFrac (int channel, double frac);
+ WDSP_API void SetPSLoopDelay (int channel, double delay);
+ WDSP_API void SetPSMancal (int channel, int mancal);
+ WDSP_API void SetPSMox (int channel, int mox);

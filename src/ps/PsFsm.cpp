@@ -85,8 +85,9 @@ void PsFsm::setArmed(bool on) {
     if (armed_ == on) return;
     armed_ = on;
     if (g_diagLog.load())
-        qWarning("[PS] %s  hwPeak=%.3f att=%d", on ? "ARMED" : "DISARMED",
-                 hwPeak_, lastAttDb_);
+        qWarning("[PS] %s  hwPeak=%.3f att=%d  engine=%s",
+                 on ? "ARMED" : "DISARMED", hwPeak_, lastAttDb_,
+                 lyra::wire::ps_engine_classic() ? "classic" : "PS 3.0");
     if (on) pushArm();
     else pushDisarm();
 }
@@ -212,6 +213,11 @@ void PsFsm::pushArm() {
     // which aborts LCOLLECT when the TX replica does not fill the
     // top bucket (Greg's still: D1 ~−18 dB vs SetPk 0.29).
     if (SetPSDeadlockMinFrac) SetPSDeadlockMinFrac(kTxa, 0.02);
+    if (g_diagLog.load())
+        qWarning("[PS] deadlock threshold: %s",
+                 SetPSDeadlockMinFrac ? "0.02 (set)"
+                 : ps_engine_classic() ? "n/a (classic engine)"
+                                       : "0.06 (engine default, setter missing)");
     if (SetPSFeedbackRate) SetPSFeedbackRate(kTxa, feedbackRateHz_);
     if (SetPSControl)
         SetPSControl(kTxa, 1, 0, 0, 0);
@@ -361,7 +367,11 @@ void PsFsm::diagTick(const int *info, float peakRx, float peakTx) {
     diagPeakTx_ = std::max(diagPeakTx_, peakTx);
 
     const int chk6 = info[6];
-    if ((chk6 & 2) && !(diagLastChk6_ & 2)) {
+    // Bit 1 of info[6] is the 2.x engine's deadlock reset. The classic
+    // engine uses info[6] for fit-check flags (bit 1 = empty segment),
+    // so only count resets on the 2.x engine.
+    if (!lyra::wire::ps_engine_classic() &&
+        (chk6 & 2) && !(diagLastChk6_ & 2)) {
         ++diagEngineResets_;
         qWarning("[PS] ENGINE RESET (top-of-range check, sln.chk 0x%x)"
                  "  liveFb=%d engFb=%d att=%d maxTx=%.3f hwPeak=%.3f",
@@ -375,12 +385,12 @@ void PsFsm::diagTick(const int *info, float peakRx, float peakTx) {
     if (mox_) {
         qWarning("[PS] st=%d corr=%d cal=%d try=%d fit=%x/%x/%x/%x chk=0x%x"
                  " engFb=%d liveFb=%d att=%d rxPk=%.4f txPk=%.4f"
-                 " maxTx=%.3f hwPeak=%.3f resets=%d",
+                 " maxTx=%.3f hwPeak=%.3f resets=%d dog=%d",
                  info[15], info[14], info[5], info[7],
                  info[0], info[1], info[2], info[3], chk6,
                  info[4], liveFbValid_ ? liveFb_ : -1, lastAttDb_,
                  diagPeakRx_, diagPeakTx_, maxTx_, hwPeak_,
-                 diagEngineResets_);
+                 diagEngineResets_, info[13]);
         // TX level before the PS stage (ALC meter, after the two-tone
         // generator) and after it (output meter), plus the IQ peak sent
         // to the radio. With a working correction on a compressing amp
@@ -438,6 +448,12 @@ void PsFsm::tickAutoAtt(int fb) {
     }
 
     if (!mox_ || !attnWriter_) return;
+    // First ~0.5 s after key-down: no live FB yet and the engine FB is
+    // still 0 (no calibration since arm/reset). Judging that 0 as "too
+    // low" dropped the pad all the way to 0 dB for a moment on the first
+    // key-down. Wait for real readings.
+    if (moxTicks_ <= 5)
+        return;
     if (settleTicks_ > 0) {
         --settleTicks_;
         return;
@@ -519,6 +535,31 @@ void PsFsm::pollAmpPlot() {
                 dispXaCor_.data(), dispYaCor_.data(),
                 &nsamps, &cpts, &phsRef);
     corrPhsRef_ = phsRef;
+    if (ps_engine_classic()) {
+        // Classic engine: cm/cc/cs are cubic segments over 16 equal
+        // intervals of the normalised drive (0..1). Evaluate gain and
+        // phase at 25 / 50 / 100 % for the diagnostic log.
+        auto seg = [&](const std::vector<double> &c, double x) {
+            int k = static_cast<int>(x * kInts);
+            if (k > kInts - 1) k = kInts - 1;
+            if (k < 0) k = 0;
+            const double dx = x - static_cast<double>(k) / kInts;
+            const size_t b = static_cast<size_t>(4 * k);
+            return c[b] + dx * (c[b + 1] + dx * (c[b + 2] + dx * c[b + 3]));
+        };
+        auto phDeg = [&](double x) {
+            return std::atan2(seg(dispCs_, x), seg(dispCc_, x)) * 57.29577951308232;
+        };
+        const double gTop = seg(dispCm_, 1.0);
+        if (gTop > 0.0) {
+            corrGainLow_ = seg(dispCm_, 0.25);
+            corrGainMid_ = seg(dispCm_, 0.5);
+            corrGainTop_ = gTop;
+            corrPhLow_   = phDeg(0.25);
+            corrPhMid_   = phDeg(0.5);
+            corrValid_   = true;
+        }
+    }
     // Diagnostic summary: correction gain/phase the engine applies at
     // 25 % / 50 % / 100 % of the drive range (1.0 / 0 deg = none), and the
     // measured amplifier compression (top vs mid of the scatter).
