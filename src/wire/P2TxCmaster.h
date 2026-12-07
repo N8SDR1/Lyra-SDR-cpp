@@ -47,4 +47,16 @@ void reassertP2TxCmasterProducer();
 // running so port 1029 stays primed, and a key-up stop starves the writer.
 bool p2TxCmasterProducerActive();
 
+// Key-edge envelope on the P2 DUC stream (10 ms raised cosine). The channel
+// never stops on P2, so this replaces the per-key channel slew HL2 gets.
+//   HoldZero  keydown start, before transmit rises (output silent)
+//   Fade(up)  fade in after rf_delay; Fade(false) fade out at key-up
+//   Unity     after transmit has dropped (back to pass-through)
+void p2TxCmasterHoldZero();
+void p2TxCmasterFade(bool up);
+void p2TxCmasterUnity();
+// Key-up wait before transmit may drop: fade + queued IQ + margin. 0 when
+// the P2 producer is not active.
+int p2TxCmasterKeyupDrainMs();
+
 } // namespace lyra::wire

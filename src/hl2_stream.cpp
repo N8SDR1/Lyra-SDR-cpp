@@ -4589,6 +4589,14 @@ void HL2Stream::fsmAdvance() {
         // mox_delay (gives the RX path time to attenuate before the
         // gateware T/R relay engages).
         fsmRunning_ = true;
+        {
+            std::function<void()> prep;
+            {
+                std::lock_guard<std::mutex> lk(txControlMtx_);
+                prep = txControl_.keyPrepare;
+            }
+            if (prep) prep();
+        }
         savedTxStepAttn_ = txStepAttnDb_.load(std::memory_order_relaxed);
         // §15.31: operator-gated ATT-on-TX.  Enabled → force the
         // configured protective value (default 31 dB → wire min LNA
@@ -4640,6 +4648,15 @@ void HL2Stream::fsmAdvance() {
     }
 }
 
+void HL2Stream::fireKeyRelease() {
+    std::function<void()> rel;
+    {
+        std::lock_guard<std::mutex> lk(txControlMtx_);
+        rel = txControl_.keyRelease;
+    }
+    if (rel) rel();
+}
+
 void HL2Stream::fsmKeydownPostMox() {
     if (!requestedMox_) {
         // Operator cancelled mid-keydown (before the wire MOX bit
@@ -4647,6 +4664,7 @@ void HL2Stream::fsmKeydownPostMox() {
         // and exit clean.  Symmetric with the fsmAdvance keydown raise.
         setTxStepAttnDb(savedTxStepAttn_);
         updateOcPattern(/*transmitting=*/false);
+        fireKeyRelease();
         safetyLog(QStringLiteral(
             "TX: keydown cancelled mid-mox_delay; ATT-on-TX restored"));
         fsmRunning_ = false;
@@ -4796,13 +4814,30 @@ void HL2Stream::fsmKeyupPostSpace() {
         }
         if (stopFn) stopFn();
     }
+    // P2: the channel keeps running, so `stop` started a fade instead of
+    // a channel flush. Hold transmit until that faded tail and everything
+    // queued ahead of it has reached the radio.
+    int drainMs = 0;
+    {
+        std::function<int()> drainFn;
+        {
+            std::lock_guard<std::mutex> lk(txControlMtx_);
+            drainFn = txControl_.keyupDrainMs;
+        }
+        if (drainFn) drainMs = drainFn();
+    }
+    const int keyupWaitMs = std::max(txStopDelayMs_, drainMs);
+    if (drainMs > txStopDelayMs_)
+        emit logLine(QStringLiteral(
+            "TX: keyup fade + drain %1 ms before transmit drops")
+            .arg(keyupWaitMs));
     // Schedule the in-flight clear wait.  Thetis line 30367-30368
     // mox_delay (default 10 ms) lets WDSP-internal cos² downslew
     // samples emitted post-stop reach the HL2 + be packed at the
     // wire WHILE XmitBit is still 1, so the operator's keyed-tail
     // SSB envelope arrives on-air cleanly rather than being chopped
     // by a premature AudioMOXChanged.
-    QTimer::singleShot(txStopDelayMs_, this,
+    QTimer::singleShot(keyupWaitMs, this,
                        [this]() { fsmKeyupTxOff(); });
 }
 
@@ -4861,6 +4896,9 @@ void HL2Stream::fsmKeyupSettled() {
     updateOcPattern(/*transmitting=*/false);
     moxActive_ = false;
     emit moxActiveChanged(false);
+    // After transmit has dropped (P2: the HP transmit=0 is sent from the
+    // moxActiveChanged slot above), return the key envelope to unity.
+    fireKeyRelease();
     safetyLog(QStringLiteral(
         "TX: RX (wire MOX cleared, ATT-on-TX restored to %1 dB)")
         .arg(savedTxStepAttn_));

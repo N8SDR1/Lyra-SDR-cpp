@@ -712,6 +712,14 @@ public:
     struct TxControl {
         std::function<void()> start;
         std::function<void()> stop;
+        // Key-edge hooks for paths whose TX channel does not stop per
+        // key (Protocol 2).  keyPrepare: keydown begins, before the
+        // transmit bit rises.  keyRelease: transmit has dropped.
+        // keyupDrainMs: extra wait after `stop` before the transmit bit
+        // may drop (fade + queued IQ); 0 = none.  Empty = no-op / 0.
+        std::function<void()> keyPrepare;
+        std::function<void()> keyRelease;
+        std::function<int()>  keyupDrainMs;
         std::function<void(bool)> setInjectTxIq;
         // TX-1 component 8a-tx-mode — operator USB/LSB mode propagated
         // to the WDSP TXA channel.  Slaved to the operator's RX mode
@@ -2021,6 +2029,7 @@ private:
     // fsmKeyupInFlight retired — its body folded into fsmKeyupTxOff
     // alongside setInjectTxIq(false) per Thetis' AudioMOXChanged +
     // HdwMOXChanged + cmaster.Mox grouping at console.cs:30373-30376.
+    void fireKeyRelease();    // TxControl.keyRelease (P2 key envelope back to unity)
     void fsmKeydownPostMox(); // after moxDelayMs — wire MOX bit set
                               //   (equivalent of Thetis HdwMOXChanged +
                               //   cmaster.Mox).  Schedules fsmKeydown-
