@@ -1886,15 +1886,31 @@ int main(int argc, char *argv[])
                         // P2 already keeps this channel running so the DUC
                         // stream stays primed. A second start on the first
                         // key is a no-op, and the matching key-up stop
-                        // starves that stream and latches a fault.
-                        if (lyra::wire::p2TxCmasterProducerActive())
+                        // starves that stream and latches a fault. P2
+                        // gets its key slew from the DUC-stream envelope.
+                        if (lyra::wire::p2TxCmasterProducerActive()) {
+                            lyra::wire::p2TxCmasterFade(true);
                             return;
+                        }
                         lyra::wire::SetChannelState(txch, 1, 0);   // arm — non-blocking cos² up-ramp
                     },
                     .stop = [txch]() {
-                        if (lyra::wire::p2TxCmasterProducerActive())
+                        if (lyra::wire::p2TxCmasterProducerActive()) {
+                            lyra::wire::p2TxCmasterFade(false);
                             return;
+                        }
                         lyra::wire::SetChannelState(txch, 0, 1);   // stop — BLOCKING down-ramp flush
+                    },
+                    .keyPrepare = []() {
+                        if (lyra::wire::p2TxCmasterProducerActive())
+                            lyra::wire::p2TxCmasterHoldZero();
+                    },
+                    .keyRelease = []() {
+                        if (lyra::wire::p2TxCmasterProducerActive())
+                            lyra::wire::p2TxCmasterUnity();
+                    },
+                    .keyupDrainMs = []() {
+                        return lyra::wire::p2TxCmasterKeyupDrainMs();
                     },
                     .setInjectTxIq = [](bool) {
                         // Wire-live: the cm pump feeds OutBound(1) every

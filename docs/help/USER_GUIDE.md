@@ -30,14 +30,54 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.49 Double Double** — Lyra now notices when the radio stops
-talking in the middle of a session (amber warning at 15 s, **Radio
-lost** at a timeout you set), CAT reports a lost radio as switched off
-(`PS0;`), and a Lyra-to-Lyra desk can ask the shack to reconnect the
-radio, plus everything in v0.25.48. Star name **Double Double**
-(ε Lyrae). Full installer over 0.25.48: **Lyra-cpp** settings stay.
-**v0.25.48** is the previous public build. See
-[What's new in 0.25.49](#whats-new-in-02549).
+**v0.25.50 Double Double** — PureSignal now works with a sampler after
+an external amplifier on Protocol 2 radios, calibrates while you talk,
+and holds its correction when the amplifier is working hard. Tune and
+2-tone on a Protocol 2 radio now fade out before transmit drops. Plus
+everything in v0.25.49. Star name **Double Double** (ε Lyrae). Full
+installer over 0.25.49: **Lyra-cpp** settings stay. **v0.25.49** is the
+previous public build. See
+[What's new in 0.25.50](#whats-new-in-02550).
+
+## What's new in 0.25.50
+
+- **PureSignal feedback input (Protocol 2).** **Settings → Hardware →
+  Transmit → PureSignal feedback input** chooses where the feedback
+  sample comes from while you transmit: **Internal coupler**, **Ext1**
+  or **ByPass**. Use Ext1 or ByPass when your sampler sits after an
+  external amplifier. On ANAN-7000DLE / 8000DLE / Orion MkII / G2 the
+  receive band-pass filter is bypassed while PureSignal is live, so the
+  filter does not colour the feedback. See
+  [PureSignal](#puresignal).
+- **PureSignal calibrates in voice.** The auto-attenuator no longer
+  follows the feedback level from syllable to syllable. In voice it
+  steps only after PureSignal finishes a calibration, and only if the
+  engine's feedback level is outside 128–181. During a **2-tone** it
+  still follows the live level, so a short 2-tone remains the quickest
+  way to set the pad on a band. The correction carries over from one
+  transmission to the next.
+- **Correction hold.** **Settings → Hardware → Transmit → PureSignal
+  correction hold** (Lenient / Standard / Off) decides how readily
+  PureSignal drops a correction it judges poor. **Lenient** is the
+  default and stops the correction dropping out, and the PEP meter
+  bouncing, when an amplifier is driven hard.
+- **OVER-DRIVE chip.** The PureSignal panel shows **OVER-DRIVE** when
+  the amplifier is past the point PureSignal can correct. Turn Drive
+  down until it clears.
+- **Live FB and a diagnostic log.** The **FB** chip shows the live
+  feedback level. **PureSignal diagnostic log** (same Settings page)
+  writes calibration events to the log for a bug report.
+- **Protocol 2 key-up and key-down.** Transmit now fades in over 10 ms
+  after the RF delay and fades out over 10 ms on release, and Lyra
+  holds transmit until that tail has reached the radio. Before, a Tune
+  or 2-tone carrier was cut at full power when you un-keyed, which an
+  external amplifier could see as RF present while its relay opened.
+  Un-key on a Protocol 2 radio takes about 50–70 ms longer. Hermes
+  Lite 2 is unchanged.
+- **Not re-tested: PureSignal on Hermes Lite 2.** The voice
+  auto-attenuator change applies to the HL2 as well and no HL2 owner
+  has reported on it yet. If PureSignal behaves worse than in 0.25.49,
+  reinstall 0.25.49 and tell us.
 
 ## What's new in 0.25.49
 
@@ -3372,11 +3412,16 @@ TUN per band.
 Turn Drive down before keying into an amplifier and walk it up; learned
 watts-cap ceilings are reset once on a P2 rig, so re-run **TUN**.
 
-**PS jack vs MAP RX2.** Plug the sampler return into the Brick3 rear
-**PS** jack. Lyra already uses that port when PureSignal is on. There
-is **no** Internal/EXT1 switch (Thetis does not have one either).
-MAP **RX2** is a receive jack, not the PS coupler. Do not retune MAP
-to “fix” PureSignal.
+**Feedback input (Protocol 2).** **Settings → Hardware → Transmit →
+PureSignal feedback input** picks where the feedback comes from:
+**Internal coupler** (the radio's own coupler), **Ext1**, or **ByPass**
+(an external sampler, for example the one in a linear amplifier, cabled
+to that jack, so PureSignal corrects the whole chain including the amp).
+Same choice as the deskHPSDR PS menu and Thetis "Ext1 out on TX" /
+"RX1 out on TX". Saved per radio. On ANAN-7000DLE / 8000DLE / Orion MkII
+/ G2, the band-pass filter is bypassed while PureSignal is on (as
+Thetis "BPF ByPass on PS"). MAP **RX2** is a receive jack, not the PS
+coupler. Do not retune MAP to “fix” PureSignal.
 
 **Dummy load first.** Bring PS up into a **dummy load**, not the
 antenna. You need enough RF for the coupler to see (on a bare HL2 that
@@ -3394,6 +3439,7 @@ PC dies.
 | Surface | What it is |
 |---|---|
 | **Settings → TX** | **Coupler installed** (default **off**). First **ON** on the PureSignal dock sets this for you, same as Thetis. Uncheck to disable PS on a radio with no tap. Drive / watts cap / ATT-on-TX stay separate. |
+| **Settings → Hardware → Transmit** | **PureSignal feedback input** (Protocol 2), **PureSignal correction hold**, **Warn when PureSignal sees the amplifier over-driven**, and **PureSignal diagnostic log**. See below. |
 | Header **Options → PureSignal** | Opens the compact **PURESIGNAL** dock |
 | Header **Options → Amp View** | Opens the **AMP VIEW** plot (last two chips on the Options row) |
 | PureSignal dock **2-tone** | Two equal tones that **key MOX**. Same generator as the TX dock. Average power reads about half of TUN. |
@@ -3470,14 +3516,50 @@ chip or Lyra (same as Amp View and Diversity).
   ATT-31 PROT lamp. Lyra **keeps the last pad across PTT and per TX
   band** (20 m can sit at 8 dB while 40 m stays 0) so the next key
   on that band does not re-hunt from the seed.
+- **OVER-DRIVE** chip — appears for a few seconds when PureSignal
+  stops correcting because the amplifier is driven past what it can
+  correct. Reduce drive. Can be turned off in Settings (below).
 - **Reset** — restart the calibrator. Use after a stuck state, not as
   a daily ritual. Engine chips (**st / cal / D0 / D1**) live on
   **Amp View**, not this strip. **D0/D1 both ~0** with drive up
   usually means **not enough RF into the coupler**.
 
-Auto-att only **steps** when the engine says a new calibration attempt
-happened **and** FB is outside 129–181. It should **not** slam ATT on
-every keyup.
+**How the auto-att decides.**
+
+- **Voice** (and any time there is no 2-tone): the pad is judged only
+  right after the engine finishes a calibration attempt, using the
+  engine's own FB, which it measures at the drive peak. It steps only
+  if FB is above 181, or at 128 or below with pad left to take out.
+  The FB chip wanders while you talk — that is normal, and the pad
+  does not chase it, so the calibration can finish. The first
+  calibration in voice can take around 10 seconds of continuous
+  talking; after that it keeps refining while you talk.
+- **2-tone**: the steady tone gives a steady live FB, so the pad
+  follows it directly (Protocol 2 window 140–165, HL2 129–181). This is
+  the quickest way to set the pad on a new band: a 10-second 2-tone,
+  then talk.
+- The pad is **not** reset on each key-up, and PureSignal keeps its
+  correction between transmissions. It starts over only after a pad
+  step, an engine reset (over-drive, or repeated failed calibrations),
+  **Reset**, or turning PS off.
+
+### PureSignal settings (Settings → Hardware → Transmit)
+
+- **PureSignal feedback input** — Internal coupler / Ext1 / ByPass
+  (Protocol 2 only). See *Feedback input* above.
+- **PureSignal correction hold** — how far into over-drive PureSignal
+  keeps correcting before it stops and starts again.
+  **Normal (engine standard)** stops as soon as the amplifier is
+  over-driven. **Lenient (recommended)**, the default, keeps correcting
+  a little further, closest to the PureSignal of earlier WDSP versions.
+  **Most lenient** keeps correcting well into saturation but cannot
+  fully clean up a saturated amplifier. Whatever you choose, the real
+  cure for over-drive is less drive. Takes effect at the next key-down.
+- **Warn when PureSignal sees the amplifier over-driven** — shows the
+  OVER-DRIVE chip (default on).
+- **PureSignal diagnostic log** — writes a `[PS]` line to the log once a
+  second while transmitting with PureSignal on. Diagnostic only; turn
+  it on when a tester asks for a log.
 
 ### Amp View
 
@@ -4554,6 +4636,18 @@ load-bearing, not cosmetic, and the defaults are chosen for typical
 | 2. **Amplitude shape** | Fade-In Duration (default 50 ms) | Even WITHIN the RF Delay window, the host-side I/Q amplitude rises smoothly from zero via a cos² envelope. Redundant protection against any residual MOX-bit / relay timing skew. |
 
 Both knobs live on **[Settings → TX](#settings--tx-mic--alc-tr-sequencing--cos-fade)**.
+
+### Protocol 2 radios (Brick, ANAN): key-up
+
+On a Protocol 2 radio Lyra also protects the **release**. When you
+un-key, the transmit signal fades to zero over 10 ms and Lyra keeps
+transmit on until that faded tail has reached the radio (about
+50–70 ms in all). Only then does the radio drop transmit and its PTT
+line to the amplifier, so the amplifier's relay opens with no RF
+present. This matters most with a steady carrier (**Tune**, **2-tone**);
+on voice you have normally stopped talking before you release. There
+is no setting for it. The log shows *TX: keyup fade + drain N ms before
+transmit drops* on each release. Added in v0.25.50.
 
 ### Workflow before the first on-air keying
 

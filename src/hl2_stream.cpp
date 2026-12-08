@@ -70,6 +70,14 @@ namespace lyra::ipc {
 
 namespace {
 
+const char *psFeedbackInputName(int input) {
+    switch (input) {
+    case 1:  return "Ext1";
+    case 2:  return "ByPass (RX BYPASS jack)";
+    default: return "Internal coupler";
+    }
+}
+
 // #107 — standard CTCSS sub-audible tone table (EIA/TIA-603, 49 tones,
 // 67.0..254.1 Hz).  snapCtcssTone() maps an arbitrary operator value to
 // the nearest standard tone so the UI combo + persisted value stay valid.
@@ -430,6 +438,7 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
         emit psAutoAttDbChanged(psAutoAttDb());
         emit psFsmStateChanged(psFsmState());
         emit psCorrectingChanged(psCorrecting());
+        emit psOverdrivenChanged(psOverdriven());
         emit psCalCountChanged(psCalCount());
         emit psDdc0DbfsChanged(psDdc0Dbfs());
         emit psDdc1DbfsChanged(psDdc1Dbfs());
@@ -691,6 +700,18 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
         QSettings().value(QStringLiteral("tx/rx2GroundOnTx"),
                           kDefaultRx2GroundOnTx).toBool(),
         std::memory_order_relaxed);
+    {
+        QSettings qs;
+        const QString key =
+            lyra::rig::scope::rigKey(QStringLiteral("tx/psFeedbackInput"));
+        const QString betaKey =
+            lyra::rig::scope::rigKey(QStringLiteral("tx/psFeedbackExternal"));
+        if (qs.contains(key))
+            psFeedbackInput_ = std::clamp(qs.value(key).toInt(), 0, 2);
+        else if (qs.value(betaKey, false).toBool())
+            psFeedbackInput_ = 2;   // PS beta 2 checkbox = ByPass
+        qWarning("[PS] feedback input: %s", psFeedbackInputName(psFeedbackInput_));
+    }
     // #94 External TX Inhibit — persisted, fail-safe (stays locked across
     // restarts until the operator clears it).
     txInhibit_ = QSettings().value(QStringLiteral("tx/inhibit"), false).toBool();
@@ -3860,6 +3881,8 @@ void HL2Stream::setTwoToneEnabled(bool on) {
 
     const bool prev = twoToneEnabled_.exchange(on, std::memory_order_relaxed);
     if (prev == on) return;
+    if (psFsm_)
+        psFsm_->setTwoToneActive(on);
 
     std::function<void(bool)> fwd;
     {
@@ -4066,6 +4089,12 @@ int HL2Stream::psFsmState() const {
 bool HL2Stream::psCorrecting() const {
     if (deskPs_) return deskPsCorr_;
     return psFsm_ && psFsm_->correcting();
+}
+
+bool HL2Stream::psOverdriven() const {
+    // Remote desk: not mirrored yet; the shack side shows it.
+    if (deskPs_) return false;
+    return psFsm_ && psFsm_->overdriven();
 }
 
 int HL2Stream::psCalCount() const {
@@ -4560,6 +4589,14 @@ void HL2Stream::fsmAdvance() {
         // mox_delay (gives the RX path time to attenuate before the
         // gateware T/R relay engages).
         fsmRunning_ = true;
+        {
+            std::function<void()> prep;
+            {
+                std::lock_guard<std::mutex> lk(txControlMtx_);
+                prep = txControl_.keyPrepare;
+            }
+            if (prep) prep();
+        }
         savedTxStepAttn_ = txStepAttnDb_.load(std::memory_order_relaxed);
         // §15.31: operator-gated ATT-on-TX.  Enabled → force the
         // configured protective value (default 31 dB → wire min LNA
@@ -4611,6 +4648,15 @@ void HL2Stream::fsmAdvance() {
     }
 }
 
+void HL2Stream::fireKeyRelease() {
+    std::function<void()> rel;
+    {
+        std::lock_guard<std::mutex> lk(txControlMtx_);
+        rel = txControl_.keyRelease;
+    }
+    if (rel) rel();
+}
+
 void HL2Stream::fsmKeydownPostMox() {
     if (!requestedMox_) {
         // Operator cancelled mid-keydown (before the wire MOX bit
@@ -4618,6 +4664,7 @@ void HL2Stream::fsmKeydownPostMox() {
         // and exit clean.  Symmetric with the fsmAdvance keydown raise.
         setTxStepAttnDb(savedTxStepAttn_);
         updateOcPattern(/*transmitting=*/false);
+        fireKeyRelease();
         safetyLog(QStringLiteral(
             "TX: keydown cancelled mid-mox_delay; ATT-on-TX restored"));
         fsmRunning_ = false;
@@ -4767,13 +4814,30 @@ void HL2Stream::fsmKeyupPostSpace() {
         }
         if (stopFn) stopFn();
     }
+    // P2: the channel keeps running, so `stop` started a fade instead of
+    // a channel flush. Hold transmit until that faded tail and everything
+    // queued ahead of it has reached the radio.
+    int drainMs = 0;
+    {
+        std::function<int()> drainFn;
+        {
+            std::lock_guard<std::mutex> lk(txControlMtx_);
+            drainFn = txControl_.keyupDrainMs;
+        }
+        if (drainFn) drainMs = drainFn();
+    }
+    const int keyupWaitMs = std::max(txStopDelayMs_, drainMs);
+    if (drainMs > txStopDelayMs_)
+        emit logLine(QStringLiteral(
+            "TX: keyup fade + drain %1 ms before transmit drops")
+            .arg(keyupWaitMs));
     // Schedule the in-flight clear wait.  Thetis line 30367-30368
     // mox_delay (default 10 ms) lets WDSP-internal cos² downslew
     // samples emitted post-stop reach the HL2 + be packed at the
     // wire WHILE XmitBit is still 1, so the operator's keyed-tail
     // SSB envelope arrives on-air cleanly rather than being chopped
     // by a premature AudioMOXChanged.
-    QTimer::singleShot(txStopDelayMs_, this,
+    QTimer::singleShot(keyupWaitMs, this,
                        [this]() { fsmKeyupTxOff(); });
 }
 
@@ -4832,6 +4896,9 @@ void HL2Stream::fsmKeyupSettled() {
     updateOcPattern(/*transmitting=*/false);
     moxActive_ = false;
     emit moxActiveChanged(false);
+    // After transmit has dropped (P2: the HP transmit=0 is sent from the
+    // moxActiveChanged slot above), return the key envelope to unity.
+    fireKeyRelease();
     safetyLog(QStringLiteral(
         "TX: RX (wire MOX cleared, ATT-on-TX restored to %1 dB)")
         .arg(savedTxStepAttn_));
@@ -5309,6 +5376,17 @@ void HL2Stream::applyRx2GroundBit(bool transmitting) {
                     transmitting;
     if (lyra::wire::prbpfilter2)
         lyra::wire::prbpfilter2->_rx2_gnd = gnd ? 1 : 0;
+}
+
+void HL2Stream::setPsFeedbackInput(int input) {
+    input = std::clamp(input, 0, 2);
+    if (psFeedbackInput_ == input)
+        return;
+    psFeedbackInput_ = input;
+    QSettings().setValue(
+        lyra::rig::scope::rigKey(QStringLiteral("tx/psFeedbackInput")), input);
+    qWarning("[PS] feedback input: %s", psFeedbackInputName(input));
+    emit psFeedbackInputChanged(input);
 }
 
 void HL2Stream::setRx2GroundOnTx(bool on) {

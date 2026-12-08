@@ -276,6 +276,7 @@ private:
     void pushFrontEndToSession();
     void pushAttOnTxToSession();
     void pushRx2GroundToSession();
+    void pushPsFeedbackToSession();
     void onAutoStepTick();
     void activateTxProducerSeam();
     void deactivateTxProducerSeam();

@@ -310,6 +310,44 @@ int main(int argc, char **argv) {
                      "no profile: empty readout");
     }
 
+    // PureSignal keyed on an Orion MkII / Saturn BPF board: BPF1 is
+    // bypassed (bit 12, no band filter) in the Alex0 RX word. Unkeyed or
+    // PS off keeps the band filter; classic Alex HPF boards keep their HPF.
+    {
+        const auto alex0Rx = [](const QByteArray &p) {
+            return static_cast<quint16>(
+                (static_cast<quint8>(p[1434]) << 8) |
+                static_cast<quint8>(p[1435]));
+        };
+        for (const char *key : {"ANAN-7000DLE", "ANAN-G2"}) {
+            P2Session s;
+            s.setProfile(p2ProfileForModel(QString::fromLatin1(key)));
+            s.setDdcFrequencyHz(0, 7'100'000u);
+            s.setDucFrequencyHz(7'100'000u);
+            s.setPureSignalArmed(true);
+            const quint16 armedRx = alex0Rx(s.diagnosticHighPriorityPacket(true));
+            ok &= expect((armedRx & 0x1000) == 0 && (armedRx & 0x0010),
+                         "MkII/Saturn PS armed, not keyed: 9.5 MHz BPF kept");
+            s.diagnosticArmHealthyTx(true, true, 64);
+            const quint16 keyedRx = alex0Rx(s.diagnosticHighPriorityPacket(true));
+            ok &= expect((keyedRx & 0x1000) && (keyedRx & 0x007E) == 0,
+                         "MkII/Saturn PS keyed: BPF1 bypassed, no band filter");
+            s.setPureSignalArmed(false);
+            const quint16 noPsRx = alex0Rx(s.diagnosticHighPriorityPacket(true));
+            ok &= expect((noPsRx & 0x1000) == 0 && (noPsRx & 0x0010),
+                         "MkII/Saturn keyed without PS: 9.5 MHz BPF kept");
+        }
+        P2Session c;
+        c.setProfile(p2ProfileForModel(QStringLiteral("BRICK3-SDR")));
+        c.setDdcFrequencyHz(0, 7'100'000u);
+        c.setDucFrequencyHz(7'100'000u);
+        c.setPureSignalArmed(true);
+        c.diagnosticArmHealthyTx(true, true, 64);
+        const quint16 classicRx = alex0Rx(c.diagnosticHighPriorityPacket(true));
+        ok &= expect((classicRx & 0x1000) == 0 && (classicRx & 0x0020),
+                     "classic Alex PS keyed: 6.5 MHz HPF kept");
+    }
+
     std::printf(ok ? "PASS: P2 G2 golden packets\n"
                    : "FAIL: P2 G2 golden packets\n");
     return ok ? 0 : 1;

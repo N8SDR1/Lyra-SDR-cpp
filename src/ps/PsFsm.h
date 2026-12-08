@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
+#include <atomic>
 #include <functional>
 #include <vector>
 
@@ -28,6 +29,9 @@ public:
 
     void setArmed(bool on);
     void setMox(bool on);
+    // Two-tone test running. The auto-attenuator follows the live FB only
+    // during a two-tone; in voice it waits for a calibration attempt.
+    void setTwoToneActive(bool on) { twoTone_.store(on); }
     void reset();
     void setHwPeak(double peak);
     void captureGetPk();
@@ -35,7 +39,29 @@ public:
     bool plotHeld() const { return plotHeld_; }
 
     int  autoAttDb() const { return lastAttDb_; }
+    // Shown FB: live coupler/TX ratio when valid, else engine info[4].
     int  feedbackLevel() const { return feedbackLevel_; }
+    int  engineFeedbackLevel() const { return engineFb_; }
+    int  liveFeedbackLevel() const { return liveFbValid_ ? liveFb_ : -1; }
+
+    // Optional "[PS]" diagnostic lines into lyra-log.txt (ps/diagLog).
+    static void setDiagLogEnabled(bool on);
+    static bool diagLogEnabled();
+
+    // Correction hold: the engine's top-of-range check
+    // (SetPSDeadlockMinFrac). 0.06 normal (stock WDSP), 0.04 lenient
+    // (default), 0.02 most lenient. Saved in ps/holdThreshold; takes effect
+    // when PS is armed and on every key-down.
+    static void setHoldThreshold(double frac);
+    static double holdThreshold();
+
+    // Over-drive warning: the PS 3.0 engine flags info[6] bit 1 when it
+    // gives up because the corrected signal can no longer reach the top
+    // of the drive range. Shown for a few seconds after each flag.
+    // Saved in ps/overdriveWarning (default on).
+    static void setOverdriveWarningEnabled(bool on);
+    static bool overdriveWarningEnabled();
+    bool overdriven() const;
     int  fsmState() const { return fsmState_; }
     bool correcting() const { return correcting_; }
     int  calCount() const { return calCount_; }
@@ -63,6 +89,9 @@ private:
     void wipeOperatorUi();
     void tickAutoAtt(int fb);
     bool writeAttPad(int next);
+    void tickOverdrive(int chk6);
+    void updateLiveFb(float peakRx, float peakTx, int spr);
+    void diagTick(const int *info, float peakRx, float peakTx);
 
     enum AutoAttState : int {
         kAttMonitor = 0,
@@ -79,6 +108,34 @@ private:
     bool armed_ = false;
     bool mox_ = false;
     int  feedbackLevel_ = 0;
+    int  engineFb_ = 0;
+    // Live FB = 256 * peak|DDC0| / peak|DDC1| over the poll window
+    // (engine FB is 256 * RX/TX at the hw peak; same ratio, but the
+    // engine only writes it after a successful calibration pass).
+    int  liveFb_ = 0;
+    bool liveFbValid_ = false;
+    int  liveFbAgeTicks_ = 0;
+    int  liveFbHist_[3] = {0, 0, 0};
+    int  liveFbHistN_ = 0;
+    int  settleTicks_ = 0;
+    int  moxTicks_ = 0;          // ticks since MOX on (key-up junk guard)
+    bool liveFbFresh_ = false;   // a new live sample arrived this tick
+    int  liveOutCount_ = 0;      // consecutive fresh out-of-window readings
+    // Correction summary from GetPSDisp (diagnostic log only).
+    bool   corrValid_ = false;
+    double corrGainLow_ = 0.0, corrGainMid_ = 0.0, corrGainTop_ = 0.0;
+    double corrPhLow_ = 0.0, corrPhMid_ = 0.0, corrPhsRef_ = 0.0;
+    double ampCompDb_ = 0.0;
+    int  tickNo_ = 0;
+    // Diagnostic-log state.
+    int  diagTicks_ = 0;
+    int  diagEngineResets_ = 0;
+    int  diagLastChk6_ = 0;
+    int  lastChk6_ = 0;
+    int  overdriveTicks_ = 0;        // >0 while the warning is showing
+    int  diagLastState_ = -1;
+    float diagPeakRx_ = 0.f;
+    float diagPeakTx_ = 0.f;
     int  fsmState_ = 0;
     int  calCount_ = 0;
     bool correcting_ = false;
@@ -91,6 +148,9 @@ private:
     int  wipeTicksLeft_ = 0;
     bool waitingNewCal_ = false;
     int  info_[16] = {};
+    std::atomic<bool> twoTone_{false};
+    int  prevInfo5_ = -1;        // engine calibration-attempt counter
+    bool calAttempt_ = false;    // counter advanced this tick
     int  ddc0Dbfs_ = -999;
     int  ddc1Dbfs_ = -999;
     int  feedSpr_ = 0;

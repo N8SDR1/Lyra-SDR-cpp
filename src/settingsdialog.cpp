@@ -11,6 +11,7 @@
 #include "hl2_discovery.h"
 #include "mainwindow.h"   // Share-a-layout buttons call MainWindow export/import
 #include "hl2_stream.h"
+#include "ps/PsFsm.h"      // PureSignal diagnostic log toggle
 #include "wire/P2RxBridge.h"
 #include "wire/P2Session.h"
 #include "hardware/HardwareCatalog.h"
@@ -5337,6 +5338,113 @@ QWidget *SettingsDialog::buildHardwareTab() {
             psHelp->setWordWrap(true);
             psHelp->setStyleSheet(QStringLiteral("QLabel{color:#8fa6ba;}"));
             g->addWidget(psHelp, 7, 0, 1, 2);
+
+            auto *psLog = new QCheckBox(
+                tr("PureSignal diagnostic log"), grp);
+            psLog->setChecked(lyra::ps::PsFsm::diagLogEnabled());
+            psLog->setToolTip(tr(
+                "Writes a [PS] line to lyra-log.txt once a second while "
+                "transmitting with PureSignal on: engine state, "
+                "calibration count, engine and live feedback level, "
+                "attenuator, peak levels, and every engine reset or "
+                "attenuator step. Help → Show Log opens it. "
+                "Diagnostic only — it does not change PureSignal."));
+            connect(psLog, &QCheckBox::toggled, grp, [](bool on) {
+                lyra::ps::PsFsm::setDiagLogEnabled(on);
+            });
+            auto *psFbRow = new QWidget(grp);
+            auto *psFbLay = new QHBoxLayout(psFbRow);
+            psFbLay->setContentsMargins(0, 0, 0, 0);
+            psFbLay->addWidget(new QLabel(tr("PureSignal feedback input:"), psFbRow));
+            auto *psFb = new QComboBox(psFbRow);
+            psFb->addItem(tr("Internal coupler"));
+            psFb->addItem(tr("Ext1"));
+            psFb->addItem(tr("ByPass (RX BYPASS jack)"));
+            psFb->setCurrentIndex(stream_->psFeedbackInput());
+            psFb->setToolTip(tr(
+                "Protocol 2 radios (ANAN and BrickSDR). Where PureSignal "
+                "takes its feedback while transmitting. Internal coupler: "
+                "the radio's own coupler. Ext1 / ByPass: an external "
+                "sampler (for example the one in a linear amplifier) cabled "
+                "to that jack, so PureSignal corrects the whole chain "
+                "including the amp. Same choice as the deskHPSDR PS menu "
+                "and Thetis \"Ext1 out on TX\" / \"RX1 out on TX\". "
+                "On ANAN-7000/8000 and G2, "
+                "Ext1 uses the ByPass route. Saved per radio."));
+            connect(psFb, qOverload<int>(&QComboBox::currentIndexChanged),
+                    stream_, &lyra::ipc::HL2Stream::setPsFeedbackInput);
+            connect(stream_, &lyra::ipc::HL2Stream::psFeedbackInputChanged,
+                    psFb, [psFb](int in) {
+                        if (psFb->currentIndex() != in) psFb->setCurrentIndex(in);
+                    });
+            psFbLay->addWidget(psFb);
+            psFbLay->addStretch(1);
+
+            auto *psHoldRow = new QWidget(grp);
+            auto *psHoldLay = new QHBoxLayout(psHoldRow);
+            psHoldLay->setContentsMargins(0, 0, 0, 0);
+            psHoldLay->addWidget(
+                new QLabel(tr("PureSignal correction hold:"), psHoldRow));
+            auto *psHold = new QComboBox(psHoldRow);
+            psHold->addItem(tr("Normal (engine standard)"), 0.06);
+            psHold->addItem(tr("Lenient (recommended)"), 0.04);
+            psHold->addItem(tr("Most lenient"), 0.02);
+            {
+                const double cur = lyra::ps::PsFsm::holdThreshold();
+                int idx = 1;
+                for (int i = 0; i < psHold->count(); ++i)
+                    if (std::fabs(psHold->itemData(i).toDouble() - cur) < 1e-6)
+                        idx = i;
+                psHold->setCurrentIndex(idx);
+            }
+            psHold->setToolTip(tr(
+                "How readily PureSignal gives up on a correction and "
+                "starts again. After each calibration it checks that the "
+                "corrected signal can still reach the top of the drive "
+                "range; if too little of it can, it discards the "
+                "correction and recalibrates, which you see as the "
+                "correction dropping out and the power meter jumping.\n\n"
+                "Normal: the WDSP engine's own setting. It stops "
+                "correcting once the amplifier is over-driven, which is "
+                "its way of telling you to reduce drive.\n"
+                "Lenient: keeps correcting a little further into "
+                "over-drive. Closest to the PureSignal of earlier WDSP "
+                "versions. Recommended.\n"
+                "Most lenient: keeps correcting even when the amplifier "
+                "is well into saturation. The correction stays on, but "
+                "it cannot fully clean up a saturated amplifier, and the "
+                "engine no longer stops to show you that.\n\n"
+                "Whichever you choose, the real cure for over-drive is "
+                "less drive. Takes effect at the next key-down."));
+            connect(psHold, qOverload<int>(&QComboBox::currentIndexChanged),
+                    grp, [psHold](int i) {
+                        lyra::ps::PsFsm::setHoldThreshold(
+                            psHold->itemData(i).toDouble());
+                    });
+            psHoldLay->addWidget(psHold);
+            psHoldLay->addStretch(1);
+
+            auto *psOver = new QCheckBox(
+                tr("Warn when PureSignal sees the amplifier over-driven"), grp);
+            psOver->setChecked(lyra::ps::PsFsm::overdriveWarningEnabled());
+            psOver->setToolTip(tr(
+                "Shows OVER-DRIVE on the PureSignal panel for a few "
+                "seconds whenever PureSignal stops correcting because "
+                "the amplifier is driven past what it can correct. The "
+                "correction hold setting above decides how far that is. "
+                "Not shown with the classic PureSignal engine."));
+            connect(psOver, &QCheckBox::toggled, grp, [](bool on) {
+                lyra::ps::PsFsm::setOverdriveWarningEnabled(on);
+            });
+
+            auto *psRow = new QWidget(grp);
+            auto *psCol = new QVBoxLayout(psRow);
+            psCol->setContentsMargins(0, 0, 0, 0);
+            psCol->addWidget(psFbRow);
+            psCol->addWidget(psHoldRow);
+            psCol->addWidget(psOver);
+            psCol->addWidget(psLog);
+            g->addWidget(psRow, 8, 0, 1, 2);
         }
 
         // --- Auto-mute RX while transmitting (task #26) ---

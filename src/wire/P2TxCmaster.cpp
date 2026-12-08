@@ -8,6 +8,7 @@
 #include "wire/wdspcalls.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -31,6 +32,22 @@ std::mutex stateMutex;
 // from "drive byte / radio is short".  ~1.0 = full-scale IQ.
 std::atomic<double> lastPeak{0.0};
 
+// Key-edge envelope for the P2 DUC stream (P2 only).  The shared TXA
+// channel runs for the life of the P2 transport, so the per-key channel
+// stop that gives HL2 its down-slew never happens here.  Without this a
+// steady carrier (Tune, 2-tone) was cut at full level when transmit
+// dropped, with ~30 ms of carrier still queued for the radio, and an
+// external amplifier saw its key line drop with RF present.
+// fadePos runs 0..1; gain = sin^2(pi/2 * fadePos), a raised-cosine edge.
+// fadeDir: +1 ramping up / holding unity, -1 ramping down / holding zero.
+// Read and written only under stateMutex (outbound thread) except the
+// atomics, which the key sequencer sets.
+constexpr int kFadeSamples = P2TxFifo::kSampleRateHz / 100;   // 10 ms
+std::atomic<int> fadeDir{+1};
+std::atomic<bool> fadeSnapZero{false};
+std::atomic<bool> fadeSnapUnity{false};
+double fadePos = 1.0;
+
 void p2TxCmasterOutbound(int id, int nsamples, double *iq) noexcept {
     if (id != 1 || nsamples <= 0 || !iq || !p2TxInputEnabled())
         return;
@@ -47,11 +64,32 @@ void p2TxCmasterOutbound(int id, int nsamples, double *iq) noexcept {
     std::lock_guard<std::mutex> lock(stateMutex);
     if (!active.load(std::memory_order_acquire))
         return;
+    if (fadeSnapZero.exchange(false, std::memory_order_acq_rel))
+        fadePos = 0.0;
+    if (fadeSnapUnity.exchange(false, std::memory_order_acq_rel))
+        fadePos = 1.0;
+    const int dir = fadeDir.load(std::memory_order_acquire);
+    const double *src = iq;
+    static thread_local std::array<double, 2 * P2TxFifo::kCapacitySamples> buf;
+    if (!(dir > 0 && fadePos >= 1.0)) {
+        // Fading or held at zero: scale a copy, leave WDSP's buffer alone.
+        constexpr double kStep = 1.0 / kFadeSamples;
+        constexpr double kHalfPi = 1.57079632679489661923;
+        for (int n = 0; n < nsamples; ++n) {
+            fadePos = std::clamp(fadePos + (dir > 0 ? kStep : -kStep), 0.0, 1.0);
+            const double sv = std::sin(kHalfPi * fadePos);
+            const double g = sv * sv;
+            const std::size_t k = 2 * static_cast<std::size_t>(n);
+            buf[k] = iq[k] * g;
+            buf[k + 1] = iq[k + 1] * g;
+        }
+        src = buf.data();
+    }
     double pk = 0.0;
     for (int n = 0; n < 2 * nsamples; ++n)
-        pk = std::max(pk, std::fabs(iq[static_cast<std::size_t>(n)]));
+        pk = std::max(pk, std::fabs(src[static_cast<std::size_t>(n)]));
     lastPeak.store(pk, std::memory_order_relaxed);
-    p2TxInputFifo().pushInterleaved(iq, static_cast<std::size_t>(nsamples));
+    p2TxInputFifo().pushInterleaved(src, static_cast<std::size_t>(nsamples));
 }
 }
 
@@ -69,6 +107,9 @@ bool activateP2TxCmasterProducer() {
         // to the P1/HL2 48 kHz rate on deactivate.
         SetXmtrDucOutrate(0, P2TxFifo::kSampleRateHz);
         p2TxInputFifo().reset();
+        fadeDir.store(+1, std::memory_order_release);
+        fadeSnapZero.store(false, std::memory_order_release);
+        fadePos = 1.0;
         active.store(true, std::memory_order_release);
         setP2TxInputEnabled(true);
     }
@@ -124,6 +165,9 @@ void reassertP2TxCmasterProducer() {
     // running TXA that emits zeros (relay clicks, 0 W) after a re-prime.
     SendpOutboundTx(&p2TxCmasterOutbound);
     setP2TxInputEnabled(true);
+    // A re-prime happens in receive; never leave the key envelope stuck at
+    // zero from an interrupted key.
+    p2TxCmasterUnity();
     SetTXACFIRRun(chid(1, 0), 1);
     SetChannelState(chid(1, 0), 1, 0);
     channelRunning.store(true, std::memory_order_release);
@@ -138,6 +182,33 @@ bool feedP2TxCmasterInput(const double *iq, int samples) {
     // block into stream 1's CMB ring and does not modify caller storage.
     Inbound(inid(1, 0), samples, const_cast<double *>(iq));
     return true;
+}
+
+void p2TxCmasterHoldZero() {
+    fadeDir.store(-1, std::memory_order_release);
+    fadeSnapUnity.store(false, std::memory_order_release);
+    fadeSnapZero.store(true, std::memory_order_release);
+}
+
+void p2TxCmasterFade(bool up) {
+    fadeDir.store(up ? +1 : -1, std::memory_order_release);
+}
+
+void p2TxCmasterUnity() {
+    fadeDir.store(+1, std::memory_order_release);
+    fadeSnapZero.store(false, std::memory_order_release);
+    fadeSnapUnity.store(true, std::memory_order_release);
+}
+
+int p2TxCmasterKeyupDrainMs() {
+    if (!active.load(std::memory_order_acquire))
+        return 0;
+    // Fade length + what is already queued for the writer, plus margin for
+    // the radio's own DUC buffer and packet transit.
+    const std::size_t queued = p2TxInputFifo().size();
+    const int queuedMs = static_cast<int>(
+        (queued * 1000 + P2TxFifo::kSampleRateHz - 1) / P2TxFifo::kSampleRateHz);
+    return 10 + queuedMs + 15;
 }
 
 bool p2TxCmasterProducerActive() {

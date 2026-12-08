@@ -359,6 +359,7 @@ class HL2Stream : public QObject {
     Q_PROPERTY(int psAutoAttDb READ psAutoAttDb NOTIFY psAutoAttDbChanged)
     Q_PROPERTY(int psFsmState READ psFsmState NOTIFY psFsmStateChanged)
     Q_PROPERTY(bool psCorrecting READ psCorrecting NOTIFY psCorrectingChanged)
+    Q_PROPERTY(bool psOverdriven READ psOverdriven NOTIFY psOverdrivenChanged)
     Q_PROPERTY(int psCalCount READ psCalCount NOTIFY psCalCountChanged)
     Q_PROPERTY(int psDdc0Dbfs READ psDdc0Dbfs NOTIFY psDdc0DbfsChanged)
     Q_PROPERTY(int psDdc1Dbfs READ psDdc1Dbfs NOTIFY psDdc1DbfsChanged)
@@ -541,6 +542,10 @@ class HL2Stream : public QObject {
     // keyed. Default ON. Hidden on one-converter radios (no RX2 jack).
     Q_PROPERTY(bool rx2GroundOnTx READ rx2GroundOnTx
                WRITE setRx2GroundOnTx NOTIFY rx2GroundOnTxChanged)
+    // PureSignal feedback input on Protocol 2 radios, per rig:
+    // 0 = Internal coupler, 1 = Ext1, 2 = ByPass (RX BYPASS jack).
+    Q_PROPERTY(int psFeedbackInput READ psFeedbackInput
+               WRITE setPsFeedbackInput NOTIFY psFeedbackInputChanged)
     // #94 — External TX Inhibit.  Operator hard lockout: blocks ALL keying
     // (MOX / HW-PTT / CW / TUN / TCI / Auto-ID) at the requestMox funnel, to
     // protect external gear (a 2nd SDR / scope) sharing the setup.  Engaging
@@ -707,6 +712,14 @@ public:
     struct TxControl {
         std::function<void()> start;
         std::function<void()> stop;
+        // Key-edge hooks for paths whose TX channel does not stop per
+        // key (Protocol 2).  keyPrepare: keydown begins, before the
+        // transmit bit rises.  keyRelease: transmit has dropped.
+        // keyupDrainMs: extra wait after `stop` before the transmit bit
+        // may drop (fade + queued IQ); 0 = none.  Empty = no-op / 0.
+        std::function<void()> keyPrepare;
+        std::function<void()> keyRelease;
+        std::function<int()>  keyupDrainMs;
         std::function<void(bool)> setInjectTxIq;
         // TX-1 component 8a-tx-mode — operator USB/LSB mode propagated
         // to the WDSP TXA channel.  Slaved to the operator's RX mode
@@ -1075,6 +1088,7 @@ public:
     int     psAutoAttDb() const;
     int     psFsmState() const;
     bool    psCorrecting() const;
+    bool    psOverdriven() const;
     int     psCalCount() const;
     int     psDdc0Dbfs() const;
     int     psDdc1Dbfs() const;
@@ -1116,6 +1130,7 @@ public:
     bool    rx2GroundOnTx()         const {
         return rx2GroundOnTx_.load(std::memory_order_relaxed);
     }
+    int     psFeedbackInput()       const { return psFeedbackInput_; }
     bool    txInhibit()             const { return txInhibit_;             }
     int     attOnTxDb()             const { return attOnTxDb_;             }
     // #201 — transient convert lockout: the offline MP4 converter blocks
@@ -1623,6 +1638,7 @@ public slots:
     // wire live so the operator sees the effect mid-TX.
     void setAttOnTxEnabled(bool on);
     void setRx2GroundOnTx(bool on);
+    void setPsFeedbackInput(int input);
     void setTxInhibit(bool on);   // #94 External TX Inhibit (hard keying lockout)
     void setAttOnTxDb(int db);
     // #169 — SWR-protection operator surface.  Each persists under
@@ -1871,6 +1887,7 @@ signals:
     void psAutoAttDbChanged(int db);
     void psFsmStateChanged(int state);
     void psCorrectingChanged(bool on);
+    void psOverdrivenChanged(bool on);
     void psCalCountChanged(int n);
     void psDdc0DbfsChanged(int db);
     void psDdc1DbfsChanged(int db);
@@ -1910,6 +1927,7 @@ signals:
     // §15.31 — ATT-on-TX operator surface.
     void attOnTxEnabledChanged(bool on);
     void rx2GroundOnTxChanged(bool on);
+    void psFeedbackInputChanged(int input);
     void txInhibitChanged(bool on);   // #94
     void voxEnabledChanged(bool on);  // #91
     void voxKeyingChanged(bool on);   // #91
@@ -2011,6 +2029,7 @@ private:
     // fsmKeyupInFlight retired — its body folded into fsmKeyupTxOff
     // alongside setInjectTxIq(false) per Thetis' AudioMOXChanged +
     // HdwMOXChanged + cmaster.Mox grouping at console.cs:30373-30376.
+    void fireKeyRelease();    // TxControl.keyRelease (P2 key envelope back to unity)
     void fsmKeydownPostMox(); // after moxDelayMs — wire MOX bit set
                               //   (equivalent of Thetis HdwMOXChanged +
                               //   cmaster.Mox).  Schedules fsmKeydown-
@@ -2849,6 +2868,7 @@ private:
     bool   attOnTxHeldByPs_        = false;
     // UI write / wire-thread read (P1 apply + P2 HP overlay).
     std::atomic<bool> rx2GroundOnTx_{kDefaultRx2GroundOnTx};
+    int    psFeedbackInput_       = 0;
     bool   txInhibit_             = false;   // #94 External TX Inhibit (persisted)
     bool   convertLockout_        = false;   // #201 transient MP4-convert keying lockout
     int    attOnTxDb_              = kAttOnTxDb;   // 0..31; default 31

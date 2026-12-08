@@ -186,7 +186,7 @@ is on, switch to **DIGU / DIGL**; USB turns that auto path off.
 
 **Can I use CMASIO or a Behringer WING / X32 with Lyra?**
 **ASIO for VAC is in test** (shipped in **v0.25.41**, still test in
-**v0.25.49**; default **off**). Settings →
+**v0.25.50**; default **off**). Settings →
 Audio → **Enable ASIO devices for VAC**, restart Lyra, then set VAC
 Driver to **ASIO**. Use the **same** driver for Input and Output (full
 duplex: mic in + RX out). Qt speaker **Out** and the HL2 jack do not
@@ -269,6 +269,16 @@ dedicated **11m** slot). Read
 and **[Settings → PA Gain](User-Guide#settings--pa-gain)**. **USB-BCD**
 (Settings → Hardware) drives Yaesu-style band codes to the amp; verify
 the code on each band at low power before full power.
+
+**PureSignal with an external amplifier (Protocol 2).**
+From **v0.25.50**: cable the amplifier's sampler to the radio's feedback
+input, then set **Settings → Hardware → Transmit → PureSignal feedback
+input** to **Ext1** or **ByPass** to match. Leave **correction hold** on
+**Lenient**. Run a 2-tone for about 10 seconds to set the pad, then talk;
+the first calibration in voice can take around 10 seconds. If the
+**OVER-DRIVE** chip shows, turn Drive down. Judge the result on another
+receiver — Lyra's own panadapter cannot show amplifier distortion while
+you transmit.
 
 **PureSignal FB stays 0 / never goes green.**
 You need the **coupler mod** (HL2) or Brick feedback path, **attestation**
