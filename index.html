@@ -3,19 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lyra v0.25.49 Double Double — Radio lost detection, CAT PS0;, desk Reconnect radio</title>
-<meta name="description" content="Lyra v0.25.49 Double Double: Windows 10/11 Qt6 HPSDR transceiver. Detects a radio that stops talking (amber at 15 s, lost at 20–60 s); CAT answers PS0; while the radio is lost; Lyra-to-Lyra desk can reconnect the shack radio. HamQSL hourly, PROP 80–10 m. Dual RX1/RX2 panadapters, Diversity, PureSignal, CW decode. P1 HL2/2+; P2 Brick and ANAN (G2 dummy-load arm). ASIO for VAC in test. LAN remote. GPL v3+.">
+<title>Lyra v0.25.50 Double Double — PureSignal with an external amplifier, clean Protocol 2 key-up</title>
+<meta name="description" content="Lyra v0.25.50 Double Double: Windows 10/11 Qt6 HPSDR transceiver. PureSignal with a sampler after an external amplifier on Protocol 2 (feedback input Internal / Ext1 / ByPass), calibrates in voice, correction hold; Tune and 2-tone fade out before transmit drops on Protocol 2. Radio lost detection, CAT PS0;. Dual RX1/RX2 panadapters, Diversity, CW decode. P1 HL2/2+; P2 Brick and ANAN (G2 dummy-load arm). ASIO for VAC in test. LAN remote. GPL v3+.">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://n8sdr1.github.io/Lyra-SDR-cpp/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Lyra">
-<meta property="og:title" content="Lyra v0.25.49 Double Double — Radio lost detection, CAT PS0;, desk Reconnect radio">
-<meta property="og:description" content="Windows 10/11 Qt6 HPSDR transceiver. Radio lost detection, CAT PS0; while the radio is lost, Lyra-to-Lyra Reconnect radio. HamQSL hourly, PROP 80–10 m. Dual RX1/RX2 panadapters, Diversity, PureSignal, CW decode. P1 HL2/2+; P2 Brick and ANAN. ASIO for VAC in test.">
+<meta property="og:title" content="Lyra v0.25.50 Double Double — PureSignal with an external amplifier, clean Protocol 2 key-up">
+<meta property="og:description" content="Windows 10/11 Qt6 HPSDR transceiver. PureSignal with an external amplifier sampler on Protocol 2, calibrates in voice, correction hold. Clean Tune key-up on Protocol 2. Radio lost detection. Dual RX1/RX2 panadapters, Diversity, CW decode. P1 HL2/2+; P2 Brick and ANAN. ASIO for VAC in test.">
 <meta property="og:url" content="https://n8sdr1.github.io/Lyra-SDR-cpp/">
 <meta property="og:image" content="https://n8sdr1.github.io/Lyra-SDR-cpp/app-hero.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Lyra v0.25.49 Double Double — Radio lost detection, CAT PS0;, desk Reconnect radio">
-<meta name="twitter:description" content="Windows 10/11 Qt6 HPSDR transceiver. Radio lost detection, CAT PS0; while lost, desk Reconnect radio. HamQSL hourly. Dual RX1/RX2 panadapters, Diversity, PureSignal. ASIO for VAC in test.">
+<meta name="twitter:title" content="Lyra v0.25.50 Double Double — PureSignal with an external amplifier, clean Protocol 2 key-up">
+<meta name="twitter:description" content="Windows 10/11 Qt6 HPSDR transceiver. PureSignal with an external amplifier sampler on Protocol 2, calibrates in voice. Clean Tune key-up on Protocol 2. Dual RX1/RX2 panadapters, Diversity. ASIO for VAC in test.">
 <meta name="twitter:image" content="https://n8sdr1.github.io/Lyra-SDR-cpp/app-hero.jpg">
 <link rel="icon" type="image/png" href="logo.png">
 <style>
@@ -183,11 +183,11 @@
       <img class="logo" src="logo.png" alt="Lyra logo">
       <div class="wordmark">LYRA<span class="accent"> SDR</span></div>
       <p class="tagline">Windows 10/11 Qt&nbsp;6 transceiver — dual RX1/RX2 panadapters, Diversity, PureSignal, WDSP, CW decode. Protocol&nbsp;1 HL2 / 2+ · Protocol&nbsp;2 Brick and ANAN.</p>
-      <div><span class="badge">v0.25.49 Double Double · QRV (opt-in) · GPL v3</span></div>
-      <p class="current-ver">Current version: <a href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.25.49">v0.25.49 Double Double</a> · Lyra-Setup-0.25.49.exe</p>
-      <p class="platforms" style="margin-top:8px;">SHA256 <code style="color:var(--text); font-size:12px; word-break:break-all;">603D6BC6BA8162CF78DD1D7FAC0660D8DB5A4745A5FB9FCB93355D1E3090BE0D</code></p>
+      <div><span class="badge">v0.25.50 Double Double · QRV (opt-in) · GPL v3</span></div>
+      <p class="current-ver">Current version: <a href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.25.50">v0.25.50 Double Double</a> · Lyra-Setup-0.25.50.exe</p>
+      <p class="platforms" style="margin-top:8px;">SHA256 <code style="color:var(--text); font-size:12px; word-break:break-all;">7F90A3515DF3363E58151DCE77DE42B6A339E80D2F6C41B5AC795C47E1077FAB</code></p>
       <div class="cta">
-        <a class="btn btn-primary" href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.25.49">⬇ Download</a>
+        <a class="btn btn-primary" href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.25.50">⬇ Download</a>
         <a class="btn btn-ghost" href="https://github.com/N8SDR1/Lyra-SDR-cpp/wiki">📖 Docs</a>
         <a class="btn btn-ghost" href="https://discord.gg/BwjsQvjcSc">💬 Discord</a>
         <a class="btn btn-ghost" href="https://www.facebook.com/groups/1994335921523916">Facebook group</a>
@@ -198,8 +198,8 @@
     </header>
 
     <section>
-      <h2>What's new in v0.25.49 Double Double</h2>
-      <p class="marquee-sub" style="max-width:720px; margin-left:auto; margin-right:auto;"><strong style="color:var(--head)">Radio not responding / Radio lost:</strong> if a connected radio stops sending (powered off, cable pulled, network down), the status bar turns amber after 15 s, and at Settings → Hardware → Radio lost after (20–60 s, default 30) Lyra closes the session and drops any transmission. <strong style="color:var(--head)">CAT sees a lost radio as switched off:</strong> the Kenwood CAT servers answer PS; on Protocol 1 and 2, and while the radio is lost they answer PS0; and nothing else, so an amplifier or logger stops acting on a stale frequency. <strong style="color:var(--head)">Lyra to Lyra:</strong> the desk shows when the shack radio is not responding, lost or stopped, and a Reconnect radio button asks the shack to start it again (receive only; both PCs need 0.25.49). Also in this line from 0.25.48: HamQSL hourly, PROP 80–10 m, Settings opens without stalling the radio.</p>
+      <h2>What's new in v0.25.50 Double Double</h2>
+      <p class="marquee-sub" style="max-width:720px; margin-left:auto; margin-right:auto;"><strong style="color:var(--head)">PureSignal with an external amplifier (Protocol 2):</strong> Settings → Hardware → Transmit → PureSignal feedback input chooses Internal coupler, Ext1 or ByPass, for a sampler after the amplifier. The receive band-pass filter is bypassed during PureSignal on ANAN-7000DLE / 8000DLE / Orion MkII / G2. <strong style="color:var(--head)">Calibrates in voice:</strong> the auto-attenuator steps only after a calibration, so it no longer chases the feedback level while you talk; a short 2-tone still sets the pad quickly. <strong style="color:var(--head)">Correction hold and OVER-DRIVE:</strong> the correction stays on when the amplifier works hard, and a chip warns when it is past what PureSignal can correct. <strong style="color:var(--head)">Clean Protocol 2 key-up:</strong> transmit fades in and out over 10 ms and is held until the tail has reached the radio, so Tune and 2-tone are no longer cut at full power into an amplifier. PureSignal on Hermes Lite 2 has not been re-tested with this build.</p>
     </section>
 
     <section class="showcase">
@@ -297,7 +297,7 @@
         <div class="card"><h3><span class="ico">⛈️</span> Weather aware</h3><p>Lightning and severe-storm alerts from the NWS, plus live wind and conditions from your own Ambient or Ecowitt station &mdash; so you know when to pull the antenna before the storm rolls in.</p></div>
         <div class="card"><h3><span class="ico">🔗</span> SDRLogger+ Combo link</h3><p>A two-way link with <a href="https://n8sdr1.github.io/SDRLoggerPlus/">SDRLogger+</a> over TCI — frequency, mode and DX spots stay in sync, and CW contacts log straight from Lyra's console with call and RST.</p></div>
         <div class="card"><h3><span class="ico">📡</span> QRV board</h3><p>Opt-in (default off). Settings → Network, toolbar chip after Apps, or View → QRV. Publishes call, band, and mode to <a href="https://qrvsdr.cc">qrvsdr.cc</a> while the radio is running. Double-click a Lyra+Hz row to tune the focused VFO. Discord #qrv is Hostinger, not Lyra. Exact Hz is optional and off by default.</p></div>
-        <div class="card"><h3><span class="ico">🎛️</span> Station control</h3><p>TCI, Kenwood CAT, VAC for digital apps. <strong>ASIO for VAC is in test</strong> (v0.25.41, still test in v0.25.49, Settings opt-in, default off). Not Thetis CMASIO and not a WING as the radio mixer. USB-BCD / OC, tuner memory, companion-app launch.</p></div>
+        <div class="card"><h3><span class="ico">🎛️</span> Station control</h3><p>TCI, Kenwood CAT, VAC for digital apps. <strong>ASIO for VAC is in test</strong> (v0.25.41, still test in v0.25.50, Settings opt-in, default off). Not Thetis CMASIO and not a WING as the radio mixer. USB-BCD / OC, tuner memory, companion-app launch.</p></div>
         <div class="card"><h3><span class="ico">💻</span> LAN remote</h3><p><a href="https://github.com/N8SDR1/Lyra-Remote/releases/latest">Lyra Remote</a> is a browser desk on the <strong>house LAN</strong> — not Thetis-style WAN remote. Do not port-forward TCI. Lyra-to-Lyra (beta) is a second Lyra on a laptop attached to the shack session.</p></div>
       </div>
     </section>
