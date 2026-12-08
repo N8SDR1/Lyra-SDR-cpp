@@ -1,8 +1,12 @@
 # Feature Status
 
 Where Lyra stands today. Everything marked ✅ is shipped and working in
-**v0.25.49 Double Double** on the **Hermes Lite 2 / 2+** (Protocol 1) and
+**v0.25.50 Double Double** on the **Hermes Lite 2 / 2+** (Protocol 1) and
 **BrickSDR2 / Brick3SDR** (Protocol 2), unless a row says otherwise.
+**v0.25.50** makes PureSignal work with an external amplifier sampler on
+Protocol 2 radios (feedback input choice, band-pass bypass, correction
+hold, calibration in voice) and fades the carrier out before transmit
+drops on a Protocol 2 key-up.
 **v0.25.49** notices a radio that stops talking mid-session (amber at
 15 s, lost at a 20–60 s timeout), answers CAT `PS0;` while it is lost,
 and lets a Lyra-to-Lyra desk ask the shack to reconnect the radio.
@@ -20,7 +24,7 @@ show Hz).
 **v0.25.42** shipped **WDSP 2.11** (CW-trained NNR models in CWU/CWL).
 **ASIO for VAC remains in test stage** (opt-in, default off; Qt Out
 and the HL2 jack unchanged; not CMASIO / not WING as the radio mixer).
-**v0.25.48** is the previous public build (HamQSL hourly / PROP 80–10 / Settings first-open).
+**v0.25.49** is the previous public build (radio lost / CAT `PS0;` / desk Reconnect radio).
 **ANAN / Brick3 filters on Filters / BCD** already shipped in
 **v0.25.40**. **HiDPI display**, **ANAN blank model → filter profile**,
 and **Log window on-screen** already shipped in **v0.25.39**.
@@ -32,10 +36,11 @@ long return point.
 
 > **Legend:** ✅ working now · 🚧 in progress · 🗺️ planned (see [Roadmap](Roadmap))
 
-### Last several builds (0.25.16 → 0.25.49)
+### Last several builds (0.25.16 → 0.25.50)
 
 | Build | What landed |
 |---|---|
+| **0.25.50** | **PureSignal, Protocol 2 and external amplifiers:** feedback input **Internal coupler / Ext1 / ByPass** (Settings → Hardware → Transmit) for a sampler after an amplifier; receive band-pass filter bypassed during PureSignal on ANAN-7000DLE / 8000DLE / Orion MkII / G2; **correction hold** (Lenient / Standard / Off) so correction does not drop out when the amplifier works hard; **OVER-DRIVE** chip; live **FB** level and a **PureSignal diagnostic log**. **Calibrates in voice:** the auto-attenuator steps only after a calibration (engine FB window 128–181) and follows live FB only during 2-tone. **Protocol 2 key-up:** TX fades in and out over 10 ms and transmit is held until the tail has reached the radio, so Tune / 2-tone no longer cut at full power into an amplifier. HL2 key-up unchanged. Star name **Double Double**. **v0.25.49** is the previous public build |
 | **0.25.49** | **Radio lost detection:** if a connected radio stops sending, the status bar turns amber after 15 s and Lyra declares it **lost** at Settings → Hardware → **Radio lost after** (20–60 s, default 30): session closed, transmission dropped. **CAT `PS`** answers on Protocol 1 and 2; while lost it answers only `PS0;` like a switched-off rig, and auto-info clients get `PS0;` / `PS1;`. **Lyra to Lyra:** the desk shows *not responding / lost / stopped*, and **↻ Reconnect radio** asks the shack to press Start (receive only; both PCs need 0.25.49). Full install over 0.25.48; Lyra-cpp settings stay. **v0.25.48** is the previous public build |
 | **0.25.48** | **HamQSL hourly:** Solar / PROP fetches N0NBH about every 60 minutes. **PROP 80–10 m:** heat-map chips skip 160 m and 6 m (HamQSL has no rating). **Settings first-open:** tabs build on first visit instead of all at startup, so opening Settings does not stall the radio (~2.5 s hitch gone). Star name **Double Double** (ε Lyrae). Full install over 0.25.47; Lyra-cpp settings stay. **v0.25.47** is the previous public build |
 | **0.25.47** | **TCI audio and the AF slider:** TCI audio is now taken before AF gain, so turning AF up only changes your listening level and no longer overdrives WSJT-X, JTDX, STD or other TCI programs. **If you had lowered Settings → Network → TCI RX-out gain to compensate (often around −20 dB), set it back to 0.0 dB** and set the level in the program. **VAC with one device:** VAC1 / VAC2 now start with only an Output device or only an Input device (the other set to **(none)**); before, a missing Input device stopped the whole cable. **User Guide search:** a search box above the contents (Ctrl+F) lists the sections containing your words and highlights them; Enter / F3 steps through. Full install over 0.25.46; Lyra-cpp settings stay. **v0.25.46** is the previous public build |

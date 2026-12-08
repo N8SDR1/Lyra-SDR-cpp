@@ -4,6 +4,22 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-08 — v0.25.50 Double Double RELEASED (PureSignal on P2 / external amp sampler, P2 key-edge fade)
+
+PureSignal betas 1–6 (0.25.49.1–.6) folded into a full release after
+Richard KG4WQQ (ANAN-7000DLE MkIII + Mercury Lux) reported beta 6 clean
+on the air, TCI remote included. P2 feedback input Internal / Ext1 /
+ByPass, BPF bypass on MkII / Saturn during PS, correction hold (WDSP
+deadlock threshold setter), OVER-DRIVE chip, live FB, PS diagnostic log,
+voice auto-att gated on calibration attempts (Thetis window 128–181),
+live FB only in 2-tone. New since beta 6: P2 DUC stream 10 ms raised-
+cosine key-edge fade + key-up drain before transmit drops (`1132799`),
+bench-confirmed on Brick3 with an amplifier (Tune un-key spike gone).
+Not re-tested: PS on HL2; key-edge fade on 7000DLE / G2. Workarounds
+tracked in `docs/architecture/ps_workarounds.md`. P2 two-tone PEP reading
+still parked. Star name stays **Double Double**. Tag `v0.25.50`.
+QRV-service tree left unstaged.
+
 ## 2026-12-01 — v0.25.49 Double Double RELEASED (radio lost, CAT PS0;, desk Reconnect radio)
 
 From W9JSW: CAT kept answering an amp after the radio dropped, and the

@@ -20,7 +20,8 @@ same deadlock setter as W1.
 | ps-beta-3 | 757b89c | 0.25.49.3 | BPF bypass during PS (MkII/Saturn), feedback input picker |
 | ps-beta-4 | 53562d7 | 0.25.49.4 | WDSP deadlock setter (0.02), first key-down att fix, engine detection |
 | ps-beta-5 | d1923ad | 0.25.49.5 | Correction hold setting (0.04 default), over-drive warning, this list |
-| ps-beta-6 | (this tag) | 0.25.49.6 | Voice auto-att: step only after a calibration attempt, engine FB, 128–181 (W4 scope) |
+| ps-beta-6 | d447e23 | 0.25.49.6 | Voice auto-att: step only after a calibration attempt, engine FB, 128–181 (W4 scope) |
+| v0.25.50 | (release tag) | 0.25.50 | Betas 1–6 released as is. Also 1132799: P2 key-edge fade + key-up drain (not a PS workaround; stays) |
 
 The classic-engine experiment is on branch `feature/ps-classic`
 (uncommitted, bench only). It is not in any release.

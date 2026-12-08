@@ -30,14 +30,54 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.49 Double Double** — Lyra now notices when the radio stops
-talking in the middle of a session (amber warning at 15 s, **Radio
-lost** at a timeout you set), CAT reports a lost radio as switched off
-(`PS0;`), and a Lyra-to-Lyra desk can ask the shack to reconnect the
-radio, plus everything in v0.25.48. Star name **Double Double**
-(ε Lyrae). Full installer over 0.25.48: **Lyra-cpp** settings stay.
-**v0.25.48** is the previous public build. See
-[What's new in 0.25.49](#whats-new-in-02549).
+**v0.25.50 Double Double** — PureSignal now works with a sampler after
+an external amplifier on Protocol 2 radios, calibrates while you talk,
+and holds its correction when the amplifier is working hard. Tune and
+2-tone on a Protocol 2 radio now fade out before transmit drops. Plus
+everything in v0.25.49. Star name **Double Double** (ε Lyrae). Full
+installer over 0.25.49: **Lyra-cpp** settings stay. **v0.25.49** is the
+previous public build. See
+[What's new in 0.25.50](#whats-new-in-02550).
+
+## What's new in 0.25.50
+
+- **PureSignal feedback input (Protocol 2).** **Settings → Hardware →
+  Transmit → PureSignal feedback input** chooses where the feedback
+  sample comes from while you transmit: **Internal coupler**, **Ext1**
+  or **ByPass**. Use Ext1 or ByPass when your sampler sits after an
+  external amplifier. On ANAN-7000DLE / 8000DLE / Orion MkII / G2 the
+  receive band-pass filter is bypassed while PureSignal is live, so the
+  filter does not colour the feedback. See
+  [PureSignal](#puresignal).
+- **PureSignal calibrates in voice.** The auto-attenuator no longer
+  follows the feedback level from syllable to syllable. In voice it
+  steps only after PureSignal finishes a calibration, and only if the
+  engine's feedback level is outside 128–181. During a **2-tone** it
+  still follows the live level, so a short 2-tone remains the quickest
+  way to set the pad on a band. The correction carries over from one
+  transmission to the next.
+- **Correction hold.** **Settings → Hardware → Transmit → PureSignal
+  correction hold** (Lenient / Standard / Off) decides how readily
+  PureSignal drops a correction it judges poor. **Lenient** is the
+  default and stops the correction dropping out, and the PEP meter
+  bouncing, when an amplifier is driven hard.
+- **OVER-DRIVE chip.** The PureSignal panel shows **OVER-DRIVE** when
+  the amplifier is past the point PureSignal can correct. Turn Drive
+  down until it clears.
+- **Live FB and a diagnostic log.** The **FB** chip shows the live
+  feedback level. **PureSignal diagnostic log** (same Settings page)
+  writes calibration events to the log for a bug report.
+- **Protocol 2 key-up and key-down.** Transmit now fades in over 10 ms
+  after the RF delay and fades out over 10 ms on release, and Lyra
+  holds transmit until that tail has reached the radio. Before, a Tune
+  or 2-tone carrier was cut at full power when you un-keyed, which an
+  external amplifier could see as RF present while its relay opened.
+  Un-key on a Protocol 2 radio takes about 50–70 ms longer. Hermes
+  Lite 2 is unchanged.
+- **Not re-tested: PureSignal on Hermes Lite 2.** The voice
+  auto-attenuator change applies to the HL2 as well and no HL2 owner
+  has reported on it yet. If PureSignal behaves worse than in 0.25.49,
+  reinstall 0.25.49 and tell us.
 
 ## What's new in 0.25.49
 
@@ -4596,6 +4636,18 @@ load-bearing, not cosmetic, and the defaults are chosen for typical
 | 2. **Amplitude shape** | Fade-In Duration (default 50 ms) | Even WITHIN the RF Delay window, the host-side I/Q amplitude rises smoothly from zero via a cos² envelope. Redundant protection against any residual MOX-bit / relay timing skew. |
 
 Both knobs live on **[Settings → TX](#settings--tx-mic--alc-tr-sequencing--cos-fade)**.
+
+### Protocol 2 radios (Brick, ANAN): key-up
+
+On a Protocol 2 radio Lyra also protects the **release**. When you
+un-key, the transmit signal fades to zero over 10 ms and Lyra keeps
+transmit on until that faded tail has reached the radio (about
+50–70 ms in all). Only then does the radio drop transmit and its PTT
+line to the amplifier, so the amplifier's relay opens with no RF
+present. This matters most with a steady carrier (**Tune**, **2-tone**);
+on voice you have normally stopped talking before you release. There
+is no setting for it. The log shows *TX: keyup fade + drain N ms before
+transmit drops* on each release. Added in v0.25.50.
 
 ### Workflow before the first on-air keying
 
