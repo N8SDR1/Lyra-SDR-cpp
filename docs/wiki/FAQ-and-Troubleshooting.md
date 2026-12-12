@@ -184,9 +184,18 @@ for RX2 (enable **SUB** so VAC2 has audio). **TCI** as mic source is
 exclusive — Lyra will not also arm VAC TX. If **Auto-enable for digital**
 is on, switch to **DIGU / DIGL**; USB turns that auto path off.
 
+**My session recording is too loud, distorts, or stutters.**
+Install **v0.25.51**. Earlier builds recorded after the **AF gain**, so a
+raised AF slider pushed the recording past full scale, and each
+snapshot paused Lyra for about a quarter of a second. Now the AF gain
+and Volume sliders are left out of the recording and snapshots save in
+the background. Set the level with **Gain** on the Recorder panel
+(default −3 dB) and watch its meter: lower Gain if the **CLIP** light
+comes on. Convert to MP4 also limits the audio at −1 dBFS.
+
 **Can I use CMASIO or a Behringer WING / X32 with Lyra?**
 **ASIO for VAC is in test** (shipped in **v0.25.41**, still test in
-**v0.25.50**; default **off**). Settings →
+**v0.25.51**; default **off**). Settings →
 Audio → **Enable ASIO devices for VAC**, restart Lyra, then set VAC
 Driver to **ASIO**. Use the **same** driver for Input and Output (full
 duplex: mic in + RX out). Qt speaker **Out** and the HL2 jack do not

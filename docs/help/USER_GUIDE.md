@@ -30,14 +30,35 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.50 Double Double** — PureSignal now works with a sampler after
-an external amplifier on Protocol 2 radios, calibrates while you talk,
-and holds its correction when the amplifier is working hard. Tune and
-2-tone on a Protocol 2 radio now fade out before transmit drops. Plus
-everything in v0.25.49. Star name **Double Double** (ε Lyrae). Full
-installer over 0.25.49: **Lyra-cpp** settings stay. **v0.25.49** is the
-previous public build. See
-[What's new in 0.25.50](#whats-new-in-02550).
+**v0.25.51 Double Double** — the session recorder no longer stutters
+while it saves snapshots, records at a sensible level whatever the AF
+slider says, and has a record gain and a level meter. Snapshots can now
+run at up to one a second. Plus everything in v0.25.50. Star name
+**Double Double** (ε Lyrae). Full installer over 0.25.50: **Lyra-cpp**
+settings stay. **v0.25.50** is the previous public build. See
+[What's new in 0.25.51](#whats-new-in-02551).
+
+## What's new in 0.25.51
+
+- **Session recorder: no stutter.** Saving a panadapter snapshot used
+  to pause Lyra for about a quarter of a second each time, which you
+  could hear live and in the recording. Snapshots now save in the
+  background.
+- **Session recorder: level.** Recordings used to include the **AF
+  gain**, so a raised AF slider pushed them past full scale and the MP4
+  distorted. The AF gain and Volume sliders are now left out of the
+  recording. A new **record gain** (default −3 dB) sets the level
+  instead, on the Recorder panel and in **Settings → Recording**. See
+  [Session recorder](#session-recorder-rx-audio--snapshots--mp4).
+- **Level meter.** The Recorder panel shows the recorded peak level and
+  a **CLIP** light. Lower the record gain if CLIP comes on.
+- **Snapshots up to 60 a minute.** One a second is about 87 MB of
+  pictures per minute. If a snapshot is still saving when the next is
+  due, Lyra skips that one rather than queue it.
+- **MP4 limiter.** Convert to MP4 limits the audio at −1 dBFS so the
+  AAC soundtrack cannot clip. The WAV files are not changed.
+- **Anvelina-Pro3.** An owner has confirmed transmit on the air (Enable
+  PA ticked in Settings, as on every radio).
 
 ## What's new in 0.25.50
 
@@ -3839,8 +3860,16 @@ click it to reopen the panel, where **Stop** lives.
 
 - **● Rec / ■ Stop** — start or stop a session.
 - The **timer** shows elapsed time.
-- **Snapshots** — a checkbox plus a **/min** rate. Off = audio-only (no
-  images). The rate also lives in Settings and stays in sync.
+- **Snapshots** — a checkbox plus a **/min** rate (1–60). Off =
+  audio-only (no images). The rate also lives in Settings and stays in
+  sync.
+- **Level** — the peak level of what is being recorded (−48 to 0 dBFS:
+  green, yellow above −6 dB, red above −1 dB) and a **CLIP** light that
+  stays on for a moment whenever the recording reaches full scale.
+- **Gain** — the record gain in dB (−24 to +12, default **−3 dB**). The
+  **AF gain** and **Volume** sliders are not in the recording, so this
+  is the only control that sets its level. If CLIP comes on, lower it a
+  couple of dB.
 - **⚙** — jumps to **Settings → Recording** for the folder, limits, and the
   saved-sessions list.
 
@@ -3855,7 +3884,11 @@ click it to reopen the panel, where **Stop** lives.
 - **Recordings folder** — where sessions are saved (default
   `%USERPROFILE%\Lyra\Recordings`, never the install folder under Program
   Files). **Browse** to pick your own, **Default** to go back.
-- **Snapshots** — master on/off and the capture **rate** (per minute).
+- **Snapshots** — master on/off and the capture **rate** (1–60 per
+  minute). Each snapshot is about 1.5 MB, so 60 a minute is about 87 MB
+  of pictures per minute; keep an eye on the storage cap. If a snapshot
+  is still saving when the next one is due, that one is skipped.
+- **Record level** — the record gain (same control as on the panel).
 - **Auto-split** — start a fresh audio file every **N minutes** and/or every
   **N MB** (both default **off**). Useful for very long sessions.
 - **Hard stop after** — an automatic stop (default **10 min**). This is the
@@ -3880,7 +3913,9 @@ one) lands here too as `session.mp4`.
 **Convert to MP4** builds one playable video from a session: the snapshots
 become a slideshow, each shown at the moment it was actually captured (so it
 lines up with the audio), with the receive audio underneath. An audio-only
-session (snapshots off) exports as a `session.m4a` instead.
+session (snapshots off) exports as a `session.m4a` instead. The audio is
+limited at −1 dBFS on the way into the MP4 so a loud peak cannot clip
+it; the WAV files keep the original.
 
 The conversion runs **in the background at low priority as a separate
 program**, so it never interrupts your receive audio — you can keep operating
