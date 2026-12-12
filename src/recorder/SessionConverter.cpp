@@ -162,6 +162,12 @@ bool SessionConverter::convert(const QString &sessionDir) {
 
     const bool video = !snaps.isEmpty();
     QStringList args{QStringLiteral("-y")};
+    // Safety limiter for the AAC export.  The WAV is float and keeps any
+    // peak above full scale; AAC would clip it.  Ceiling -1 dBFS (room for
+    // the encoder's own overshoot), fast attack, no make-up gain, so audio
+    // below the ceiling passes through unchanged.
+    const QString limiter = QStringLiteral(
+        "alimiter=limit=0.891:attack=5:release=50:level=0");
     if (video) {
         // Timed (manifest offsetSec) → each still sits at its real capture
         // moment; otherwise space the PNGs evenly across the duration.
@@ -217,6 +223,7 @@ bool SessionConverter::convert(const QString &sessionDir) {
              << QStringLiteral("-c:v") << QStringLiteral("libx264")
              << QStringLiteral("-preset") << QStringLiteral("veryfast")
              << QStringLiteral("-crf") << QStringLiteral("23")
+             << QStringLiteral("-af") << limiter
              << QStringLiteral("-c:a") << QStringLiteral("aac")
              << QStringLiteral("-b:a") << QStringLiteral("256k")
              << QStringLiteral("-shortest");
@@ -226,6 +233,7 @@ bool SessionConverter::convert(const QString &sessionDir) {
         args << QStringLiteral("-f") << QStringLiteral("concat")
              << QStringLiteral("-safe") << QStringLiteral("0")
              << QStringLiteral("-i") << aList
+             << QStringLiteral("-af") << limiter
              << QStringLiteral("-c:a") << QStringLiteral("aac")
              << QStringLiteral("-b:a") << QStringLiteral("256k");
     }

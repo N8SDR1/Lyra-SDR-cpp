@@ -127,6 +127,8 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QThreadPool>
+
+#include <atomic>
 #include <QTimer>
 #include <QPointer>
 #include <QWindow>
@@ -992,6 +994,13 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
                 if (clipRec) clipRec->feedRxStereoDup(audio, n);
                 if (sessionRec) sessionRec->feedAudioDoubles(audio, n, 2);
             });
+        // The tap is after the AF gain; the session recorder takes it back
+        // out so the recorded level follows its own trim, not the AF slider.
+        if (sessionRec) {
+            sessionRec->setAfGainDb(we->afGainDb());
+            connect(we, &lyra::dsp::WdspEngine::afGainChanged, sessionRec,
+                    [we, sessionRec]() { sessionRec->setAfGainDb(we->afGainDb()); });
+        }
     }
 
     // #59 RX parametric EQ model (drives RxEqPanel.qml, "RxEq" context
@@ -2802,6 +2811,13 @@ void MainWindow::showEvent(QShowEvent *event) {
     }
 }
 
+namespace {
+// True while a snapshot PNG is still being written.  At the faster rates a
+// slow disk (or OneDrive syncing the folder) could otherwise stack saves
+// behind each other; the next grab is skipped until the last one lands.
+std::atomic<bool> g_snapWriteBusy{false};
+} // namespace
+
 void MainWindow::saveRecorderSnapshotImage(const QImage &img)
 {
     if (!recorder_ || !recorder_->isRecording()) return;
@@ -2815,11 +2831,13 @@ void MainWindow::saveRecorderSnapshotImage(const QImage &img)
     // write on a pool thread; record the manifest entry back on this thread
     // once the file exists, and only if the same session is still running.
     QPointer<MainWindow> self(this);
+    g_snapWriteBusy.store(true, std::memory_order_release);
     QThreadPool::globalInstance()->start([self, img, path, dir, freq, mode]() {
         QElapsedTimer t;
         t.start();
         const bool ok = img.save(path, "PNG");
         const qint64 ms = t.elapsed();
+        g_snapWriteBusy.store(false, std::memory_order_release);
         QMetaObject::invokeMethod(qApp, [self, ok, ms, path, dir, freq, mode]() {
             if (!self || !self->recorder_) return;
             qInfo("[rec] snapshot write %lld ms (%s)", static_cast<long long>(ms),
@@ -2862,6 +2880,10 @@ bool recorderSnapshotLooksLive(const QImage &img)
 
 void MainWindow::captureRecorderSnapshot() {
     if (!recorder_ || !recorder_->isRecording()) return;
+    if (g_snapWriteBusy.load(std::memory_order_acquire)) {
+        qInfo("[rec] snapshot skipped (previous one still saving)");
+        return;
+    }
     QDockWidget *dock = docks_.value(QStringLiteral("panadapter"));
     if (!dock) return;
     auto *qw = dock->findChild<QQuickWidget *>();

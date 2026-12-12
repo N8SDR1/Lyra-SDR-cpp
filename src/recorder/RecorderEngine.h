@@ -47,6 +47,8 @@ struct RecorderConfig {
     qint64  capMB        = 5120;  // 0 = off (storage cap on the root)
     bool    autoPrune    = false; // opt-in ring-delete of oldest sessions
     int     audioRateHz  = 48000;
+    double  recordTrimDb = -3.0;  // record level trim (dB), applied after the
+                                  // AF gain is taken back out
     // videoFormat is fixed to "mp4" in v1 (MKV deferred) — no field yet.
 };
 
@@ -64,6 +66,13 @@ class RecorderEngine : public QObject {
     // Snapshot rate (per minute) — the panel stepper + Settings both bind here.
     Q_PROPERTY(int snapshotsPerMin READ snapshotsPerMin WRITE setSnapshotsPerMin
                NOTIFY snapshotsPerMinChanged)
+    // Record level trim (dB).  The panel and Settings both bind here.
+    Q_PROPERTY(double recordTrimDb READ recordTrimDb WRITE setRecordTrimDb
+               NOTIFY recordTrimDbChanged)
+    // Live recorded level for the panel meter: peak in dBFS (-90 = silence)
+    // and a clip light held for ~1.5 s after any sample reaches full scale.
+    Q_PROPERTY(double peakDb READ peakDb NOTIFY levelChanged)
+    Q_PROPERTY(bool clipping READ clipping NOTIFY levelChanged)
 public:
     explicit RecorderEngine(QObject *parent = nullptr);
     ~RecorderEngine() override;
@@ -88,6 +97,16 @@ public:
     // snapshot timer if a session is active).
     void    setSnapshotsOn(bool on);
     void    setSnapshotsPerMin(int perMin);
+
+    double  recordTrimDb() const { return cfg_.recordTrimDb; }
+    void    setRecordTrimDb(double db);
+    double  peakDb() const { return peakDb_; }
+    bool    clipping() const { return clipping_; }
+
+    // The RX record tap sits after the AF gain (a listening-level boost).
+    // MainWindow keeps this in step with the AF slider so the recorder can
+    // take it back out: the recorded level then follows the trim, not AF.
+    void    setAfGainDb(double db);
 
     // Panel "Settings…" shortcut — emits settingsRequested() for MainWindow to
     // open Settings → Recording.  Keeps the panel decoupled from the dialog.
@@ -138,6 +157,8 @@ signals:
     void snapshotDue();               // Stage-2 UI grabs a frame on this
     void snapshotsOnChanged(bool on);
     void snapshotsPerMinChanged(int perMin);
+    void recordTrimDbChanged(double db);
+    void levelChanged();
     void settingsRequested();         // panel gear → MainWindow opens Settings
     void error(const QString &msg);
     void sessionFinished(const QString &dir);
@@ -187,6 +208,18 @@ private:
 
     QTimer *tick_     = nullptr;      // ~1 Hz: elapsed + hard-limit + error poll
     QTimer *snapTimer_ = nullptr;     // snapshot cadence
+
+    // Record gain = 1/AF gain x trim, read on the audio thread.
+    void    updateRecordScale();
+    double  afGainDb_ = 0.0;
+    std::atomic<float> recordScale_{1.0f};
+    // Peak since the last meter poll (audio thread raises, GUI takes).
+    std::atomic<float> peakAbs_{0.0f};
+    QTimer *levelTimer_ = nullptr;    // ~15 Hz meter poll while recording
+    double  peakDb_   = -90.0;
+    bool    clipping_ = false;
+    qint64  clipUntilMs_ = 0;
+    void    resetLevel();
 };
 
 } // namespace lyra::recorder

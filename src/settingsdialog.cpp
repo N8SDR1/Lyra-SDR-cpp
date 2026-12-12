@@ -11592,7 +11592,7 @@ QWidget *SettingsDialog::buildRecordingTab() {
     QCheckBox *snapOn = new QCheckBox(tr("Capture panadapter / waterfall snapshots"));
     snapOn->setChecked(c0.snapshotsOn);
     QSpinBox *snapRate = new QSpinBox;
-    snapRate->setRange(1, 30);
+    snapRate->setRange(1, 60);
     snapRate->setValue(int(c0.snapshotsPerMin + 0.5));
     snapRate->setSuffix(tr(" / min"));
     sg->addWidget(snapOn, 0, 0, 1, 2);
@@ -11600,6 +11600,38 @@ QWidget *SettingsDialog::buildRecordingTab() {
     sg->addWidget(snapRate, 1, 1);
     sg->setColumnStretch(2, 1);
     outer->addWidget(snapBox);
+
+    // ── Record level ────────────────────────────────────────────────────
+    QGroupBox *levelBox = new QGroupBox(tr("Record level"));
+    QGridLayout *rlg = new QGridLayout(levelBox);
+    QDoubleSpinBox *trimSpin = new QDoubleSpinBox;
+    trimSpin->setRange(-24.0, 12.0);
+    trimSpin->setSingleStep(0.5);
+    trimSpin->setDecimals(1);
+    trimSpin->setSuffix(tr(" dB"));
+    trimSpin->setValue(recorder_->recordTrimDb());
+    trimSpin->setToolTip(tr(
+        "Level of the recorded audio.  The AF gain slider is left out of the "
+        "recording, so this sets the level on its own.  The default -3 dB "
+        "leaves headroom for loud peaks; watch the meter on the Recorder "
+        "panel and lower this if the CLIP light comes on."));
+    rlg->addWidget(new QLabel(tr("Record gain:")), 0, 0);
+    rlg->addWidget(trimSpin, 0, 1);
+    rlg->setColumnStretch(2, 1);
+    QLabel *levelNote = new QLabel(tr(
+        "Not affected by the AF gain or Volume sliders."));
+    levelNote->setStyleSheet("color: palette(mid);");
+    rlg->addWidget(levelNote, 1, 0, 1, 3);
+    outer->addWidget(levelBox);
+    connect(trimSpin, &QDoubleSpinBox::valueChanged, recorder_,
+            [this](double db) { recorder_->setRecordTrimDb(db); });
+    connect(recorder_, &lyra::recorder::RecorderEngine::recordTrimDbChanged,
+            trimSpin, [trimSpin](double db) {
+                if (trimSpin->value() != db) {
+                    QSignalBlocker b(trimSpin);
+                    trimSpin->setValue(db);
+                }
+            });
 
     // ── Auto-split & hard time limit ────────────────────────────────────
     QGroupBox *limitBox = new QGroupBox(tr("Auto-split & time limit"));
