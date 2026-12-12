@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace lyra::recorder {
 
@@ -142,6 +143,21 @@ RecorderEngine::RecorderEngine(QObject *parent) : QObject(parent) {
 
     snapTimer_ = new QTimer(this);
     connect(snapTimer_, &QTimer::timeout, this, [this] { emit snapshotDue(); });
+
+    // Recorded-level meter: take the peak since the last poll, show it with
+    // a short fall-back so peaks are readable, and hold the clip light.
+    levelTimer_ = new QTimer(this);
+    levelTimer_->setInterval(66);
+    connect(levelTimer_, &QTimer::timeout, this, [this] {
+        const float pk = peakAbs_.exchange(0.0f, std::memory_order_acq_rel);
+        const double db = pk > 1e-5f ? 20.0 * std::log10(double(pk)) : -90.0;
+        peakDb_ = std::max(db, peakDb_ - 1.5);   // ~23 dB/s fall
+        const qint64 now = clock_.elapsed();
+        if (pk >= 1.0f) clipUntilMs_ = now + 1500;
+        clipping_ = now < clipUntilMs_;
+        emit levelChanged();
+    });
+    updateRecordScale();
 }
 
 RecorderEngine::~RecorderEngine() {
@@ -163,6 +179,8 @@ void RecorderEngine::loadConfig() {
     cfg_.audioRateHz     = s.value("recorder/audioRateHz", 48000).toInt();
     if (cfg_.audioRateHz <= 0) cfg_.audioRateHz = 48000;
     if (cfg_.snapshotsPerMin < 0.1) cfg_.snapshotsPerMin = 0.1;
+    cfg_.recordTrimDb    = std::clamp(
+        s.value("recorder/recordTrimDb", -3.0).toDouble(), -24.0, 12.0);
     // Migrate empty / relative / Program Files roots to the writable default.
     if (pathUnusable(cfg_.path)) {
         cfg_.path = defaultRecordRoot();
@@ -182,13 +200,17 @@ void RecorderEngine::saveConfig() const {
     s.setValue("recorder/capMB", cfg_.capMB);
     s.setValue("recorder/autoPrune", cfg_.autoPrune);
     s.setValue("recorder/audioRateHz", cfg_.audioRateHz);
+    s.setValue("recorder/recordTrimDb", cfg_.recordTrimDb);
 }
 
 void RecorderEngine::setConfig(const RecorderConfig &c) {
     cfg_ = c;
     if (cfg_.audioRateHz <= 0) cfg_.audioRateHz = 48000;
     if (cfg_.snapshotsPerMin < 0.1) cfg_.snapshotsPerMin = 0.1;
+    cfg_.recordTrimDb = std::clamp(cfg_.recordTrimDb, -24.0, 12.0);
     saveConfig();
+    updateRecordScale();
+    emit recordTrimDbChanged(cfg_.recordTrimDb);
 }
 
 QString RecorderEngine::recordRoot() const {
@@ -290,6 +312,8 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
 
     writer_ = std::thread(&RecorderEngine::writerLoop, this);
 
+    resetLevel();
+    levelTimer_->start();
     tick_->start(1000);
     if (cfg_.snapshotsOn) {
         const int ivl = std::max(1, int(60000.0 / cfg_.snapshotsPerMin));
@@ -308,6 +332,8 @@ void RecorderEngine::stop() {
     recording_.store(false, std::memory_order_release);   // gate feedAudio first
     tick_->stop();
     snapTimer_->stop();
+    levelTimer_->stop();
+    resetLevel();
 
     running_.store(false, std::memory_order_release);
     if (writer_.joinable()) writer_.join();               // drains + closes wav_
@@ -360,15 +386,53 @@ void RecorderEngine::feedAudioDoubles(const double *in, int frames, int channels
     constexpr int kChunk = 2048;                 // frames
     float tmp[kChunk * 2];
     const int ch = std::min(channels, 2);
+    const float g = recordScale_.load(std::memory_order_relaxed);
+    float pk = 0.0f;
     int done = 0;
     while (done < frames) {
         const int n = std::min(kChunk, frames - done);
         const int m = n * ch;
         const double *src = in + size_t(done) * size_t(ch);
-        for (int i = 0; i < m; ++i) tmp[i] = float(src[i]);
+        for (int i = 0; i < m; ++i) {
+            const float v = float(src[i]) * g;
+            tmp[i] = v;
+            const float a = std::fabs(v);
+            if (a > pk) pk = a;
+        }
         feedAudio(tmp, n, ch);
         done += n;
     }
+    // Single producer: a plain raise is enough (the GUI only resets to 0).
+    if (pk > peakAbs_.load(std::memory_order_relaxed))
+        peakAbs_.store(pk, std::memory_order_relaxed);
+}
+
+void RecorderEngine::updateRecordScale() {
+    const double db = cfg_.recordTrimDb - afGainDb_;
+    recordScale_.store(float(std::pow(10.0, db / 20.0)),
+                       std::memory_order_relaxed);
+}
+
+void RecorderEngine::setAfGainDb(double db) {
+    afGainDb_ = db;
+    updateRecordScale();
+}
+
+void RecorderEngine::setRecordTrimDb(double db) {
+    db = std::clamp(std::round(db * 2.0) / 2.0, -24.0, 12.0);   // 0.5 dB steps
+    if (cfg_.recordTrimDb == db) return;
+    cfg_.recordTrimDb = db;
+    saveConfig();
+    updateRecordScale();
+    emit recordTrimDbChanged(db);
+}
+
+void RecorderEngine::resetLevel() {
+    peakAbs_.store(0.0f, std::memory_order_relaxed);
+    peakDb_ = -90.0;
+    clipping_ = false;
+    clipUntilMs_ = 0;
+    emit levelChanged();
 }
 
 // ── QML control ──────────────────────────────────────────────────────────────
@@ -408,7 +472,7 @@ void RecorderEngine::setSnapshotsOn(bool on) {
 }
 
 void RecorderEngine::setSnapshotsPerMin(int perMin) {
-    perMin = std::clamp(perMin, 1, 30);
+    perMin = std::clamp(perMin, 1, 60);
     if (int(cfg_.snapshotsPerMin + 0.5) == perMin) return;
     cfg_.snapshotsPerMin = perMin;
     saveConfig();

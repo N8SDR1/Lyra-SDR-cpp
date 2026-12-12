@@ -1,8 +1,11 @@
 # Feature Status
 
 Where Lyra stands today. Everything marked ✅ is shipped and working in
-**v0.25.50 Double Double** on the **Hermes Lite 2 / 2+** (Protocol 1) and
+**v0.25.51 Double Double** on the **Hermes Lite 2 / 2+** (Protocol 1) and
 **BrickSDR2 / Brick3SDR** (Protocol 2), unless a row says otherwise.
+**v0.25.51** fixes the session recorder: no stutter while snapshots
+save, recordings no longer include the AF gain, a record gain and level
+meter, and snapshots up to 60 a minute.
 **v0.25.50** makes PureSignal work with an external amplifier sampler on
 Protocol 2 radios (feedback input choice, band-pass bypass, correction
 hold, calibration in voice) and fades the carrier out before transmit
@@ -36,10 +39,11 @@ long return point.
 
 > **Legend:** ✅ working now · 🚧 in progress · 🗺️ planned (see [Roadmap](Roadmap))
 
-### Last several builds (0.25.16 → 0.25.50)
+### Last several builds (0.25.16 → 0.25.51)
 
 | Build | What landed |
 |---|---|
+| **0.25.51** | **Session recorder:** snapshots save in the background, so recording no longer stutters live or in the file. Recordings leave out the **AF gain** and **Volume** sliders; a **record gain** (default −3 dB) on the Recorder panel and Settings → Recording sets the level. Recorder panel **level meter** with a **CLIP** light. Snapshots **up to 60 a minute** (a snapshot still saving skips the next). Convert to MP4 limits the audio at −1 dBFS. **Anvelina-Pro3** transmit confirmed on the air by an owner. |
 | **0.25.50** | **PureSignal, Protocol 2 and external amplifiers:** feedback input **Internal coupler / Ext1 / ByPass** (Settings → Hardware → Transmit) for a sampler after an amplifier; receive band-pass filter bypassed during PureSignal on ANAN-7000DLE / 8000DLE / Orion MkII / G2; **correction hold** (Lenient / Standard / Off) so correction does not drop out when the amplifier works hard; **OVER-DRIVE** chip; live **FB** level and a **PureSignal diagnostic log**. **Calibrates in voice:** the auto-attenuator steps only after a calibration (engine FB window 128–181) and follows live FB only during 2-tone. **Protocol 2 key-up:** TX fades in and out over 10 ms and transmit is held until the tail has reached the radio, so Tune / 2-tone no longer cut at full power into an amplifier. HL2 key-up unchanged. Star name **Double Double**. **v0.25.49** is the previous public build |
 | **0.25.49** | **Radio lost detection:** if a connected radio stops sending, the status bar turns amber after 15 s and Lyra declares it **lost** at Settings → Hardware → **Radio lost after** (20–60 s, default 30): session closed, transmission dropped. **CAT `PS`** answers on Protocol 1 and 2; while lost it answers only `PS0;` like a switched-off rig, and auto-info clients get `PS0;` / `PS1;`. **Lyra to Lyra:** the desk shows *not responding / lost / stopped*, and **↻ Reconnect radio** asks the shack to press Start (receive only; both PCs need 0.25.49). Full install over 0.25.48; Lyra-cpp settings stay. **v0.25.48** is the previous public build |
 | **0.25.48** | **HamQSL hourly:** Solar / PROP fetches N0NBH about every 60 minutes. **PROP 80–10 m:** heat-map chips skip 160 m and 6 m (HamQSL has no rating). **Settings first-open:** tabs build on first visit instead of all at startup, so opening Settings does not stall the radio (~2.5 s hitch gone). Star name **Double Double** (ε Lyrae). Full install over 0.25.47; Lyra-cpp settings stay. **v0.25.47** is the previous public build |
@@ -160,8 +164,9 @@ long return point.
 - ✅ **Tuner memory** — manual-ATU settings per band and per antenna
 - ✅ **Frequency calibration** against WWV / time stations
 - ✅ **Session recorder** — RX audio on Protocol 1 and Protocol 2 + timed
-  panadapter snapshots (Vulkan-safe) → a synced **MP4**; default folder
-  `%USERPROFILE%\Lyra\Recordings` (v0.25.12, never Program Files)
+  panadapter snapshots (Vulkan-safe, up to 60 a minute) → a synced
+  **MP4**; record gain + level meter with CLIP light (v0.25.51); default
+  folder `%USERPROFILE%\Lyra\Recordings` (v0.25.12, never Program Files)
 - ✅ **CAT / Serial** — Kenwood TS-480/2000 CAT over COM/TCP, serial PTT, serial CW key (CTS/DSR). A Winkeyer keys the **radio KEY jack** (Iambic off) or that serial key line — Lyra does not own the Winkeyer USB protocol.
 - ✅ **QRV board** (v0.25.43; double-click tune v0.25.44) — opt-in presence roster at **https://qrvsdr.cc** (call, band, mode, app). Default **off**. Toolbar **QRV** after Apps; **View → QRV**. **QRT** on disable / disconnect / quit. Exact Hz optional. **Double-click** a Lyra+Hz row to tune the focused VFO; single-click highlights only. Discord **#qrv** is server cron, not a Lyra connection. [User Guide](User-Guide#qrv-board)
 - ✅ **TCI server** — two channels; `vfo:0,1` = SPLIT VFO B, `vfo:1,0` / `dds:1` = SUB; RX1 + RX2 S-meter sensors; **CW terminal** (key line stays up between letters; callsign correct mid-send) and **TX sensors** that keep reporting at receive; handshake sends `start` only when the radio session is running (otherwise `stop` then `ready`); **STOP** never closes the radio and never drops MOX (echoes `start` while live so WSJT-X / JTDX stay attached and can key); **TUNE** keys the host TUN path, **TRX** keys MOX, **CHRONO** TX-audio headers use the negotiated rate / samples / format / channels (v0.25.14; MSHV / WSJT-X / JTDX / SDRLogger+); **[SDRLogger+ Combo](SDRLogger-Plus-Combo)** (call/name/RST from **RX1** + one-click log); **[Lyra Remote](Lyra-Remote)** voice session (password proof, then that browser's microphone) and a fifth TX-sensor number, ALC headroom (v0.25.21)

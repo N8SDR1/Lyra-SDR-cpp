@@ -18,7 +18,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     implicitWidth: 300
-    implicitHeight: 138
+    implicitHeight: 196
     color: "#0d141b"
     border.color: "#2a4a5a"
 
@@ -28,6 +28,10 @@ Rectangle {
     readonly property color cRed:    "#e67878"
 
     readonly property bool recording: Recorder ? Recorder.recording : false
+    readonly property real peakDb: Recorder ? Recorder.peakDb : -90
+    readonly property bool clipping: Recorder ? Recorder.clipping : false
+    // Meter scale: -48 dBFS .. 0 dBFS.
+    function meterFrac(db) { return Math.max(0, Math.min(1, (db + 48) / 48)) }
 
     function hhmmss(ms) {
         var s = Math.floor((ms || 0) / 1000)
@@ -102,6 +106,85 @@ Rectangle {
             Item { Layout.fillWidth: true }
         }
 
+        // ── Recorded level: peak bar + CLIP light ──
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Text { text: "Level"; color: root.cMuted; font.pixelSize: 12
+                   Layout.preferredWidth: 34 }
+            Rectangle {
+                id: meterBg
+                Layout.fillWidth: true
+                implicitHeight: 12
+                radius: 3
+                color: "#18232d"
+                border.color: "#2a3a46"
+                Rectangle {
+                    x: 1; y: 1
+                    height: parent.height - 2
+                    width: Math.max(0, (parent.width - 2) * root.meterFrac(root.peakDb))
+                    radius: 2
+                    color: root.peakDb > -1 ? root.cRed
+                         : root.peakDb > -6 ? "#e6c060" : "#5fd08a"
+                }
+                // -6 dBFS tick
+                Rectangle {
+                    x: 1 + (parent.width - 2) * root.meterFrac(-6)
+                    y: 1; width: 1; height: parent.height - 2
+                    color: "#4a5a66"
+                }
+            }
+            Text {
+                text: root.recording && root.peakDb > -89
+                      ? root.peakDb.toFixed(0) + " dB" : "--"
+                color: root.cMuted; font.pixelSize: 11
+                font.family: "Consolas, Menlo, monospace"
+                Layout.preferredWidth: 42
+                horizontalAlignment: Text.AlignRight
+            }
+            Rectangle {
+                implicitWidth: 34; implicitHeight: 16; radius: 3
+                color: root.clipping ? root.cRed : "#2a1c1c"
+                border.color: root.clipping ? root.cRed : "#4a2e2e"
+                Text { anchors.centerIn: parent; text: "CLIP"
+                       color: root.clipping ? "#04121a" : "#6a4a4a"
+                       font.pixelSize: 10; font.bold: true }
+                ToolTip.visible: clipMouse.containsMouse
+                ToolTip.text: "Lights when the recording reaches full scale. "
+                              + "Lower Gain if it comes on."
+                MouseArea { id: clipMouse; anchors.fill: parent; hoverEnabled: true }
+            }
+        }
+
+        // ── Record gain (dB, 0.5 dB steps; SpinBox counts half-dB) ──
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Text { text: "Gain"; color: root.cMuted; font.pixelSize: 12
+                   Layout.preferredWidth: 34 }
+            SpinBox {
+                id: gainSpin
+                from: -48; to: 24          // -24 .. +12 dB
+                stepSize: 1
+                value: Recorder ? Math.round(Recorder.recordTrimDb * 2) : -6
+                editable: true
+                implicitWidth: 104
+                implicitHeight: 26
+                font.pixelSize: 12
+                textFromValue: function(v, locale) {
+                    return (v / 2).toFixed(1) + " dB"
+                }
+                valueFromText: function(text, locale) {
+                    return Math.round(parseFloat(text) * 2)
+                }
+                onValueModified: if (Recorder) Recorder.recordTrimDb = value / 2
+                ToolTip.visible: hovered
+                ToolTip.text: "Recording level.  AF gain and Volume are not "
+                              + "in the recording, so this sets it on its own."
+            }
+            Item { Layout.fillWidth: true }
+        }
+
         // ── Snapshots: on/off + rate ──
         RowLayout {
             Layout.fillWidth: true
@@ -120,7 +203,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
             SpinBox {
                 id: rateSpin
-                from: 1; to: 30
+                from: 1; to: 60
                 value: Recorder ? Recorder.snapshotsPerMin : 5
                 enabled: snapChk.checked
                 implicitWidth: 58

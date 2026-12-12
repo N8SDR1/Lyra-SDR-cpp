@@ -4,6 +4,20 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-12 — v0.25.51 Double Double RELEASED (session recorder fixes)
+
+Session recorder: snapshot PNG save moved to a pool thread (`f9d743c`,
+~240 ms main-thread pause per snapshot gone). Record tap is after the
+WDSP AF panel gain, so recordings carried the AF boost (N8SDR +8 dB →
+peaks ~+9 dBFS, AAC clipped): RecorderEngine now divides the AF gain
+back out (same as the TCI feed), adds a record trim (default −3 dB,
+Settings → Recording + panel), a peak meter with a CLIP light, snapshots
+up to 60/min with a skip-while-saving guard, and an ffmpeg alimiter at
+−1 dBFS on the AAC export (`31cf276`). Bench: 87 s at 60/min, no skips,
+no gaps, peaks −3.6 dBFS. Anvelina-Pro3 TX confirmed on air by an owner
+(Enable PA was the only step). Tag `v0.25.51`. QRV-service tree left
+unstaged.
+
 ## 2026-12-08 — v0.25.50 Double Double RELEASED (PureSignal on P2 / external amp sampler, P2 key-edge fade)
 
 PureSignal betas 1–6 (0.25.49.1–.6) folded into a full release after
