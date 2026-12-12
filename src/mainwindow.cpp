@@ -126,6 +126,7 @@
 #include <QToolButton>
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QThreadPool>
 #include <QTimer>
 #include <QPointer>
 #include <QWindow>
@@ -2806,12 +2807,34 @@ void MainWindow::saveRecorderSnapshotImage(const QImage &img)
     if (!recorder_ || !recorder_->isRecording()) return;
     if (img.isNull() || img.size().isEmpty()) return;
     const QString path = recorder_->reserveSnapshotFile();
-    if (!img.save(path, "PNG")) {
-        statusBar()->showMessage(tr("Couldn't write the panadapter snapshot."), 4000);
-        return;
-    }
+    const QString dir  = recorder_->sessionDir();
     const qint64 freq = stream_ ? stream_->property("rx1FreqHz").toLongLong() : 0;
-    recorder_->noteSnapshot(path, freq, prefs_ ? prefs_->mode() : QString());
+    const QString mode = prefs_ ? prefs_->mode() : QString();
+    // PNG compression of a full panadapter frame takes long enough on the
+    // main thread to hitch the display and audio every snapshot. Encode and
+    // write on a pool thread; record the manifest entry back on this thread
+    // once the file exists, and only if the same session is still running.
+    QPointer<MainWindow> self(this);
+    QThreadPool::globalInstance()->start([self, img, path, dir, freq, mode]() {
+        QElapsedTimer t;
+        t.start();
+        const bool ok = img.save(path, "PNG");
+        const qint64 ms = t.elapsed();
+        QMetaObject::invokeMethod(qApp, [self, ok, ms, path, dir, freq, mode]() {
+            if (!self || !self->recorder_) return;
+            qInfo("[rec] snapshot write %lld ms (%s)", static_cast<long long>(ms),
+                  ok ? "ok" : "failed");
+            if (!ok) {
+                self->statusBar()->showMessage(
+                    tr("Couldn't write the panadapter snapshot."), 4000);
+                return;
+            }
+            if (!self->recorder_->isRecording()
+                || self->recorder_->sessionDir() != dir)
+                return;
+            self->recorder_->noteSnapshot(path, freq, mode);
+        });
+    });
 }
 
 namespace {
@@ -2844,10 +2867,14 @@ void MainWindow::captureRecorderSnapshot() {
     auto *qw = dock->findChild<QQuickWidget *>();
     if (!qw) return;
 
+    QElapsedTimer grabT;
+    grabT.start();
     QImage img;
     if (QQuickWindow *win = qw->quickWindow())
         img = win->grabWindow();
     if (recorderSnapshotLooksLive(img)) {
+        qInfo("[rec] snapshot grab %lld ms (scene)",
+              static_cast<long long>(grabT.elapsed()));
         saveRecorderSnapshotImage(img);
         return;
     }
@@ -2863,6 +2890,8 @@ void MainWindow::captureRecorderSnapshot() {
                                            qw->width(), qw->height());
         img = px.toImage();
         if (recorderSnapshotLooksLive(img)) {
+            qInfo("[rec] snapshot grab %lld ms (screen)",
+                  static_cast<long long>(grabT.elapsed()));
             saveRecorderSnapshotImage(img);
             return;
         }
