@@ -26,4 +26,8 @@ void setP2TxCmasterChannelRunning(bool) {}
 
 void reassertP2TxCmasterProducer() {}
 
+bool p2TxTakeMicFlush() { return false; }
+
+bool p2TxMicHeld() { return false; }
+
 } // namespace lyra::wire

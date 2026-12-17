@@ -193,6 +193,20 @@ the background. Set the level with **Gain** on the Recorder panel
 (default −3 dB) and watch its meter: lower Gain if the **CLIP** light
 comes on. Convert to MP4 also limits the audio at −1 dBFS.
 
+**Stations hear a short burst of my receive audio when I key (Protocol 2).**
+Install **v0.25.52**. Earlier builds sent the mic audio captured just
+before the key, so the first moment of each over could carry receive
+audio the mic picked up from your speakers. If a short burst remains,
+your speakers keep playing for a moment after Lyra mutes receive audio
+(common with optical or digital speaker inputs). Set **Settings → TX →
+Mic + ALC → Mic Hold** a little longer than that tail, typically
+250–400 ms.
+
+**Can I use my ANAN's rear LINE IN for transmit audio?**
+Yes, from **v0.25.52**: **Settings → TX → Mic source = Mic In**, then
+**Mic + ALC → Radio input = Line In**, and set **Line In Gain**. The row
+appears only while a radio with a line input is connected.
+
 **Can I use CMASIO or a Behringer WING / X32 with Lyra?**
 **ASIO for VAC is in test** (shipped in **v0.25.41**, still test in
 **v0.25.51**; default **off**). Settings →

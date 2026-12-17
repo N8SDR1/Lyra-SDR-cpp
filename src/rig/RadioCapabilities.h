@@ -84,6 +84,9 @@ struct RadioCapabilities {
     // itself is machine-local / per-PC (see the design doc); this flag
     // only says whether the physical path exists.
     bool        hasOnboardAudioIO = false;
+    // Rear-panel LINE IN jack selectable as the TX audio input instead of
+    // the mic jack (ANAN / Orion class).  HL2 and Brick have none.
+    bool        hasLineIn = false;
     AudioPath   defaultAudioPath  = AudioPath::PcSound;
 
     GainRange    lna;                    // front-end LNA gain span

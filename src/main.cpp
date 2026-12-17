@@ -1218,6 +1218,8 @@ int main(int argc, char *argv[])
         p.micSource       = prefs->micSource();
         p.micGainDb       = stream->micGainDb();
         p.micBoost        = stream->micBoost();
+        p.lineIn          = stream->lineIn();
+        p.lineInGainDb    = stream->lineInGainDb();
         p.tuneDriveMode     = prefs->tuneDriveMode();
         p.fixedTuneDrivePct = prefs->fixedTuneDrivePct();
         // tuneDrivePct / txDriveLevel intentionally NOT captured — they are
@@ -1300,6 +1302,8 @@ int main(int argc, char *argv[])
         prefs->setMicSource(p.micSource);   // fires the applyTciTxSource gate above
         stream->setMicGainDb(p.micGainDb);
         stream->setMicBoost(p.micBoost);
+        stream->setLineIn(p.lineIn);
+        stream->setLineInGainDb(p.lineInGainDb);
         prefs->setTuneDriveMode(p.tuneDriveMode);
         prefs->setFixedTuneDrivePct(p.fixedTuneDrivePct);
         // tuneDrivePct / txDriveLevel NOT applied — BandMemory owns per-band
@@ -1362,6 +1366,10 @@ int main(int argc, char *argv[])
     QObject::connect(stream, &lyra::ipc::HL2Stream::micGainDbChanged, profiles,
                      &lyra::profile::ProfileManager::refreshModified);
     QObject::connect(stream, &lyra::ipc::HL2Stream::micBoostChanged, profiles,
+                     &lyra::profile::ProfileManager::refreshModified);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::lineInChanged, profiles,
+                     &lyra::profile::ProfileManager::refreshModified);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::lineInGainDbChanged, profiles,
                      &lyra::profile::ProfileManager::refreshModified);
     // txDriveLevelChanged intentionally NOT wired — TX drive is per-band
     // (BandMemory), not a profile field, so it must not affect "modified".

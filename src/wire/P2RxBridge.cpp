@@ -453,6 +453,12 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 [this](bool) { pushRx2GroundToSession(); });
         connect(stream_, &lyra::ipc::HL2Stream::psFeedbackInputChanged,
                 this, [this](int) { pushPsFeedbackToSession(); });
+        connect(stream_, &lyra::ipc::HL2Stream::micBoostChanged,
+                this, [this](bool) { pushMicInputToSession(); });
+        connect(stream_, &lyra::ipc::HL2Stream::lineInChanged,
+                this, [this](bool) { pushMicInputToSession(); });
+        connect(stream_, &lyra::ipc::HL2Stream::lineInGainDbChanged,
+                this, [this](double) { pushMicInputToSession(); });
         auto pushPs = [this]() {
             if (!session_ || !stream_) return;
             const bool armed = stream_->psLiveArmed();
@@ -980,6 +986,17 @@ void P2RxBridge::pushPsFeedbackToSession() {
     QMetaObject::invokeMethod(s, [s, in]() { s->setPsFeedbackInput(in); });
 }
 
+void P2RxBridge::pushMicInputToSession() {
+    if (!open_ || !session_ || !stream_) return;
+    auto *s = session_;
+    const bool boost = stream_->micBoost();
+    const bool line  = stream_->lineInEffective();
+    const int  gain  = stream_->lineInGainIndex();
+    QMetaObject::invokeMethod(s, [s, boost, line, gain]() {
+        s->setMicInput(boost, line, gain);
+    });
+}
+
 void P2RxBridge::setRxAttenuationDb(int db) {
     db = std::clamp(db, 0, 31);
     if (db == rxAttenuationDb_) return;
@@ -1493,6 +1510,7 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
             || !prof.isValid()
             || prof.family == lyra::rig::RadioFamily::Unknown;
         stream_->setDiversityCapable(angeliaTwo && familyOk);
+        stream_->setLineInCapable(caps.hasLineIn);
     }
     // A P2 hardware profile ungreys TX. On-air-validated models skip the
     // dummy-load arm (BrickSDR2, Brick3SDR, ANAN-10/10E, 100-line).
@@ -1533,6 +1551,9 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
     const int attOnTxDb = stream_ ? stream_->attOnTxDb() : 31;
     const bool rx2Gnd = stream_ ? stream_->rx2GroundOnTx() : true;
     const int psExt = stream_ ? stream_->psFeedbackInput() : 0;
+    const bool micBoost = stream_ && stream_->micBoost();
+    const bool lineIn   = stream_ && stream_->lineInEffective();
+    const int  lineGain = stream_ ? stream_->lineInGainIndex() : 23;
     auto *st = stream_;
     if (st) {
         st->setP2DrivePath(true);
@@ -1562,6 +1583,7 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
                                   bandAnt, p2hw,
                                   att, adc, input, bypass,
                                   attOnTxEn, attOnTxDb, rx2Gnd, psExt, st,
+                                  micBoost, lineIn, lineGain,
                                   divOn, subOn, psOn, rx2Hz, ocBits]() {
         s->setTxProducerSink([](const double *iq, int samples) {
             return feedP2TxCmasterInput(iq, samples);
@@ -1572,6 +1594,7 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
         s->setAttOnTx(attOnTxEn, attOnTxDb);
         s->setRx2GroundOnTx(rx2Gnd);
         s->setPsFeedbackInput(psExt);
+        s->setMicInput(micBoost, lineIn, lineGain);
         if (s->angeliaRxSlots()) {
             s->setDdcAdc(2, 0);
             s->setDdcAdc(3, 1);
@@ -1659,6 +1682,7 @@ void P2RxBridge::close() {
     if (stream_) {
         stream_->refreshDualAdcFromSettings();
         stream_->setDiversityCapable(false);
+        stream_->setLineInCapable(false);
     }
     modelLabel_.clear();
     supplyV_ = std::numeric_limits<double>::quiet_NaN();

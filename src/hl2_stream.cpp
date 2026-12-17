@@ -522,6 +522,12 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     micBoost_.store(
         QSettings().value(lyra::rig::scope::rigKey(QStringLiteral("tx/micBoost")), false).toBool(),
         std::memory_order_relaxed);
+    lineIn_.store(
+        QSettings().value(lyra::rig::scope::rigKey(QStringLiteral("tx/lineIn")), false).toBool(),
+        std::memory_order_relaxed);
+    lineInGainIdx_.store(std::clamp(
+        QSettings().value(lyra::rig::scope::rigKey(QStringLiteral("tx/lineInGainIdx")), 23).toInt(),
+        0, 31), std::memory_order_relaxed);
     // HL2 "Band Volts" output (MI0BOT / Ramdor gateware): persisted
     // across launches, seeded into the C0=0x00 frame's dither bit now so
     // the fan-pin band voltage is live from the first frame if enabled.
@@ -1470,6 +1476,8 @@ void HL2Stream::open(const QString &ip) {
             applyTxPower_(seedDrive);   // Stage 3 — seed byte (case 10 C1) + txgain at TX-up
         }
         applyPaWire();                       // PA enable (case 10 C2/C3)
+        lyra::wire::set_mic_boost(               // mic boost (case 10 C2 bit 0)
+            micBoost_.load(std::memory_order_relaxed));
         lyra::wire::set_tx_step_attn_db(         // TX step-att (case 4/11)
             txStepAttnDb_.load(std::memory_order_relaxed));
         lyra::wire::XmitBit =                    // wire MOX gate (0 = RX at open)
@@ -3677,11 +3685,39 @@ void HL2Stream::setMicBoost(bool on) {
     // Persisted to QSettings; recalled on stream open.
     const bool prev = micBoost_.exchange(on, std::memory_order_relaxed);
     if (prev == on) return;
+    if (lyra::wire::prn != nullptr) lyra::wire::set_mic_boost(on);
     QSettings().setValue(lyra::rig::scope::rigKey(QStringLiteral("tx/micBoost")), on);
     emit micBoostChanged(on);
     safetyLog(QStringLiteral("TX: Mic Boost -> %1")
               .arg(on ? QStringLiteral("ON  (+20 dB HW)")
                       : QStringLiteral("off (0 dB HW)")));
+}
+
+void HL2Stream::setLineIn(bool on) {
+    // Rear LINE IN instead of the mic jack (ANAN / Orion).  Protocol 2
+    // carries it in the DUC config packet (P2RxBridge pushes it).
+    const bool prev = lineIn_.exchange(on, std::memory_order_relaxed);
+    if (prev == on) return;
+    QSettings().setValue(lyra::rig::scope::rigKey(QStringLiteral("tx/lineIn")), on);
+    emit lineInChanged(on);
+    safetyLog(QStringLiteral("TX: radio input -> %1")
+              .arg(on ? QStringLiteral("Line In") : QStringLiteral("Mic In")));
+}
+
+void HL2Stream::setLineInGainDb(double db) {
+    const int idx = std::clamp(
+        static_cast<int>(std::lround((db + 34.5) / 1.5)), 0, 31);
+    const int prev = lineInGainIdx_.exchange(idx, std::memory_order_relaxed);
+    if (prev == idx) return;
+    QSettings().setValue(
+        lyra::rig::scope::rigKey(QStringLiteral("tx/lineInGainIdx")), idx);
+    emit lineInGainDbChanged(lineInGainDb());
+}
+
+void HL2Stream::setLineInCapable(bool on) {
+    const bool prev = lineInCapable_.exchange(on, std::memory_order_relaxed);
+    if (prev == on) return;
+    emit lineInCapableChanged(on);
 }
 
 void HL2Stream::setBandVoltsOutput(bool on) {

@@ -967,6 +967,17 @@ void P2Session::setAdcAttenuation(int adc, int db) {
     sendDucSpecificIfOpen();
 }
 
+void P2Session::setMicInput(bool micBoost, bool lineIn, int lineInGain) {
+    const auto gain = static_cast<quint8>(std::clamp(lineInGain, 0, 31));
+    if (ducConfig_.micBoost == micBoost && ducConfig_.lineInput == lineIn
+            && ducConfig_.lineInGain == gain)
+        return;
+    ducConfig_.micBoost   = micBoost;
+    ducConfig_.lineInput  = lineIn;
+    ducConfig_.lineInGain = gain;
+    sendDucSpecificIfOpen();
+}
+
 void P2Session::setPsFeedbackAttn(int db) {
     psFeedbackAttnDb_ = std::clamp(db, 0, 31);
     sendDucSpecificIfOpen();
