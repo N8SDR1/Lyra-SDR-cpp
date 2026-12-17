@@ -1077,6 +1077,7 @@ public:
     // wire atomic.  True means "emit a 1 kHz complex tone in TX I/Q
     // whenever MOX is active"; auto-clears on the next MOX-off edge.
     bool    tuneEnabled() const { return tuneEnabled_.load(std::memory_order_relaxed); }
+    int     txModeWdsp() const { return txMode_.load(std::memory_order_relaxed); }
     bool    twoToneEnabled() const { return twoToneEnabled_.load(std::memory_order_relaxed); }
     bool    noiseEnabled() const { return noiseEnabled_.load(std::memory_order_relaxed); }
     int     psNoiseLevelDb() const { return psNoiseLevelDb_; }

@@ -1901,13 +1901,27 @@ int main(int argc, char *argv[])
                         }
                         lyra::wire::SetChannelState(txch, 0, 1);   // stop — BLOCKING down-ramp flush
                     },
-                    .keyPrepare = []() {
-                        if (lyra::wire::p2TxCmasterProducerActive())
+                    .keyPrepare = [stream]() {
+                        if (lyra::wire::p2TxCmasterProducerActive()) {
                             lyra::wire::p2TxCmasterHoldZero();
+                            // Voice transmit: the running transmit DSP still
+                            // holds ~0.1 s of mic audio from before the key.
+                            // Keep the output silent until it has drained.
+                            // Tune, two-tone and CW keep their timing.
+                            const int m = stream->txModeWdsp();
+                            const bool cw = (m == 3 || m == 4);
+                            if (!cw && !stream->tuneEnabled()
+                                    && !stream->twoToneEnabled())
+                                lyra::wire::p2TxCmasterVoiceKeydown(
+                                    lyra::wire::kP2VoiceKeydownHoldMs);
+                        }
                     },
                     .keyRelease = []() {
+                        // Receive: hold the DUC stream at silence so nothing
+                        // the mic picks up between overs is queued for the
+                        // radio.  Each key fades up from zero.
                         if (lyra::wire::p2TxCmasterProducerActive())
-                            lyra::wire::p2TxCmasterUnity();
+                            lyra::wire::p2TxCmasterHoldZero();
                     },
                     .keyupDrainMs = []() {
                         return lyra::wire::p2TxCmasterKeyupDrainMs();

@@ -14,6 +14,7 @@
 #include "ps/PsFsm.h"      // PureSignal diagnostic log toggle
 #include "wire/P2RxBridge.h"
 #include "wire/P2Session.h"
+#include "wire/P2TxCmaster.h"
 #include "hardware/HardwareCatalog.h"
 #include "palettes.h"
 #include "prefs.h"
@@ -9145,6 +9146,33 @@ QWidget *SettingsDialog::buildTxTab() {
                     if (alcDecaySpin->value() != v) alcDecaySpin->setValue(v);
                 });
         form->addRow(tr("ALC Decay:"), alcDecaySpin);
+
+        // ── Mic hold after key-down (Protocol 2, voice) ──────────
+        // Speakers keep playing for a moment after receive audio is
+        // muted (digital speaker inputs can hold 0.2 s or more).  This
+        // feeds the transmit chain silence for that long after each
+        // voice key-down so the mic cannot put the tail on the air.
+        auto *mhSpin = new QSpinBox(this);
+        mhSpin->setRange(0, 1000);
+        mhSpin->setSingleStep(10);
+        mhSpin->setSuffix(tr(" ms"));
+        mhSpin->setSpecialValueText(tr("Off"));
+        mhSpin->setValue(lyra::wire::p2TxMicHoldMs());
+        const QString mhTip = tr(
+            "Protocol 2 radios, voice modes: the mic is silenced for this "
+            "long after each key-down.\n\n"
+            "Use it when the station hears a burst of your receive audio "
+            "at the start of each over.  Receive audio is muted when you "
+            "key, but some speakers (especially ones fed by an optical "
+            "or digital input) keep playing for a fraction of a second, "
+            "and the mic picks it up.  Set this a little longer than "
+            "that tail, typically 250-400 ms.  Anything you say during "
+            "this time is not sent.\n\n"
+            "Off by default.  Tune, two-tone and CW are not affected.");
+        mhSpin->setToolTip(mhTip);
+        connect(mhSpin, qOverload<int>(&QSpinBox::valueChanged),
+                this, [](int v) { lyra::wire::setP2TxMicHoldMs(v); });
+        form->addRow(tr("Mic Hold:"), mhSpin);
 
         rightCol->addWidget(grp);   // §15.28 — AUDIO + GAIN column
     }
