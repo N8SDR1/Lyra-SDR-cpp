@@ -1,8 +1,11 @@
 # Feature Status
 
 Where Lyra stands today. Everything marked ✅ is shipped and working in
-**v0.25.51 Double Double** on the **Hermes Lite 2 / 2+** (Protocol 1) and
+**v0.25.52 Double Double** on the **Hermes Lite 2 / 2+** (Protocol 1) and
 **BrickSDR2 / Brick3SDR** (Protocol 2), unless a row says otherwise.
+**v0.25.52** removes the burst of receive audio at the start of each
+over on Protocol 2, adds Mic Hold and Line In (ANAN / Orion), and makes
+Mic Boost reach the radio.
 **v0.25.51** fixes the session recorder: no stutter while snapshots
 save, recordings no longer include the AF gain, a record gain and level
 meter, and snapshots up to 60 a minute.
@@ -39,10 +42,11 @@ long return point.
 
 > **Legend:** ✅ working now · 🚧 in progress · 🗺️ planned (see [Roadmap](Roadmap))
 
-### Last several builds (0.25.16 → 0.25.51)
+### Last several builds (0.25.16 → 0.25.52)
 
 | Build | What landed |
 |---|---|
+| **0.25.52** | **Clean key-down (Protocol 2):** the transmit chain no longer sends the mic audio captured just before the key, so the first moment of an over no longer carries receive audio the mic picked up from the speakers. **Mic Hold** (Settings → TX → Mic + ALC, default Off) silences the mic for a set time after each voice key-down, for speakers that keep playing after the mute. **Line In** for ANAN / Orion: Radio input Mic In / Line In and Line In Gain (−34.5 to +12 dB); new, awaiting on-air confirmation. **Mic Boost** now reaches the radio on Protocol 1 and 2 (it was saved but never sent; off by default). |
 | **0.25.51** | **Session recorder:** snapshots save in the background, so recording no longer stutters live or in the file. Recordings leave out the **AF gain** and **Volume** sliders; a **record gain** (default −3 dB) on the Recorder panel and Settings → Recording sets the level. Recorder panel **level meter** with a **CLIP** light. Snapshots **up to 60 a minute** (a snapshot still saving skips the next). Convert to MP4 limits the audio at −1 dBFS. **Anvelina-Pro3** transmit confirmed on the air by an owner. |
 | **0.25.50** | **PureSignal, Protocol 2 and external amplifiers:** feedback input **Internal coupler / Ext1 / ByPass** (Settings → Hardware → Transmit) for a sampler after an amplifier; receive band-pass filter bypassed during PureSignal on ANAN-7000DLE / 8000DLE / Orion MkII / G2; **correction hold** (Lenient / Standard / Off) so correction does not drop out when the amplifier works hard; **OVER-DRIVE** chip; live **FB** level and a **PureSignal diagnostic log**. **Calibrates in voice:** the auto-attenuator steps only after a calibration (engine FB window 128–181) and follows live FB only during 2-tone. **Protocol 2 key-up:** TX fades in and out over 10 ms and transmit is held until the tail has reached the radio, so Tune / 2-tone no longer cut at full power into an amplifier. HL2 key-up unchanged. Star name **Double Double**. **v0.25.49** is the previous public build |
 | **0.25.49** | **Radio lost detection:** if a connected radio stops sending, the status bar turns amber after 15 s and Lyra declares it **lost** at Settings → Hardware → **Radio lost after** (20–60 s, default 30): session closed, transmission dropped. **CAT `PS`** answers on Protocol 1 and 2; while lost it answers only `PS0;` like a switched-off rig, and auto-info clients get `PS0;` / `PS1;`. **Lyra to Lyra:** the desk shows *not responding / lost / stopped*, and **↻ Reconnect radio** asks the shack to press Start (receive only; both PCs need 0.25.49). Full install over 0.25.48; Lyra-cpp settings stay. **v0.25.48** is the previous public build |

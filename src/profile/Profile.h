@@ -55,6 +55,8 @@ struct Profile {
     QString micSource = QStringLiteral("mic1");  // mic1 / tci / micpc / micpc2
     double  micGainDb = 0.0;
     bool    micBoost  = false;
+    bool    lineIn    = false;   // rear LINE IN instead of the mic jack (ANAN)
+    double  lineInGainDb = 0.0;  // -34.5..+12 dB, 1.5 dB steps
     int     tuneDriveMode = 0;       // #95: 0 slider / 1 tune / 2 fixed
     int     fixedTuneDrivePct = 25;  // #95: TUN level in TuneDriveFixed mode
     // RESERVED — present for JSON round-trip but NOT captured / applied /

@@ -111,6 +111,8 @@ void set_tx_freq(int freq_hz);
 // pin for amps / tuners / antenna switches that band-follow off a band
 // voltage.  Writes `prn->adc[0].dither`; caller guards `prn != nullptr`.
 void set_band_volts_output(bool on);
+// Hardware +20 dB mic boost (case 10 C2 bit 0).
+void set_mic_boost(bool on);
 
 // Frequency-calibration factor — a crystal/TCXO ppm trim applied to
 // EVERY RX/TX wire frequency.  corrected_freq() is the shared P1/P2

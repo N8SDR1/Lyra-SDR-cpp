@@ -55,6 +55,23 @@ bool p2TxCmasterProducerActive();
 void p2TxCmasterHoldZero();
 void p2TxCmasterFade(bool up);
 void p2TxCmasterUnity();
+// Voice key-down on the P2 DUC stream.  Keeps the output held at silence
+// for holdMs after key-down even if the fade-up is requested earlier, so
+// audio captured before the key (still inside the running transmit DSP)
+// never reaches the air; also empties the radio-mic queue and feeds the
+// transmit chain silence for the operator's mic hold time.  A key-up
+// cancels the hold.
+void p2TxCmasterVoiceKeydown(int holdMs);
+// Measured: mic audio takes ~0.1 s to pass through the transmit DSP, so a
+// voice key-down holds the output silent this long.
+inline constexpr int kP2VoiceKeydownHoldMs = 150;
+// Operator mic hold after key-down, ms (0 = off).  Persisted.
+int  p2TxMicHoldMs();
+void setP2TxMicHoldMs(int ms);
+// Radio-mic side (P2Session pump thread): true once per key-down when the
+// queued mic audio should be discarded; true while the mic hold runs.
+bool p2TxTakeMicFlush();
+bool p2TxMicHeld();
 // Key-up wait before transmit may drop: fade + queued IQ + margin. 0 when
 // the P2 producer is not active.
 int p2TxCmasterKeyupDrainMs();

@@ -15,6 +15,8 @@ QJsonObject Profile::toJson() const {
     o["micSource"]     = micSource;
     o["micGainDb"]     = micGainDb;
     o["micBoost"]      = micBoost;
+    o["lineIn"]        = lineIn;
+    o["lineInGainDb"]  = lineInGainDb;
     o["tuneDriveMode"]    = tuneDriveMode;
     o["fixedTuneDrivePct"] = fixedTuneDrivePct;
     o["tuneDrivePct"]  = tuneDrivePct;
@@ -71,6 +73,8 @@ Profile Profile::fromJson(const QString &name, const QJsonObject &o) {
     if (o.contains("micSource"))     p.micSource     = o["micSource"].toString(p.micSource);
     if (o.contains("micGainDb"))     p.micGainDb     = o["micGainDb"].toDouble(p.micGainDb);
     if (o.contains("micBoost"))      p.micBoost      = o["micBoost"].toBool(p.micBoost);
+    if (o.contains("lineIn"))        p.lineIn        = o["lineIn"].toBool(p.lineIn);
+    if (o.contains("lineInGainDb"))  p.lineInGainDb  = o["lineInGainDb"].toDouble(p.lineInGainDb);
     if (o.contains("tuneDriveMode")) p.tuneDriveMode = o["tuneDriveMode"].toInt(p.tuneDriveMode);
     else if (o.contains("useTuneDrive"))   // legacy (#74): true → tune mode
         p.tuneDriveMode = o["useTuneDrive"].toBool() ? 1 : 0;
@@ -124,6 +128,8 @@ bool Profile::sameValues(const Profile &b) const {
         && micSource == b.micSource
         && dEq(micGainDb, b.micGainDb)
         && micBoost == b.micBoost
+        && lineIn == b.lineIn
+        && dEq(lineInGainDb, b.lineInGainDb)
         && tuneDriveMode == b.tuneDriveMode
         && fixedTuneDrivePct == b.fixedTuneDrivePct
         // tuneDrivePct / txDriveLevel deliberately excluded — per-band

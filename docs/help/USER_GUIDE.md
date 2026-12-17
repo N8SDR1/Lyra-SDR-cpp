@@ -30,13 +30,36 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.51 Double Double** — the session recorder no longer stutters
-while it saves snapshots, records at a sensible level whatever the AF
-slider says, and has a record gain and a level meter. Snapshots can now
-run at up to one a second. Plus everything in v0.25.50. Star name
-**Double Double** (ε Lyrae). Full installer over 0.25.50: **Lyra-cpp**
-settings stay. **v0.25.50** is the previous public build. See
-[What's new in 0.25.51](#whats-new-in-02551).
+**v0.25.52 Double Double** — no more burst of receive audio at the
+start of each over on Protocol 2, a Mic Hold setting for slow speakers,
+Line In for ANAN / Orion radios, and Mic Boost that actually reaches the
+radio. Plus everything in v0.25.51. Star name **Double Double**
+(ε Lyrae). Full installer over 0.25.51: **Lyra-cpp** settings stay.
+**v0.25.51** is the previous public build. See
+[What's new in 0.25.52](#whats-new-in-02552).
+
+## What's new in 0.25.52
+
+- **No burst of receive audio at key-down (Protocol 2).** The transmit
+  chain still held about a tenth of a second of mic audio from before the
+  key, so the first moment of each over could carry receive audio the
+  mic had picked up from the speakers. Lyra now drops that audio: the
+  transmitted audio starts clean, at the same moment as before. Tune,
+  two-tone and CW are unchanged.
+- **Mic Hold (Protocol 2).** **Settings → TX → Mic + ALC → Mic Hold**
+  silences the mic for a set time after each voice key-down (default
+  Off). Use it if your speakers keep playing after receive audio is
+  muted, which is common with optical or digital speaker inputs. See
+  [Burst of receive audio at the start of each over](#burst-of-receive-audio-at-the-start-of-each-over-protocol-2).
+- **Line In (ANAN / Orion).** Radios with a rear LINE IN jack get
+  **Radio input → Mic In / Line In** and a **Line In Gain** (−34.5 to
+  +12 dB) in **Settings → TX → Mic + ALC**. See
+  [Line In](#line-in-anan--orion-rear-line-input). New; awaiting
+  confirmation on the air.
+- **Mic Boost now reaches the radio.** Until now the Mic Boost box was
+  saved but never sent to the radio, on either protocol. If you had it
+  ticked, your mic level is now 20 dB higher; untick it or lower Mic
+  Gain. It is off by default.
 
 ## What's new in 0.25.51
 
@@ -2954,10 +2977,35 @@ the gain off.
 2. **Settings → TX → Mic source → Mic In**.
 3. Key into a dummy load, speak at your normal level, and raise **Mic
    Gain** until the **ALC** meter just flicks on voice peaks.
-4. If your mic is genuinely weak, tick **Mic Boost (+20 dB hardware, codec
-   mic only)** — the HL2 codec's analog preamp — then fine-trim with Mic
-   Gain. *(Mic Boost only affects the codec mic; it does nothing for PC or
-   TCI sources.)*
+4. If your mic is genuinely weak, tick **Mic Boost (+20 dB hardware, radio
+   mic jack only)** — the radio's analog mic preamp — then fine-trim with
+   Mic Gain. *(Mic Boost only affects the radio's mic jack; it does nothing
+   for PC or TCI sources.)*
+
+### Line In (ANAN / Orion rear line input)
+
+Radios with a rear **LINE IN** jack (ANAN / Orion class) can take transmit
+audio from it instead of the mic jack: a mixer, a voice processor or any
+line-level source.
+
+1. Connect the source to the radio's **LINE IN** jack.
+2. **Settings → TX → Mic source → Mic In**.
+3. **Settings → TX → Mic + ALC → Radio input → Line In.** The row appears
+   only while a radio with that jack is connected.
+4. Set **Line In Gain** (−34.5 to +12 dB) so normal audio reads well
+   without clipping, then trim with **Mic Gain** while watching ALC.
+
+Mic Boost does not apply to the line input and is hidden while Line In is
+selected. The choice is saved per radio and in TX profiles.
+
+### Burst of receive audio at the start of each over (Protocol 2)
+
+If stations hear a short burst of your receive audio as you key, your
+speakers are still playing for a moment after Lyra mutes receive audio,
+and the mic picks it up. Speakers fed by an optical or digital input can
+keep playing for 0.2 s or more. Set **Settings → TX → Mic + ALC → Mic
+Hold** a little longer than that tail, typically 250–400 ms. Since
+v0.25.52 Lyra also drops the mic audio captured just before the key.
 
 ### PC Soundcard (VAC1) — a PC/USB mic
 
@@ -5679,10 +5727,13 @@ Mic source → Mic Boost (+20 dB HW) → Mic Gain (SW) → Leveler (optional) �
 | Knob | Default | What it controls |
 |---|---|---|
 | **Mic source** | Mic In (codec) | Picks the audio source driving the TX chain. **Mic In** = the HL2 / HL2+ codec mic input (the v0.2.x default; this is the hand-mic / headset-mic / desk-mic path). **TCI** = inbound TX_AUDIO_STREAM from a digital-modes TCI client (MSHV / JTDX / FlDigi); pick this for digital-mode operation so the client's modulator audio replaces the hand-mic. **PC Soundcard (VAC1)** / **(VAC2)** route TX audio from Settings → Audio VAC1 or VAC2 (see [Digital modes over VAC](#digital-modes-over-vac-virtual-audio-cable)). VAC2 needs **SUB** for RX2 audio into the cable. TCI audio and VAC TX are exclusive — TCI always wins. A TCI client that sends `TRX:0,true,tci` auto-selects TCI — the picker tracks it. |
-| **Mic Boost** | OFF | HL2 hardware +20 dB analog mic preamp (codec PGA, single bit on the wire — C0 0x12 C2 bit 0). Pure hardware boost ahead of the digital chain. Enable when your hand mic / headset mic is genuinely too quiet to hit the modulator at a reasonable level even with the Mic Gain slider near max. Hardware is 2-state (off / +20 dB); intermediate trim comes from Mic Gain stacked on top. **Only affects the codec mic input** — PC mic / TCI sources bypass the codec PGA entirely, so this checkbox has no effect on those routes. Persisted across launches. |
+| **Mic Boost** | OFF | The radio's hardware +20 dB mic preamp, ahead of the digital chain. Enable it when your mic is too quiet to drive the transmitter well even with Mic Gain near the top. Hardware is off or +20 dB; fine trim comes from Mic Gain on top. **Applies only to the radio's mic jack**; PC soundcard and TCI audio do not pass through it. Before v0.25.52 this box was saved but never sent to the radio; it now works on Protocol 1 and Protocol 2. Hidden while **Radio input** is Line In. |
+| **Radio input** | Mic In | **ANAN / Orion class only** (shown when the connected radio has a rear LINE IN jack). **Mic In** = the front mic jack; **Line In** = the rear line input, for a mixer, processor or other line-level source. Applies when Mic source is Mic In. Saved per radio and in TX profiles. |
+| **Line In Gain** | 0 dB | Shown when Radio input is Line In. The radio's hardware line-input gain, −34.5 to +12 dB in 1.5 dB steps. Set it so normal audio reads well without clipping, then trim with Mic Gain. |
 | **Mic Gain** | 0 dB | The mic-into-modulator gain (WDSP TXA PanelGain1 — TXA chain stage #3, before phrot / EQ / leveler / CFCOMP / bandpass / compressor / OSCtrl / ALC). **Bidirectionally bound with the TxPanel front-UI slider** — slider for quick QSO-time adjustments, spin-box here for typed precision. 0 dB = WDSP unity; +10 to +20 dB typical SSB; +25 to +35 dB ESSB with headroom. Range −90 dB to +40 dB matches the reference's Default TX profile. **Stacks on top of Mic Boost** — if Mic Boost is ON, the modulator sees Mic Boost +20 dB + Mic Gain combined. |
 | **ALC Max Gain** ⚠ | 3 (LINEAR) | The ALC (Automatic Level Control) max-gain ceiling — the always-on output limiter that catches peaks the leveler and compressor didn't bound, **before** the I/Q reaches the wire. **LINEAR amplitude factor (NOT dB) — units corrected in §15.27**: 1 = unity (limiter cannot amplify, only attenuate); 3 = the verified reference's default = 3× amplitude headroom = +9.54 dB of allowed amplification before the ALC pulls down. Earlier Lyra builds shipped this property as dB and called `dbToLin(3.0) = 1.413` — capping the ceiling at 47% of the reference's value and producing a ~6 dB power deficit on continuous mic-input tones (the §15.27 / #79 root cause; fixed 2026-06-03). Range 0..120 LINEAR matches the reference spinner exactly. Operator tuning: lower (1–2) for tighter splatter protection at the cost of headroom; higher (5–20) for ESSB-style program-level headroom. In **DIGU / DIGL** the live ceiling is held at **1** (limiter only) whatever you set here (since 0.25.36); the saved value is untouched. |
 | **ALC Decay** | 10 ms | The ALC release time constant — exponential-curve tau, NOT an absolute time. Sets how quickly the limiter releases gain reduction after a peak. Default 10 ms matches the verified reference's Setup-load value EXACTLY. Operator tuning: lower (3–5 ms) for snappier release that lets program material breathe but can sound 'pumpy' on aggressive content; higher (30–50 ms) for smoother release that holds gain steadier but compresses dynamics more. Range 1..50 ms matches the reference spinner exactly. Attack stays at the WDSP create-time default (1 ms) and is not exposed (reference UI doesn't expose attack either). |
+| **Mic Hold** | Off | **Protocol 2, voice modes.** Silences the mic for this long after each key-down (0–1000 ms). Use it when stations hear a short burst of your receive audio at the start of each over: receive audio is muted when you key, but some speakers (especially ones fed by an optical or digital input) keep playing for a fraction of a second and the mic picks it up. Set it a little longer than that tail, typically 250–400 ms. Anything you say during that time is not sent. Tune, two-tone and CW are not affected. |
 
 > **The ALC ceiling is a SAFETY knob, not a daily-use one.** Set it
 > once to match your mic + voice + amp combination, then leave it.

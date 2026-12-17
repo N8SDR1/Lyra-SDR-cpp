@@ -14,6 +14,7 @@
 #include "ps/PsFsm.h"      // PureSignal diagnostic log toggle
 #include "wire/P2RxBridge.h"
 #include "wire/P2Session.h"
+#include "wire/P2TxCmaster.h"
 #include "hardware/HardwareCatalog.h"
 #include "palettes.h"
 #include "prefs.h"
@@ -8999,6 +9000,7 @@ QWidget *SettingsDialog::buildTxTab() {
             form->addRow(tr("Mic source:"), combo);
         }
 
+        QCheckBox *micBoostBox = nullptr;
         // ── Mic Boost (Task #39: HL2 hardware +20 dB) ────────────
         // Single bit on the wire (C0 0x12 C2 bit 0) engaging the HL2
         // codec's analog mic PGA at +20 dB — pure hardware boost
@@ -9010,19 +9012,15 @@ QWidget *SettingsDialog::buildTxTab() {
         // the codec entirely.
         if (stream_) {
             auto *mbBox = new QCheckBox(
-                tr("Mic Boost (+20 dB hardware, codec mic only)"), grp);
+                tr("Mic Boost (+20 dB hardware, radio mic jack only)"), grp);
             mbBox->setChecked(stream_->micBoost());
             mbBox->setToolTip(tr(
-                "Enables the HL2 codec's hardware +20 dB mic preamp "
-                "(C0 0x12 C2 bit 0).  Use this when your hand mic or "
-                "headset mic is too quiet to hit the WDSP TXA chain "
-                "at a reasonable level even with the Mic Gain slider "
-                "near max.  Only affects the codec mic input — PC "
-                "mic / TCI audio sources bypass the codec PGA "
-                "entirely, so this checkbox has no effect on them. "
-                "Hardware is 2-state (off / +20 dB); intermediate "
-                "trim comes from the Mic Gain slider stacked on "
-                "top.  Persistent across launches."));
+                "Turns on the radio's hardware +20 dB mic preamp.  Use it "
+                "when your mic is too quiet to drive the transmitter well "
+                "even with Mic Gain near the top.  It applies only to the "
+                "radio's mic jack; PC soundcard and TCI audio do not pass "
+                "through it.  Hardware is off or +20 dB; fine trim comes "
+                "from Mic Gain.  Saved across launches."));
             connect(mbBox, &QCheckBox::toggled, grp, [this](bool on) {
                 if (stream_) stream_->setMicBoost(on);
             });
@@ -9034,6 +9032,69 @@ QWidget *SettingsDialog::buildTxTab() {
                 }
             });
             form->addRow(mbBox);
+            micBoostBox = mbBox;
+        }
+
+        // ── Radio input: Mic In / Line In (ANAN / Orion) ─────────
+        // Radios with a rear LINE IN jack can take TX audio from it
+        // instead of the mic jack.  Line In has its own hardware gain;
+        // Mic Boost does not apply to it, so it is hidden meanwhile.
+        // Rows show only while a radio with the jack is connected.
+        if (stream_) {
+            auto *inCombo = new QComboBox(grp);
+            inCombo->addItem(tr("Mic In"));
+            inCombo->addItem(tr("Line In"));
+            inCombo->setCurrentIndex(stream_->lineIn() ? 1 : 0);
+            inCombo->setToolTip(tr(
+                "Which jack on the radio feeds the transmitter when the "
+                "Mic source is Mic In.\n\n"
+                "Mic In: the front mic jack.\n"
+                "Line In: the rear LINE IN jack, for a mixer, processor "
+                "or other line-level source.  Set its level with Line In "
+                "Gain; Mic Boost does not apply to it.\n\n"
+                "Shown only for radios that have a line input."));
+            auto *lgSpin = new QDoubleSpinBox(grp);
+            lgSpin->setRange(-34.5, 12.0);
+            lgSpin->setSingleStep(1.5);
+            lgSpin->setDecimals(1);
+            lgSpin->setSuffix(tr(" dB"));
+            lgSpin->setValue(stream_->lineInGainDb());
+            lgSpin->setToolTip(tr(
+                "Hardware gain of the radio's line input, -34.5 to +12 dB "
+                "in 1.5 dB steps.  Set it so normal audio reads well on "
+                "the MIC meter without clipping, then trim with Mic Gain."));
+            form->addRow(tr("Radio input:"), inCombo);
+            form->addRow(tr("Line In Gain:"), lgSpin);
+            auto refresh = [this, form, inCombo, lgSpin, micBoostBox]() {
+                if (!stream_) return;
+                const bool cap  = stream_->lineInCapable();
+                const bool line = cap && stream_->lineIn();
+                form->setRowVisible(inCombo, cap);
+                form->setRowVisible(lgSpin, line);
+                if (micBoostBox) form->setRowVisible(micBoostBox, !line);
+            };
+            refresh();
+            connect(inCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+                    grp, [this](int i) { if (stream_) stream_->setLineIn(i == 1); });
+            connect(lgSpin, qOverload<double>(&QDoubleSpinBox::valueChanged),
+                    grp, [this](double v) { if (stream_) stream_->setLineInGainDb(v); });
+            connect(stream_, &lyra::ipc::HL2Stream::lineInChanged, inCombo,
+                    [inCombo, refresh](bool on) {
+                if (inCombo->currentIndex() != (on ? 1 : 0)) {
+                    QSignalBlocker b(inCombo);
+                    inCombo->setCurrentIndex(on ? 1 : 0);
+                }
+                refresh();
+            });
+            connect(stream_, &lyra::ipc::HL2Stream::lineInGainDbChanged, lgSpin,
+                    [lgSpin](double db) {
+                if (std::abs(lgSpin->value() - db) > 0.01) {
+                    QSignalBlocker b(lgSpin);
+                    lgSpin->setValue(db);
+                }
+            });
+            connect(stream_, &lyra::ipc::HL2Stream::lineInCapableChanged,
+                    inCombo, [refresh](bool) { refresh(); });
         }
 
         // ── Mic Gain (mirrors TxPanel slider) ────────────────────
@@ -9145,6 +9206,33 @@ QWidget *SettingsDialog::buildTxTab() {
                     if (alcDecaySpin->value() != v) alcDecaySpin->setValue(v);
                 });
         form->addRow(tr("ALC Decay:"), alcDecaySpin);
+
+        // ── Mic hold after key-down (Protocol 2, voice) ──────────
+        // Speakers keep playing for a moment after receive audio is
+        // muted (digital speaker inputs can hold 0.2 s or more).  This
+        // feeds the transmit chain silence for that long after each
+        // voice key-down so the mic cannot put the tail on the air.
+        auto *mhSpin = new QSpinBox(this);
+        mhSpin->setRange(0, 1000);
+        mhSpin->setSingleStep(10);
+        mhSpin->setSuffix(tr(" ms"));
+        mhSpin->setSpecialValueText(tr("Off"));
+        mhSpin->setValue(lyra::wire::p2TxMicHoldMs());
+        const QString mhTip = tr(
+            "Protocol 2 radios, voice modes: the mic is silenced for this "
+            "long after each key-down.\n\n"
+            "Use it when the station hears a burst of your receive audio "
+            "at the start of each over.  Receive audio is muted when you "
+            "key, but some speakers (especially ones fed by an optical "
+            "or digital input) keep playing for a fraction of a second, "
+            "and the mic picks it up.  Set this a little longer than "
+            "that tail, typically 250-400 ms.  Anything you say during "
+            "this time is not sent.\n\n"
+            "Off by default.  Tune, two-tone and CW are not affected.");
+        mhSpin->setToolTip(mhTip);
+        connect(mhSpin, qOverload<int>(&QSpinBox::valueChanged),
+                this, [](int v) { lyra::wire::setP2TxMicHoldMs(v); });
+        form->addRow(tr("Mic Hold:"), mhSpin);
 
         rightCol->addWidget(grp);   // §15.28 — AUDIO + GAIN column
     }

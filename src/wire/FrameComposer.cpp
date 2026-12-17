@@ -127,6 +127,10 @@ void set_band_volts_output(bool on) {
     prn->adc[0].dither = on ? 1 : 0;
 }
 
+void set_mic_boost(bool on) {
+    prn->mic.mic_boost = on ? 1 : 0;
+}
+
 // Frequency-calibration factor accessors (see FrameComposer.h).  The
 // factor multiplies inside the two setters above, so it covers every
 // tune path uniformly and `prn->..[].frequency` always holds the

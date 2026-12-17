@@ -1218,6 +1218,8 @@ int main(int argc, char *argv[])
         p.micSource       = prefs->micSource();
         p.micGainDb       = stream->micGainDb();
         p.micBoost        = stream->micBoost();
+        p.lineIn          = stream->lineIn();
+        p.lineInGainDb    = stream->lineInGainDb();
         p.tuneDriveMode     = prefs->tuneDriveMode();
         p.fixedTuneDrivePct = prefs->fixedTuneDrivePct();
         // tuneDrivePct / txDriveLevel intentionally NOT captured — they are
@@ -1300,6 +1302,8 @@ int main(int argc, char *argv[])
         prefs->setMicSource(p.micSource);   // fires the applyTciTxSource gate above
         stream->setMicGainDb(p.micGainDb);
         stream->setMicBoost(p.micBoost);
+        stream->setLineIn(p.lineIn);
+        stream->setLineInGainDb(p.lineInGainDb);
         prefs->setTuneDriveMode(p.tuneDriveMode);
         prefs->setFixedTuneDrivePct(p.fixedTuneDrivePct);
         // tuneDrivePct / txDriveLevel NOT applied — BandMemory owns per-band
@@ -1362,6 +1366,10 @@ int main(int argc, char *argv[])
     QObject::connect(stream, &lyra::ipc::HL2Stream::micGainDbChanged, profiles,
                      &lyra::profile::ProfileManager::refreshModified);
     QObject::connect(stream, &lyra::ipc::HL2Stream::micBoostChanged, profiles,
+                     &lyra::profile::ProfileManager::refreshModified);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::lineInChanged, profiles,
+                     &lyra::profile::ProfileManager::refreshModified);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::lineInGainDbChanged, profiles,
                      &lyra::profile::ProfileManager::refreshModified);
     // txDriveLevelChanged intentionally NOT wired — TX drive is per-band
     // (BandMemory), not a profile field, so it must not affect "modified".
@@ -1901,13 +1909,27 @@ int main(int argc, char *argv[])
                         }
                         lyra::wire::SetChannelState(txch, 0, 1);   // stop — BLOCKING down-ramp flush
                     },
-                    .keyPrepare = []() {
-                        if (lyra::wire::p2TxCmasterProducerActive())
+                    .keyPrepare = [stream]() {
+                        if (lyra::wire::p2TxCmasterProducerActive()) {
                             lyra::wire::p2TxCmasterHoldZero();
+                            // Voice transmit: the running transmit DSP still
+                            // holds ~0.1 s of mic audio from before the key.
+                            // Keep the output silent until it has drained.
+                            // Tune, two-tone and CW keep their timing.
+                            const int m = stream->txModeWdsp();
+                            const bool cw = (m == 3 || m == 4);
+                            if (!cw && !stream->tuneEnabled()
+                                    && !stream->twoToneEnabled())
+                                lyra::wire::p2TxCmasterVoiceKeydown(
+                                    lyra::wire::kP2VoiceKeydownHoldMs);
+                        }
                     },
                     .keyRelease = []() {
+                        // Receive: hold the DUC stream at silence so nothing
+                        // the mic picks up between overs is queued for the
+                        // radio.  Each key fades up from zero.
                         if (lyra::wire::p2TxCmasterProducerActive())
-                            lyra::wire::p2TxCmasterUnity();
+                            lyra::wire::p2TxCmasterHoldZero();
                     },
                     .keyupDrainMs = []() {
                         return lyra::wire::p2TxCmasterKeyupDrainMs();

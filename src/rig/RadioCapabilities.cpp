@@ -62,6 +62,7 @@ RadioCapabilities capabilitiesFor(RadioFamily family) {
     case RadioFamily::AnanP2:
         c.familyName          = QStringLiteral("ANAN (Protocol 2)");
         c.protocol            = 2;
+        c.hasLineIn           = true;
         c.adcBits             = 14;     // ANAN-class; refined per model with the P2 engine
         c.hasOnboardAudioIO   = true;
         c.defaultAudioPath    = AudioPath::RadioJack;
@@ -80,6 +81,7 @@ RadioCapabilities capabilitiesFor(RadioFamily family) {
     case RadioFamily::AnanP1:
         c.familyName          = QStringLiteral("ANAN / Orion (Protocol 1)");
         c.protocol            = 1;
+        c.hasLineIn           = true;
         c.hasOnboardAudioIO   = true;
         c.defaultAudioPath    = AudioPath::RadioJack;
         break;

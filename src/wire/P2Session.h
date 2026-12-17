@@ -253,6 +253,10 @@ public:
     // authorises transmit WITH PA enabled.
     void setAttOnTx(bool enabled, int db);
     void setRx2GroundOnTx(bool on);
+    // Radio mic input (DUC config bytes 50/51): +20 dB mic boost, the
+    // rear line input instead of the mic jack, and line-in gain
+    // (0..31 = -34.5..+12 dB in 1.5 dB steps).
+    void setMicInput(bool micBoost, bool lineIn, int lineInGain);
     // PureSignal feedback input while keyed (deskHPSDR PS menu):
     // 0 = Internal coupler, 1 = Ext1, 2 = ByPass (RX BYPASS jack).
     void setPsFeedbackInput(int input);

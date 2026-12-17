@@ -4,6 +4,26 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-17 — v0.25.52 Double Double RELEASED (P2 clean key-down, Mic Hold, Line In, Mic Boost wired)
+
+Listener reported a white-noise burst at the start of N8SDR's overs
+(Brick3, P2). `[keydiag]` logging showed two delays: the studio monitors'
+optical input plays ~180 ms after Lyra mutes RX (same on two sound
+cards; Lyra queue 26–85 ms + Qt 40 ms emptied at key-down), and the
+always-running P2 TXA holds ~0.1 s of pre-key mic audio that the
+leveler/ALC then send. Thetis avoids the latter by stopping TXA per key;
+Lyra P2 keeps it running (past stuck-zeros faults), so instead: DUC
+stream held at zero between overs, radio-mic queue flushed and output
+held silent 150 ms on voice key-down, plus operator **Mic Hold**
+(P2, default Off; N8SDR uses 340 ms) (`89a6651`). An early-RX-mute
+experiment was dropped (it caused a TX→RX stumble; a milder stumble
+predates this work and is still open). Mic Boost was never sent to the
+radio on P1 or P2: now wired (P1 case 10 C2 bit 0, P2 DUC byte 50 bit 1).
+Line In for ANAN/Orion (P2 byte 50 bit 0 + byte 51 gain, Thetis −34.5..
++12 dB / 1.5 dB steps) behind a `hasLineIn` capability; awaiting
+WR6G on-air test. test_p2_g2_profile stubs updated for the mic-hold
+calls. Tag `v0.25.52`. QRV-service tree left unstaged.
+
 ## 2026-12-12 — v0.25.51 Double Double RELEASED (session recorder fixes)
 
 Session recorder: snapshot PNG save moved to a pool thread (`f9d743c`,

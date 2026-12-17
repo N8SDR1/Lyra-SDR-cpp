@@ -296,6 +296,13 @@ class HL2Stream : public QObject {
     // the codec mic is the active TX source.
     Q_PROPERTY(bool micBoost READ micBoost WRITE setMicBoost
                NOTIFY micBoostChanged)
+    // Rear LINE IN as the TX audio input (ANAN / Orion class) and its
+    // hardware gain, -34.5..+12 dB in 1.5 dB steps.  Only reaches the
+    // radio when the connected radio has the jack (lineInCapable).
+    Q_PROPERTY(bool lineIn READ lineIn WRITE setLineIn NOTIFY lineInChanged)
+    Q_PROPERTY(double lineInGainDb READ lineInGainDb WRITE setLineInGainDb
+               NOTIFY lineInGainDbChanged)
+    Q_PROPERTY(bool lineInCapable READ lineInCapable NOTIFY lineInCapableChanged)
     // HL2 Band Volts: C0=0x00 C3 bit 3 (ADC dither) → band_volts_enabled
     // → analog PWM on GPIO04_Fan.  On an N2ADR IO board that header is
     // J3.  Same bit as DeskHPSDR RX "HL2 Band Volts / Dither Bit" and
@@ -990,6 +997,11 @@ public:
     // getter).  Reads the wire atomic.
     bool    paEnabled() const { return paOn_.load(std::memory_order_relaxed); }
     bool    micBoost()  const { return micBoost_.load(std::memory_order_relaxed); }
+    bool    lineIn()    const { return lineIn_.load(std::memory_order_relaxed); }
+    bool    lineInCapable() const { return lineInCapable_.load(std::memory_order_relaxed); }
+    bool    lineInEffective() const { return lineIn() && lineInCapable(); }
+    int     lineInGainIndex() const { return lineInGainIdx_.load(std::memory_order_relaxed); }
+    double  lineInGainDb() const { return -34.5 + 1.5 * lineInGainIndex(); }
     bool    bandVoltsOutput() const { return bandVolts_.load(std::memory_order_relaxed); }
     // TX-0c-pa-drive — drive DAC level (Q_PROPERTY getter).  Raw 0..255
     // wire value; UI converts to/from 0..100 %.  Reads the wire atomic.
@@ -1077,6 +1089,7 @@ public:
     // wire atomic.  True means "emit a 1 kHz complex tone in TX I/Q
     // whenever MOX is active"; auto-clears on the next MOX-off edge.
     bool    tuneEnabled() const { return tuneEnabled_.load(std::memory_order_relaxed); }
+    int     txModeWdsp() const { return txMode_.load(std::memory_order_relaxed); }
     bool    twoToneEnabled() const { return twoToneEnabled_.load(std::memory_order_relaxed); }
     bool    noiseEnabled() const { return noiseEnabled_.load(std::memory_order_relaxed); }
     int     psNoiseLevelDb() const { return psNoiseLevelDb_; }
@@ -1403,6 +1416,9 @@ public slots:
     int ocBandIndexForRf(quint32 rfHz) const;
     void applyPaWire();
     void setMicBoost(bool on);
+    void setLineIn(bool on);
+    void setLineInGainDb(double db);
+    void setLineInCapable(bool on);
     void setBandVoltsOutput(bool on);
     // TX-0c-tune — arm/disarm the tune-tone generator.  The EP2 writer
     // fills TX-I/TX-Q with a 1 kHz complex tone @ 0.95 full scale only
@@ -1865,6 +1881,9 @@ signals:
     // checkbox, persistence reload, or stream open/close safety clear).
     void paEnabledChanged(bool on);
     void micBoostChanged(bool on);
+    void lineInChanged(bool on);
+    void lineInGainDbChanged(double db);
+    void lineInCapableChanged(bool on);
     void bandVoltsOutputChanged(bool on);
     // IO board: status changed (detected, forced, protocol) or a policy
     // setter ran.
@@ -2481,6 +2500,9 @@ private:
     std::atomic<int>     cwPitchHz_{600};
     std::atomic<bool>    paOn_{false};          // 0x12 C2 bit 3 (active-high)
     lyra::ui::XvtrSlots *xvtr_ = nullptr;
+    std::atomic<bool>    lineIn_{false};
+    std::atomic<bool>    lineInCapable_{false};
+    std::atomic<int>     lineInGainIdx_{23};    // 23 = 0 dB
     std::atomic<bool>    micBoost_{false};      // 0x12 C2 bit 0 (+20 dB HW boost)
     std::atomic<bool>    bandVolts_{false};     // 0x00 C3 bit 3 (band-volts enable)
     // TX-0c-tune — operator-armed tune-tone generator.  Atomic so the

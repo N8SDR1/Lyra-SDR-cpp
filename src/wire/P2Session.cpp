@@ -967,6 +967,17 @@ void P2Session::setAdcAttenuation(int adc, int db) {
     sendDucSpecificIfOpen();
 }
 
+void P2Session::setMicInput(bool micBoost, bool lineIn, int lineInGain) {
+    const auto gain = static_cast<quint8>(std::clamp(lineInGain, 0, 31));
+    if (ducConfig_.micBoost == micBoost && ducConfig_.lineInput == lineIn
+            && ducConfig_.lineInGain == gain)
+        return;
+    ducConfig_.micBoost   = micBoost;
+    ducConfig_.lineInput  = lineIn;
+    ducConfig_.lineInGain = gain;
+    sendDucSpecificIfOpen();
+}
+
 void P2Session::setPsFeedbackAttn(int db) {
     psFeedbackAttnDb_ = std::clamp(db, 0, 31);
     sendDucSpecificIfOpen();
@@ -1988,6 +1999,12 @@ bool P2Session::feedTxProducer(const double *pumpZeros, int n) {
     bool haveMic = false;
     {
         std::lock_guard<std::mutex> lock(micFifoMutex_);
+        if (p2TxTakeMicFlush()) {
+            // Voice key-down: drop mic audio captured before the key.
+            micFifoHead_  = 0;
+            micFifoCount_ = 0;
+            micPrimed_    = false;
+        }
         if (!micPrimed_ && micFifoCount_ >= kMicPrimeBlocks)
             micPrimed_ = true;
         if (micPrimed_ && micFifoCount_ > 0) {
@@ -2001,6 +2018,8 @@ bool P2Session::feedTxProducer(const double *pumpZeros, int n) {
             micPrimed_ = false;
         }
     }
+    if (haveMic && p2TxMicHeld())
+        std::fill(micBlock, micBlock + 2 * kMicFrames, 0.0);   // mic hold
     if (haveMic)
         return txProducerTerminal_(micBlock, kMicFrames);
     return txProducerTerminal_(pumpZeros, n);

@@ -12,6 +12,8 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <chrono>
+#include <QSettings>
 
 namespace lyra::wire {
 
@@ -47,6 +49,22 @@ std::atomic<int> fadeDir{+1};
 std::atomic<bool> fadeSnapZero{false};
 std::atomic<bool> fadeSnapUnity{false};
 double fadePos = 1.0;
+// True between a key-down fade-up and the key-up fade-down.  A re-prime
+// while keyed resumes at full level; in receive the stream holds silence.
+std::atomic<bool> keyedLevel{false};
+// Post-key-down output hold, in DUC (192 kHz) samples still to hold at
+// silence.  Armed at a voice key-down; counted down by the outbound
+// thread; cleared by a key-up.
+std::atomic<long long> holdLeft{0};
+// Radio-mic gate: flush request + steady-clock end of the mic hold (us).
+std::atomic<bool> micFlushReq{false};
+std::atomic<long long> micHoldUntilUs{0};
+std::atomic<int> micHoldMs{-1};   // -1 = not loaded from settings yet
+
+long long nowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 void p2TxCmasterOutbound(int id, int nsamples, double *iq) noexcept {
     if (id != 1 || nsamples <= 0 || !iq || !p2TxInputEnabled())
@@ -68,7 +86,13 @@ void p2TxCmasterOutbound(int id, int nsamples, double *iq) noexcept {
         fadePos = 0.0;
     if (fadeSnapUnity.exchange(false, std::memory_order_acq_rel))
         fadePos = 1.0;
-    const int dir = fadeDir.load(std::memory_order_acquire);
+    int dir = fadeDir.load(std::memory_order_acquire);
+    if (holdLeft.load(std::memory_order_acquire) > 0) {
+        // Audio from before the key is still draining out of the transmit
+        // DSP: keep the stream at silence until it has passed.
+        holdLeft.fetch_sub(nsamples, std::memory_order_acq_rel);
+        dir = -1;
+    }
     const double *src = iq;
     static thread_local std::array<double, 2 * P2TxFifo::kCapacitySamples> buf;
     if (!(dir > 0 && fadePos >= 1.0)) {
@@ -107,9 +131,12 @@ bool activateP2TxCmasterProducer() {
         // to the P1/HL2 48 kHz rate on deactivate.
         SetXmtrDucOutrate(0, P2TxFifo::kSampleRateHz);
         p2TxInputFifo().reset();
-        fadeDir.store(+1, std::memory_order_release);
+        // Start in receive: silence until the first key fades up.
+        keyedLevel.store(false, std::memory_order_release);
+        fadeDir.store(-1, std::memory_order_release);
         fadeSnapZero.store(false, std::memory_order_release);
-        fadePos = 1.0;
+        fadeSnapUnity.store(false, std::memory_order_release);
+        fadePos = 0.0;
         active.store(true, std::memory_order_release);
         setP2TxInputEnabled(true);
     }
@@ -165,9 +192,12 @@ void reassertP2TxCmasterProducer() {
     // running TXA that emits zeros (relay clicks, 0 W) after a re-prime.
     SendpOutboundTx(&p2TxCmasterOutbound);
     setP2TxInputEnabled(true);
-    // A re-prime happens in receive; never leave the key envelope stuck at
-    // zero from an interrupted key.
-    p2TxCmasterUnity();
+    // In receive hold the stream at silence; if a key is in progress,
+    // resume at full level so the over is not left silent.
+    if (keyedLevel.load(std::memory_order_acquire))
+        p2TxCmasterUnity();
+    else
+        p2TxCmasterHoldZero();
     SetTXACFIRRun(chid(1, 0), 1);
     SetChannelState(chid(1, 0), 1, 0);
     channelRunning.store(true, std::memory_order_release);
@@ -191,7 +221,47 @@ void p2TxCmasterHoldZero() {
 }
 
 void p2TxCmasterFade(bool up) {
+    if (!up) {
+        holdLeft.store(0, std::memory_order_release);
+        micHoldUntilUs.store(0, std::memory_order_release);
+    }
+    keyedLevel.store(up, std::memory_order_release);
     fadeDir.store(up ? +1 : -1, std::memory_order_release);
+}
+
+void p2TxCmasterVoiceKeydown(int holdMs) {
+    holdLeft.store(static_cast<long long>(std::max(0, holdMs))
+                       * P2TxFifo::kSampleRateHz / 1000,
+                   std::memory_order_release);
+    micFlushReq.store(true, std::memory_order_release);
+    const int gate = p2TxMicHoldMs();
+    micHoldUntilUs.store(gate > 0 ? nowUs() + 1000LL * gate : 0,
+                         std::memory_order_release);
+}
+
+int p2TxMicHoldMs() {
+    int v = micHoldMs.load(std::memory_order_acquire);
+    if (v < 0) {
+        v = std::clamp(QSettings().value(
+                QStringLiteral("tx/p2MicHoldMs"), 0).toInt(), 0, 1000);
+        micHoldMs.store(v, std::memory_order_release);
+    }
+    return v;
+}
+
+void setP2TxMicHoldMs(int ms) {
+    ms = std::clamp(ms, 0, 1000);
+    micHoldMs.store(ms, std::memory_order_release);
+    QSettings().setValue(QStringLiteral("tx/p2MicHoldMs"), ms);
+}
+
+bool p2TxTakeMicFlush() {
+    return micFlushReq.exchange(false, std::memory_order_acq_rel);
+}
+
+bool p2TxMicHeld() {
+    const long long until = micHoldUntilUs.load(std::memory_order_acquire);
+    return until != 0 && nowUs() < until;
 }
 
 void p2TxCmasterUnity() {
