@@ -51,9 +51,9 @@ struct RigProfile {
     // routing — "" = not yet seeded (P2RxBridge::open() seeds it "pc"
     // on first open), "global" = explicit operator choice to follow
     // the global Settings → Audio choice, "hl2"/"pc"/"radio" (radio =
-    // the unit's own on-board speaker, gated on the selected model's
-    // hasAudioAmplifierP2 capability — never a free-form operator
-    // choice on hardware that lacks one).  "global" is a REAL string,
+    // the unit's own audio output — headphone / speaker jack, plus the
+    // built-in amp where hasAudioAmplifierP2 — offered on Protocol 2
+    // models only).  "global" is a REAL string,
     // not "", specifically so it survives round-tripping through the
     // "" = unseeded check instead of being silently rewritten to "pc"
     // (bench finding 2026-07-20).
