@@ -30,13 +30,29 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.52 Double Double** — no more burst of receive audio at the
-start of each over on Protocol 2, a Mic Hold setting for slow speakers,
-Line In for ANAN / Orion radios, and Mic Boost that actually reaches the
-radio. Plus everything in v0.25.51. Star name **Double Double**
-(ε Lyrae). Full installer over 0.25.51: **Lyra-cpp** settings stay.
-**v0.25.51** is the previous public build. See
-[What's new in 0.25.52](#whats-new-in-02552).
+**v0.25.53 Ring Nebula** — you can hear yourself transmit (**MON TX**)
+on Protocol 2 radios, and the radio's own speaker / PHONES output can be
+picked on every Protocol 2 radio. Plus everything in v0.25.52. Star name
+**Ring Nebula** (M57, the ring of glowing gas in Lyra). Full installer
+over 0.25.52: **Lyra-cpp** settings stay. **v0.25.52** is the previous
+public build. See [What's new in 0.25.53](#whats-new-in-02553).
+
+## What's new in 0.25.53
+
+- **MON TX works on Protocol 2 radios.** On Brick and ANAN radios the
+  transmit monitor was silent while keyed, with only a short blip of your
+  own audio after unkey. These radios stop sending receive audio while
+  transmitting, and the monitor depended on it. Lyra now plays the
+  monitor from the transmit side whenever receive audio has stopped. It
+  goes to the radio speaker, the PC sound card and TCI clients. The HL2
+  is unchanged. Not yet on a VAC device while keyed on Protocol 2.
+- **Radio speaker on every Protocol 2 radio.** **Settings → Hardware →
+  Radio → Audio: Radio speaker** was only offered on G2-class radios. It
+  is now offered on all Protocol 2 radios (ANAN-100 / 200, 7000 / 8000,
+  Brick and others), so receive audio and the monitor can play out the
+  radio's PHONES / speaker jack. See
+  [Radio speaker (Protocol 2)](#radio-speaker-protocol-2).
+- **Line In confirmed** on an ANAN-200D on the air.
 
 ## What's new in 0.25.52
 
@@ -2582,7 +2598,7 @@ laid out in old Lyra's three-row arrangement:
   your *processing* is doing, not the exact transmitted envelope. MON TX does
   nothing on receive, and in **DIGU / DIGL / CW** (rack bypassed / no mic
   audio) there's nothing to monitor. The monitor follows wherever your RX audio
-  goes — the **HL2 jack or selected output device** (the **Out** picker), and,
+  goes — the **selected output device** (the **Out** picker: HL2 jack, PC sound card, or Radio speaker), and,
   when enabled, a **VAC** PC device **and** your **TCI** clients — all from the
   single MON TX toggle (matching the reference's monitor routing).
 - **Auto / Step · Out** — on Hermes Lite 2, **Auto** is Auto-LNA (PGA),
@@ -2906,11 +2922,23 @@ Both values are **saved with the profile** (schema v5), so a tight VarAC
 profile and a fat, safe SSB profile each keep their own latency posture —
 switching profiles switches the whole VAC setup with them.
 
+### Radio speaker (Protocol 2)
+
+On a Protocol 2 radio (Brick, ANAN), receive audio can play out the
+radio's own PHONES / speaker jack instead of the PC. **Settings →
+Hardware → Radio**, select the radio's row, set **Audio** to **Radio
+speaker**, then **Stop** and **Start** the radio. The PC output goes
+quiet so the audio is not doubled. **MON TX** follows it. Ride the level
+with **Vol**. If you also feed a VAC or a PC output into the same mixer,
+pick only one path, or you will hear an echo.
+
 ### Hearing your own transmit
 
 On the Audio panel, **MON TX** monitors your own processed TX audio (set
 the level with the **Monitor** slider) so you can hear exactly what you're
-sending; it routes to the HL2 jack. For CW, **CW MON** sets the gateware
+sending. It plays wherever your receive audio goes: the selected **Out**
+device (HL2 jack, PC sound card, or Radio speaker), plus VAC and TCI when
+those are on. For CW, **CW MON** sets the gateware
 sidetone level (separate from MON TX).
 
 ### If something's wrong

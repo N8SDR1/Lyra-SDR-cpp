@@ -411,14 +411,14 @@ Rectangle {
                 }
                 LyraHoverHelp {
                     title: qsTr("MON TX")
-                    text: qsTr("Hear your processed TX on the jack. Slider sets level.")
+                    text: qsTr("Hear your processed TX on your selected audio output. Slider sets level.")
                     hovered: monBtn.hovered
                 }
             }
             LyraSlider {
                 id: monSlider
                 helpTitle: qsTr("MON TX")
-                helpText: qsTr("Hear your processed TX on the jack. Slider sets level.")
+                helpText: qsTr("Hear your processed TX on your selected audio output. Slider sets level.")
                 Layout.preferredWidth: 72
                 from: 0.0; to: 1.0
                 enabled: WdspEngine.monEnabled

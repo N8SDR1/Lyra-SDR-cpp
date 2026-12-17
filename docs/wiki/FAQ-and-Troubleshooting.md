@@ -207,6 +207,19 @@ Yes, from **v0.25.52**: **Settings → TX → Mic source = Mic In**, then
 **Mic + ALC → Radio input = Line In**, and set **Line In Gain**. The row
 appears only while a radio with a line input is connected.
 
+**I hear nothing with MON TX while keyed on my Brick / ANAN.**
+Install **v0.25.53**. Protocol 2 radios stop sending receive audio while
+transmitting, and earlier builds only played the monitor when receive
+audio arrived, so you heard at most a short blip after unkey. The monitor
+now plays on the radio speaker, the PC sound card and TCI. A VAC device
+does not get the monitor while keyed on Protocol 2 yet.
+
+**Can I hear receive audio from my ANAN's PHONES / speaker jack?**
+Yes, from **v0.25.53** on every Protocol 2 radio: **Settings → Hardware →
+Radio**, select the radio, **Audio = Radio speaker**, then **Stop** and
+**Start**. Do not also send the same audio to a VAC or PC output feeding
+the same mixer, or you will hear an echo.
+
 **Can I use CMASIO or a Behringer WING / X32 with Lyra?**
 **ASIO for VAC is in test** (shipped in **v0.25.41**, still test in
 **v0.25.51**; default **off**). Settings →

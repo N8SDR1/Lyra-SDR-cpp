@@ -1175,6 +1175,11 @@ private:
     // the mono I-lane into monitorRing_ (Stage 2).  dispatchAudioFrame
     // drains the ring onto the jack when MOX + MON (Stage 3).
     static void txMonitorTapCb(int nsamples, double *buff);
+    // Keyed monitor when receive audio has stopped (Protocol 2 radios stop
+    // delivering receive blocks while transmitting, so nothing drains
+    // monitorRing_).  Plays one mono monitor block straight to the radio
+    // speaker / PC sound card / TCI.  Called only from txMonitorTapCb.
+    void playMonitorDirect(const double *mono, int n);
     // Push the current mode_/bw_ to WDSP (SetRXAMode + RXASetPassband).
     // No-op when the channel isn't open (applied on the next openRx1).
     void applyModeFilter();
@@ -1699,6 +1704,12 @@ private:
     lyra::dsp::MonitorRing monitorRing_;
     std::vector<double>    monScratch_;   // #90 audio-thread drain scratch (mono)
     std::vector<double>    vacMonStereo_; // #90 Route 2 — VAC stream-2 stereo feed
+    // Keyed monitor fallback: time of the last receive audio block (µs,
+    // steady clock), whether the TX tap is currently playing the monitor
+    // itself, and that path's int16 stereo scratch (TX thread only).
+    std::atomic<long long> lastDispatchUs_{0};
+    std::atomic<bool>      monDirect_{false};
+    std::vector<qint16>    monDirectPcm_;
 };
 
 } // namespace lyra::dsp

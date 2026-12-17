@@ -22,6 +22,9 @@
 #include "wire/CMaster.h" // #158 Stage 4 — SendpInboundVacTxAudio (VAC-in seam)
 #include "rig/RigScope.h" // #2 — per-rig audio-route scoping (scope::rigKey / migrate)
 #include <QDataStream>
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -4979,6 +4982,16 @@ void WdspEngine::aamixOutbound(int /*id*/, int nsamples, double *buff)
     }
 }
 
+namespace {
+// Receive audio counts as idle once no block has arrived for this long
+// while keyed; the TX tap then plays the monitor itself.
+constexpr long long kMonDirectIdleUs = 50000;
+long long monNowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
 // #90 TX-monitor tap — registered via SendpTxMonitorTap.  Runs on the cm_main
 // TX pump thread (xcmaster case 1) at the mic block rate, on the post-rack mic
 // (== the fexchange0 input, "what you sound like").  READ-ONLY: copies the
@@ -5007,7 +5020,66 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     for (int i = 0; i < nsamples; ++i) {
         mono[i] = buff[2 * i];
     }
+    // Keyed with no receive audio arriving: Protocol 2 radios stop the
+    // receive stream while transmitting, so the audio output never runs and
+    // the ring would only fill (then spill as a blip at unkey).  Play the
+    // monitor from here instead, clocked by the transmit side.  The HL2
+    // keeps receiving through TX, so it never takes this path.
+    const bool keyed = self->txMuted_.load(std::memory_order_relaxed);
+    const bool rxIdle =
+        monNowUs() - self->lastDispatchUs_.load(std::memory_order_relaxed)
+        > kMonDirectIdleUs;
+    if (keyed && rxIdle) {
+        if (!self->monDirect_.exchange(true, std::memory_order_relaxed)) {
+            self->monitorRing_.clear();   // drop the pre-switch fill
+            qInfo("[mon] receive audio idle while keyed: monitor plays "
+                  "from the transmit side");
+        }
+        self->playMonitorDirect(mono, nsamples);
+        return;
+    }
+    if (self->monDirect_.exchange(false, std::memory_order_relaxed))
+        self->monitorRing_.clear();
     self->monitorRing_.push(mono, static_cast<std::size_t>(nsamples));
+}
+
+// Keyed monitor, played from the transmit side (see txMonitorTapCb).  Same
+// level as the normal monitor path: Monitor slider, plus the jack pad when
+// the transient HL2 route is on (radio speaker).  Goes to whichever output
+// the receive audio would use.  VAC is not fed here (its mixer needs both
+// inputs at the receive block size); TCI gets the monitor like normal.
+void WdspEngine::playMonitorDirect(const double *mono, int n)
+{
+    if (n <= 0) return;
+    const double mv  = monVolume_.load(std::memory_order_relaxed);
+    const double gain = mv * (hl2Out_ ? kHl2OutAtten : 1.0);
+    if (static_cast<int>(monDirectPcm_.size()) != 2 * n)
+        monDirectPcm_.assign(static_cast<size_t>(2 * n), 0);
+    for (int i = 0; i < n; ++i) {
+        const double m = std::clamp(mono[i] * gain, -1.0, 1.0);
+        const qint16 v = static_cast<qint16>(m * 32767.0);
+        monDirectPcm_[static_cast<size_t>(2 * i + 0)] = v;
+        monDirectPcm_[static_cast<size_t>(2 * i + 1)] = v;
+    }
+    bool toRadio = false;
+    {
+        std::lock_guard<std::mutex> lk(radioSinkMtx_);
+        if (radioSink_) {
+            radioSink_(monDirectPcm_.data(), n);
+            toRadio = true;
+        }
+    }
+    if (!toRadio && !hl2Out_) {
+        std::lock_guard<std::mutex> lk(audioMtx_);
+        if (audioRing_) audioRing_->push(monDirectPcm_.data(), n);
+    }
+    if (tciAudioOn_.load(std::memory_order_relaxed)) {
+        QByteArray b(n * int(sizeof(float)), Qt::Uninitialized);
+        float *d = reinterpret_cast<float *>(b.data());
+        for (int i = 0; i < n; ++i)
+            d[i] = static_cast<float>(mono[i] * mv);
+        emit tciAudioBlock(b, cfg_.outRate);
+    }
 }
 
 // #158 (#161 UAF fix) — VAC-in → TX bridge, registered via
@@ -5306,6 +5378,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     // on.  An underrun zero-pads (never blocks); when inactive the ring is
     // flushed so the next key-up is fresh + low-latency.  Pre-WDSP-ALC/bandpass
     // by design (your rack processing, not the radio's corrective ALC).
+    lastDispatchUs_.store(monNowUs(), std::memory_order_relaxed);
     const bool monActive = monEnabled_.load(std::memory_order_relaxed) &&
                            txMuted_.load(std::memory_order_relaxed);
     if (monActive) {
