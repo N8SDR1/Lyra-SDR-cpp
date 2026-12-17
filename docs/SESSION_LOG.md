@@ -4,6 +4,22 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-17 — v0.25.53 Ring Nebula RELEASED (MON TX on P2, Radio speaker on every P2 radio)
+
+WR6G (ANAN-200D) could not pick Radio speaker (gated on G2-class
+audio amp); now offered on every P2 radio (`36af5a2`, pre-release
+`speaker-beta-1` 0.25.52.1, confirmed by WR6G along with Line In). He
+then heard no MON TX in the headphones, only a blip at unkey. A
+`[mondiag]` build on N8SDR's Brick3 showed the TX tap capturing
+48 k/s but zero receive audio blocks while keyed: P2 radios stop the
+receive stream on TX, and the monitor only drained from the receive
+audio output (HL2 keeps receiving, so it always worked there). Fix:
+the TX monitor tap plays the monitor itself (radio speaker / PC ring /
+TCI) when no receive block has arrived for 50 ms while keyed, and
+clears the ring so the unkey blip is gone. Not fed to VAC on P2 yet.
+Bench-confirmed on Brick3. MON TX help corrected (follows the selected
+output, not only the HL2 jack). New star name Ring Nebula (M57).
+
 ## 2026-12-17 — v0.25.52 Double Double RELEASED (P2 clean key-down, Mic Hold, Line In, Mic Boost wired)
 
 Listener reported a white-noise burst at the start of N8SDR's overs

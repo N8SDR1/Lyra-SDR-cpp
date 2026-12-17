@@ -4438,13 +4438,12 @@ QWidget *SettingsDialog::buildHardwareTab() {
             hwRow->addWidget(antCombo);
 
             // Per-rig audio route for the selected P2 row: PC output,
-            // the RADIO's own speaker (on-board amp via the P2 speaker
-            // stream), or follow the global Settings → Audio choice.
-            // "Radio speaker" is a CAPABILITY, not a free operator
-            // choice (agreed with N8SDR 2026-07-20) — HardwareCatalog's
-            // hasAudioAmplifierP2 gates it per the currently-selected
-            // model, disabled rather than offered on hardware that has
-            // no on-board amp (a Brick almost certainly reads false).
+            // the RADIO's own audio output (the P2 speaker stream, which
+            // feeds the radio's headphone / speaker jack), or follow the
+            // global Settings → Audio choice.  Every Protocol 2 model gets
+            // that stream; hasAudioAmplifierP2 only says the radio ALSO
+            // has a built-in speaker amplifier (7000/8000/G2/Anvelina),
+            // so it must not hide the route on e.g. an ANAN-200D.
             hwRow->addWidget(new QLabel(tr("Audio:"), radioBox));
             auto *audCombo = new QComboBox(radioBox);
             audCombo->addItem(tr("PC output"),     QStringLiteral("pc"));
@@ -4459,11 +4458,12 @@ QWidget *SettingsDialog::buildHardwareTab() {
             auto updateAudioCapability = [modelCombo, audCombo]() {
                 const auto *hw = lyra::hardware::modelByKey(
                     modelCombo->currentData().toString());
-                const bool hasAmp = hw && hw->hasAudioAmplifierP2;
+                const bool hasAudioOut = hw
+                    && hw->protocols != lyra::hardware::WireSupport::P1Only;
                 auto *m = qobject_cast<QStandardItemModel *>(audCombo->model());
                 QStandardItem *radioItem = m ? m->item(1) : nullptr;
-                if (radioItem) radioItem->setEnabled(hasAmp);
-                if (!hasAmp && audCombo->currentIndex() == 1)
+                if (radioItem) radioItem->setEnabled(hasAudioOut);
+                if (!hasAudioOut && audCombo->currentIndex() == 1)
                     audCombo->setCurrentIndex(0);   // fall back to PC output
             };
             updateAudioCapability();
