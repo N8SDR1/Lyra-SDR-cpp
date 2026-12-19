@@ -12514,9 +12514,10 @@ QWidget *SettingsDialog::buildAppsTab() {
            "<a href=\"https://wsjtx.github.io/wsjtx/index.html\">WSJT-X</a></li>"
            "<li><b>VARA chat</b> — "
            "<a href=\"https://www.varac-hamradio.com/\">VarAC</a></li>"
-           "<li><b>MIDI controller</b> — not native; a MIDI→TCI sidecar such as "
-           "<a href=\"https://github.com/ftl/midi2tci\">midi2tci</a> "
-           "(point it at Lyra TCI, default port <b>40001</b>)</li>"
+           "<li><b>MIDI controller</b> — not native; needs a MIDI→TCI helper "
+           "program pointed at Lyra TCI (default port <b>40001</b>). A helper "
+           "tested with Lyra is being prepared; see Help → MIDI "
+           "controllers.</li>"
            "</ul>"), recGrp);
     recLinks->setWordWrap(true);
     recLinks->setTextFormat(Qt::RichText);

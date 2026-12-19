@@ -7238,7 +7238,6 @@ links.
 | FT8 / FT4 | MSHV | <http://lz2hv.org/mshv> |
 | FT8 / FT4 | WSJT-X | <https://wsjtx.github.io/wsjtx/index.html> |
 | VARA chat | VarAC | <https://www.varac-hamradio.com/> |
-| MIDI surface | midi2tci (sidecar) | <https://github.com/ftl/midi2tci> |
 
 TCI vs VAC audio setup is in [Digital modes](#digital-modes-over-tci). MIDI
 wiring is below.
@@ -7261,22 +7260,33 @@ like FLDigi: a **name**, **Browse** to the `.exe`, optional arguments,
 1. **Settings → Network** — **TCI server running** on, port **40001**
    unless you changed it. Bind `127.0.0.1` if the sidecar lives on this PC.
 2. Point the sidecar at **`127.0.0.1`** and that **same port**.
-3. Map knobs in the sidecar to TCI commands Lyra actually implements:
-   **VFO / DDS**, **mode**, **filter**, **volume / mute**, **SPLIT**,
-   **MOX / TUNE**, **RX enable (SUB)**. Skip **RIT / XIT** and mixer /
-   balance maps for now — Lyra's TCI server does not apply those yet
-   (RIT enable is refused; offsets are ignored).
+3. Map knobs in the sidecar to TCI commands Lyra acts on:
+   **VFO / DDS**, **mode**, **filter**, **volume / mute** (per receiver),
+   **SPLIT**, **MOX / TUNE**, **drive / tune drive**, **RX enable (SUB)**,
+   and the receive DSP buttons: **NR**, **NB**, **ANF**, **ANC** (Lyra's
+   LMS), **APF**, **BIN**, **NF** (manual notches on/off), **squelch** on
+   and level, **AGC mode** and **AGC gain**, and **balance**. Lyra's DSP
+   settings are shared by RX1 and RX2, so a button for either receiver
+   flips the same control. Changes made in Lyra are sent back, so
+   controller lights stay in step. Not applied yet: **RIT / XIT**,
+   **VFO lock**, NB settings and the DIG offsets.
 4. Put the sidecar on **Settings → Apps** if you want it on the header
    **Apps** chip.
 
-A well-known open-source sidecar is **midi2tci** (Go, **MIT**): the
-original is [ftl/midi2tci](https://github.com/ftl/midi2tci) (JSON config,
-`--trace`). Later Windows-installer builds exist as community forks;
-Lyra does not promote a download URL from inside the app.
+**Which sidecar?** Earlier versions of this guide pointed to midi2tci.
+Testers found it did not work well with Lyra, so it is no longer
+recommended. A MIDI→TCI helper tested with Lyra is being prepared and
+will be listed here when it is ready. In the meantime any MIDI→TCI
+program can be used with the commands above.
 
-**Lyra does not yet ship a branded midi2tci.** A MIT fork under the Lyra
-org is allowed if copyright notices stay in the source — that is a
-separate project, not this radio binary.
+**Notes on mappings:**
+
+- **AGC modes:** Lyra has Off, Fast, Med and Slow. *Normal* selects Med,
+  *Long* selects Slow, *Custom* selects Med.
+- **AGC gain** is the AGC's maximum gain (−20 to 120 dB). Setting it
+  moves Lyra's AGC threshold and turns Auto AGC-T off.
+- **Squelch level** −140 to 0 covers Lyra's whole squelch range, end to
+  end.
 
 ---
 
@@ -7624,7 +7634,7 @@ the GPL-licensed components it depends on:
   implements a TCI server compatible with the v1.9 / v2.0 spec so
   external logging / cluster / digital-modes software (SDRLogger+,
   any TCI-aware client) can drive Lyra. Optional **MIDI→TCI** programs
-  (e.g. midi2tci, MIT) are **not** bundled; see
+  are **not** bundled; see
   [MIDI controllers (sidecar)](#midi-controllers-sidecar).
 - **WDSP FFTW** (Fastest Fourier Transform in the West) — GPL.
   Used by WDSP internally; bundled as `libfftw3-3.dll` /

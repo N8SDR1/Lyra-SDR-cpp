@@ -223,6 +223,15 @@ private:
     void    broadcastTxFrequency();
     // Soft-store helpers (DSP params Lyra doesn't truly control yet).
     QString softGet(const QString &key, const QString &def) const;
+    // Receiver DSP over TCI (NR / NB / ANF / ANC / APF / BIN / NF / AGC /
+    // squelch / balance).  Lyra's receive DSP settings are shared by RX1 and
+    // RX2, so either receiver index reads and writes the same control.
+    // handleDspCommand returns false when cmd is not one of these.
+    bool handleDspCommand(QWebSocket *ws, const QString &cmd,
+                          const QStringList &args);
+    // Current state lines for one command (lower-case name), both receivers.
+    QStringList dspStateLines(const QString &cmd) const;
+    void broadcastDsp(const QString &cmd);
     void    softSet(const QString &key, const QString &val);
     // Mode mapping between Lyra modes and TCI tokens.
     QString        toTciMode(const QString &lyraMode) const;

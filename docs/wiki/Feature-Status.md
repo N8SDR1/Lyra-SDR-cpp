@@ -180,9 +180,9 @@ long return point.
 - ✅ **USB-BCD** band data for linear-amp band switching
 - ✅ **Backup &amp; Restore** — export config, dated snapshots (survive reinstall), selective restore
 - ✅ Solar / propagation panel (band chips tune VFO A to that band's current stored frequency; they do not step the 1 / 2 / 3 stack), weather alerts
-- ✅ **Apps** — named shortcuts for third-party programs; **Tested with and recommended** links (STD, Open SSTV, MSHV / WSJT-X, VarAC, midi2tci); auto-start after Hardware Startup (default off)
+- ✅ **Apps** — named shortcuts for third-party programs; **Tested with and recommended** links (STD, Open SSTV, MSHV / WSJT-X, VarAC); auto-start after Hardware Startup (default off)
 - ✅ **USB encoder (HID wheel)** — Settings → Hardware → Navigation (Windows); tunes the focused VFO by the Tuning **Step**
-- ✅ **MIDI via TCI sidecar** — not native MIDI; Browse an operator-installed MIDI→TCI program under Settings → Apps (default TCI port **40001**)
+- ✅ **MIDI via TCI sidecar** — not native MIDI; Browse an operator-installed MIDI→TCI program under Settings → Apps (default TCI port **40001**). Receive DSP buttons (NR, NB, ANF, ANC, APF, BIN, notches, squelch, AGC, balance) act over TCI from the next build; a helper tested with Lyra is being prepared
 
 ## What Lyra does not do
 
@@ -190,7 +190,7 @@ long return point.
 - **No in-radio DIGI menu** — digital modes live in **STD** (or WSJT-X, MSHV, VarAC, …) over **TCI** or a **VAC** stereo pipe, not inside the radio.
 - **No parking RX and TX on arbitrary mixer buses** — Lyra cannot put RX on WING channel 17 and TX from a chosen bus.
 - **No in-app gateware flasher** — flash Protocol 2 / FPGA with the vendor tools (Brick: **Anton (linoobs)** on Discord).
-- **No native in-process MIDI** — a MIDI surface uses the **midi2tci** sidecar you install yourself, then **Settings → Apps**.
+- **No native in-process MIDI** — a MIDI surface uses a MIDI→TCI helper you install yourself, then **Settings → Apps**.
 
 ## Not yet — see the Roadmap 🗺️
 

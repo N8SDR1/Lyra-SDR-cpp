@@ -46,11 +46,14 @@ arm. See **[Supported Radios](Supported-Radios)**.
 **Does Lyra support MIDI controllers?**
 Not inside the radio. A USB knob that Windows treats as a **mouse wheel**
 goes on **Settings → Hardware → Navigation**. A real MIDI surface needs a
-**MIDI→TCI sidecar** you install yourself (for example
-[midi2tci](https://github.com/ftl/midi2tci)), then **Settings → Apps → Browse**
-to that `.exe`, with TCI on (default port **40001**). Skip RIT/XIT and
-mixer maps until Lyra's TCI grows those. Details: in-app **Help → MIDI
-controllers (sidecar)**.
+**MIDI→TCI helper** program, then **Settings → Apps → Browse** to that
+`.exe`, with TCI on (default port **40001**). midi2tci, listed here
+before, is no longer recommended (testers found it did not work well
+with Lyra); a helper tested with Lyra is being prepared. Lyra acts on
+VFO, mode, filter, volume, split, MOX / Tune, drive and the receive DSP
+buttons (NR, NB, ANF, ANC, APF, BIN, notches, squelch, AGC, balance).
+RIT / XIT and VFO lock are not applied yet. Details: in-app **Help →
+MIDI controllers (sidecar)**.
 
 **Which digital / SSTV programs are recommended?**
 Lyra does not ship them. **Settings → Apps** lists programs we have tested
