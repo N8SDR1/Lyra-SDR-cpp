@@ -3511,14 +3511,19 @@ watts-cap ceilings are reset once on a P2 rig, so re-run **TUN**.
 
 **Feedback input (Protocol 2).** **Settings → Hardware → Transmit →
 PureSignal feedback input** picks where the feedback comes from:
-**Internal coupler** (the radio's own coupler), **Ext1**, or **ByPass**
-(an external sampler, for example the one in a linear amplifier, cabled
+**Internal coupler** (the radio's own coupler), **Ext1**, **ByPass** or
+**Ext2** (an external sampler, for example the one in a linear amplifier, cabled
 to that jack, so PureSignal corrects the whole chain including the amp).
 Same choice as the deskHPSDR PS menu and Thetis "Ext1 out on TX" /
 "RX1 out on TX". Saved per radio. On ANAN-7000DLE / 8000DLE / Orion MkII
 / G2, the band-pass filter is bypassed while PureSignal is on (as
 Thetis "BPF ByPass on PS"). MAP **RX2** is a receive jack, not the PS
 coupler. Do not retune MAP to “fix” PureSignal.
+
+**Anvelina-Pro3 with an external sampler: use Ext2.** Its sampler path
+comes in on the EXT2 input. With Ext1 or ByPass the radio keeps using
+its own signal, the **FB** level stays low and does not change with the
+sampler, and PureSignal does not correct the amplifier.
 
 **Dummy load first.** Bring PS up into a **dummy load**, not the
 antenna. You need enough RF for the coupler to see (on a bare HL2 that
@@ -3642,8 +3647,8 @@ chip or Lyra (same as Amp View and Diversity).
 
 ### PureSignal settings (Settings → Hardware → Transmit)
 
-- **PureSignal feedback input** — Internal coupler / Ext1 / ByPass
-  (Protocol 2 only). See *Feedback input* above.
+- **PureSignal feedback input** — Internal coupler / Ext1 / ByPass /
+  Ext2 (Protocol 2 only; Ext2 is for the Anvelina-Pro3). See *Feedback input* above.
 - **PureSignal correction hold** — how far into over-drive PureSignal
   keeps correcting before it stops and starts again.
   **Normal (engine standard)** stops as soon as the amplifier is

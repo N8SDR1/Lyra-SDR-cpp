@@ -74,6 +74,7 @@ const char *psFeedbackInputName(int input) {
     switch (input) {
     case 1:  return "Ext1";
     case 2:  return "ByPass (RX BYPASS jack)";
+    case 3:  return "Ext2";
     default: return "Internal coupler";
     }
 }
@@ -713,7 +714,7 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
         const QString betaKey =
             lyra::rig::scope::rigKey(QStringLiteral("tx/psFeedbackExternal"));
         if (qs.contains(key))
-            psFeedbackInput_ = std::clamp(qs.value(key).toInt(), 0, 2);
+            psFeedbackInput_ = std::clamp(qs.value(key).toInt(), 0, 3);
         else if (qs.value(betaKey, false).toBool())
             psFeedbackInput_ = 2;   // PS beta 2 checkbox = ByPass
         qWarning("[PS] feedback input: %s", psFeedbackInputName(psFeedbackInput_));
@@ -5415,7 +5416,7 @@ void HL2Stream::applyRx2GroundBit(bool transmitting) {
 }
 
 void HL2Stream::setPsFeedbackInput(int input) {
-    input = std::clamp(input, 0, 2);
+    input = std::clamp(input, 0, 3);
     if (psFeedbackInput_ == input)
         return;
     psFeedbackInput_ = input;

@@ -5361,6 +5361,7 @@ QWidget *SettingsDialog::buildHardwareTab() {
             psFb->addItem(tr("Internal coupler"));
             psFb->addItem(tr("Ext1"));
             psFb->addItem(tr("ByPass (RX BYPASS jack)"));
+            psFb->addItem(tr("Ext2"));
             psFb->setCurrentIndex(stream_->psFeedbackInput());
             psFb->setToolTip(tr(
                 "Protocol 2 radios (ANAN and BrickSDR). Where PureSignal "
@@ -5371,7 +5372,9 @@ QWidget *SettingsDialog::buildHardwareTab() {
                 "including the amp. Same choice as the deskHPSDR PS menu "
                 "and Thetis \"Ext1 out on TX\" / \"RX1 out on TX\". "
                 "On ANAN-7000/8000 and G2, "
-                "Ext1 uses the ByPass route. Saved per radio."));
+                "Ext1 uses the ByPass route. Ext2: connects the EXT2 "
+                "input while keyed (Anvelina-Pro3 sampler path). "
+                "Saved per radio."));
             connect(psFb, qOverload<int>(&QComboBox::currentIndexChanged),
                     stream_, &lyra::ipc::HL2Stream::setPsFeedbackInput);
             connect(stream_, &lyra::ipc::HL2Stream::psFeedbackInputChanged,

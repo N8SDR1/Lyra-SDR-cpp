@@ -312,7 +312,8 @@ the code on each band at low power before full power.
 **PureSignal with an external amplifier (Protocol 2).**
 From **v0.25.50**: cable the amplifier's sampler to the radio's feedback
 input, then set **Settings → Hardware → Transmit → PureSignal feedback
-input** to **Ext1** or **ByPass** to match. Leave **correction hold** on
+input** to **Ext1** or **ByPass** to match (**Ext2** on an
+Anvelina-Pro3, from v0.25.54). Leave **correction hold** on
 **Lenient**. Run a 2-tone for about 10 seconds to set the pad, then talk;
 the first calibration in voice can take around 10 seconds. If the
 **OVER-DRIVE** chip shows, turn Drive down. Judge the result on another

@@ -863,6 +863,11 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
             quint16 fb = 1u << 11;
             if (psFeedbackInput_ == 1 && !mkiiOrSaturn)
                 fb |= 1u << 9;
+            // Ext2 = EXT2 input (bit 10) + BYPASS (bit 11), the same
+            // bits the reference sends for "Ext2 out on TX". Needed on
+            // the Anvelina-Pro3, whose sampler path comes in on EXT2.
+            if (psFeedbackInput_ == 3)
+                fb |= 1u << 10;
             rxw = static_cast<quint16>(rxw | fb);
         }
         pkt[1432] = static_cast<char>(txw >> 8);
@@ -1069,7 +1074,7 @@ void P2Session::setAttOnTx(bool enabled, int db) {
 }
 
 void P2Session::setPsFeedbackInput(int input) {
-    input = std::clamp(input, 0, 2);
+    input = std::clamp(input, 0, 3);
     if (psFeedbackInput_ == input)
         return;
     psFeedbackInput_ = input;
