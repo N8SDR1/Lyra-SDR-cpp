@@ -4,6 +4,19 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-19 — v0.25.54 Ring Nebula RELEASED (PS Ext2 for Anvelina-Pro3, receive DSP over TCI)
+
+Anvelina-Pro3 PureSignal read FB 75 against 151-161 in Thetis. Captures
+of both showed one missing Alex0 RX bit while keyed (bit 10, EXT2), so
+Lyra never connected the amp sampler. New PS feedback input Ext2 sets
+bits 10 + 11 (`b033e2a`); KG4WQP confirmed FB 161 on the psdiag2 build.
+TCI NR / NB / ANF / ANC (LMS) / APF / BIN / NF / SQL / AGC / balance were
+soft-stored only; now applied and echoed (`6d48778`), bench-tested on
+Brick3. agc_gain reads back and corrects once (first step out of Auto
+AGC-T landed 5 dB off). midi2tci dropped from docs; KG4WQP agreed to
+TciMidi shipping with Lyra (license + safety fixes pending). Tag
+`v0.25.54`. QRV-service tree left unstaged.
+
 ## 2026-12-17 — v0.25.53 Ring Nebula RELEASED (MON TX on P2, Radio speaker on every P2 radio)
 
 WR6G (ANAN-200D) could not pick Radio speaker (gated on G2-class

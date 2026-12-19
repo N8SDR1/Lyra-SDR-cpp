@@ -30,12 +30,31 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.53 Ring Nebula** — you can hear yourself transmit (**MON TX**)
-on Protocol 2 radios, and the radio's own speaker / PHONES output can be
-picked on every Protocol 2 radio. Plus everything in v0.25.52. Star name
-**Ring Nebula** (M57, the ring of glowing gas in Lyra). Full installer
-over 0.25.52: **Lyra-cpp** settings stay. **v0.25.52** is the previous
-public build. See [What's new in 0.25.53](#whats-new-in-02553).
+**v0.25.54 Ring Nebula** — PureSignal works on the **Anvelina-Pro3**
+with an external sampler (new **Ext2** feedback input), and receive DSP
+buttons on MIDI / TCI controllers now act on Lyra. Plus everything in
+v0.25.53. Star name **Ring Nebula** (M57, the ring of glowing gas in
+Lyra). Full installer over 0.25.53: **Lyra-cpp** settings stay.
+**v0.25.53** is the previous public build. See
+[What's new in 0.25.54](#whats-new-in-02554).
+
+## What's new in 0.25.54
+
+- **PureSignal on the Anvelina-Pro3 with an external sampler.**
+  **Settings → Hardware → Transmit → PureSignal feedback input** has a
+  new choice, **Ext2**. The Anvelina-Pro3 brings its sampler in on the
+  EXT2 input; with the other choices Lyra never connected it, so
+  feedback stayed low and PureSignal did not correct the amplifier. The
+  other choices are unchanged. See [PureSignal](#puresignal).
+- **Receive DSP over TCI.** Controllers and other TCI programs can now
+  work **NR, NB, ANF, LMS** (sent as ANC), **APF, BIN**, notches,
+  **squelch** on/off and level, **AGC mode** and gain, and **balance**.
+  Lyra used to accept these commands without acting on them. Changes you
+  make in Lyra are sent back, so controller lights stay in step. RIT /
+  XIT and VFO lock are not applied yet. See
+  [MIDI controllers (sidecar)](#midi-controllers-sidecar).
+- **midi2tci is no longer recommended.** Testers found it did not work
+  well with Lyra. A MIDI helper tested with Lyra is being prepared.
 
 ## What's new in 0.25.53
 
@@ -3511,14 +3530,19 @@ watts-cap ceilings are reset once on a P2 rig, so re-run **TUN**.
 
 **Feedback input (Protocol 2).** **Settings → Hardware → Transmit →
 PureSignal feedback input** picks where the feedback comes from:
-**Internal coupler** (the radio's own coupler), **Ext1**, or **ByPass**
-(an external sampler, for example the one in a linear amplifier, cabled
+**Internal coupler** (the radio's own coupler), **Ext1**, **ByPass** or
+**Ext2** (an external sampler, for example the one in a linear amplifier, cabled
 to that jack, so PureSignal corrects the whole chain including the amp).
 Same choice as the deskHPSDR PS menu and Thetis "Ext1 out on TX" /
 "RX1 out on TX". Saved per radio. On ANAN-7000DLE / 8000DLE / Orion MkII
 / G2, the band-pass filter is bypassed while PureSignal is on (as
 Thetis "BPF ByPass on PS"). MAP **RX2** is a receive jack, not the PS
 coupler. Do not retune MAP to “fix” PureSignal.
+
+**Anvelina-Pro3 with an external sampler: use Ext2.** Its sampler path
+comes in on the EXT2 input. With Ext1 or ByPass the radio keeps using
+its own signal, the **FB** level stays low and does not change with the
+sampler, and PureSignal does not correct the amplifier.
 
 **Dummy load first.** Bring PS up into a **dummy load**, not the
 antenna. You need enough RF for the coupler to see (on a bare HL2 that
@@ -3642,8 +3666,8 @@ chip or Lyra (same as Amp View and Diversity).
 
 ### PureSignal settings (Settings → Hardware → Transmit)
 
-- **PureSignal feedback input** — Internal coupler / Ext1 / ByPass
-  (Protocol 2 only). See *Feedback input* above.
+- **PureSignal feedback input** — Internal coupler / Ext1 / ByPass /
+  Ext2 (Protocol 2 only; Ext2 is for the Anvelina-Pro3). See *Feedback input* above.
 - **PureSignal correction hold** — how far into over-drive PureSignal
   keeps correcting before it stops and starts again.
   **Normal (engine standard)** stops as soon as the amplifier is
@@ -7238,7 +7262,6 @@ links.
 | FT8 / FT4 | MSHV | <http://lz2hv.org/mshv> |
 | FT8 / FT4 | WSJT-X | <https://wsjtx.github.io/wsjtx/index.html> |
 | VARA chat | VarAC | <https://www.varac-hamradio.com/> |
-| MIDI surface | midi2tci (sidecar) | <https://github.com/ftl/midi2tci> |
 
 TCI vs VAC audio setup is in [Digital modes](#digital-modes-over-tci). MIDI
 wiring is below.
@@ -7261,22 +7284,33 @@ like FLDigi: a **name**, **Browse** to the `.exe`, optional arguments,
 1. **Settings → Network** — **TCI server running** on, port **40001**
    unless you changed it. Bind `127.0.0.1` if the sidecar lives on this PC.
 2. Point the sidecar at **`127.0.0.1`** and that **same port**.
-3. Map knobs in the sidecar to TCI commands Lyra actually implements:
-   **VFO / DDS**, **mode**, **filter**, **volume / mute**, **SPLIT**,
-   **MOX / TUNE**, **RX enable (SUB)**. Skip **RIT / XIT** and mixer /
-   balance maps for now — Lyra's TCI server does not apply those yet
-   (RIT enable is refused; offsets are ignored).
+3. Map knobs in the sidecar to TCI commands Lyra acts on:
+   **VFO / DDS**, **mode**, **filter**, **volume / mute** (per receiver),
+   **SPLIT**, **MOX / TUNE**, **drive / tune drive**, **RX enable (SUB)**,
+   and the receive DSP buttons: **NR**, **NB**, **ANF**, **ANC** (Lyra's
+   LMS), **APF**, **BIN**, **NF** (manual notches on/off), **squelch** on
+   and level, **AGC mode** and **AGC gain**, and **balance**. Lyra's DSP
+   settings are shared by RX1 and RX2, so a button for either receiver
+   flips the same control. Changes made in Lyra are sent back, so
+   controller lights stay in step. Not applied yet: **RIT / XIT**,
+   **VFO lock**, NB settings and the DIG offsets.
 4. Put the sidecar on **Settings → Apps** if you want it on the header
    **Apps** chip.
 
-A well-known open-source sidecar is **midi2tci** (Go, **MIT**): the
-original is [ftl/midi2tci](https://github.com/ftl/midi2tci) (JSON config,
-`--trace`). Later Windows-installer builds exist as community forks;
-Lyra does not promote a download URL from inside the app.
+**Which sidecar?** Earlier versions of this guide pointed to midi2tci.
+Testers found it did not work well with Lyra, so it is no longer
+recommended. A MIDI→TCI helper tested with Lyra is being prepared and
+will be listed here when it is ready. In the meantime any MIDI→TCI
+program can be used with the commands above.
 
-**Lyra does not yet ship a branded midi2tci.** A MIT fork under the Lyra
-org is allowed if copyright notices stay in the source — that is a
-separate project, not this radio binary.
+**Notes on mappings:**
+
+- **AGC modes:** Lyra has Off, Fast, Med and Slow. *Normal* selects Med,
+  *Long* selects Slow, *Custom* selects Med.
+- **AGC gain** is the AGC's maximum gain (−20 to 120 dB). Setting it
+  moves Lyra's AGC threshold and turns Auto AGC-T off.
+- **Squelch level** −140 to 0 covers Lyra's whole squelch range, end to
+  end.
 
 ---
 
@@ -7624,7 +7658,7 @@ the GPL-licensed components it depends on:
   implements a TCI server compatible with the v1.9 / v2.0 spec so
   external logging / cluster / digital-modes software (SDRLogger+,
   any TCI-aware client) can drive Lyra. Optional **MIDI→TCI** programs
-  (e.g. midi2tci, MIT) are **not** bundled; see
+  are **not** bundled; see
   [MIDI controllers (sidecar)](#midi-controllers-sidecar).
 - **WDSP FFTW** (Fastest Fourier Transform in the West) — GPL.
   Used by WDSP internally; bundled as `libfftw3-3.dll` /

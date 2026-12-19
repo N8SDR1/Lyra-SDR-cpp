@@ -411,6 +411,33 @@ TciServer::TciServer(Prefs *prefs, lyra::ipc::HL2Stream *stream,
                 this, &TciServer::onMutedRx2Changed);
         connect(engine_, &lyra::dsp::WdspEngine::passbandChanged,
                 this, &TciServer::onPassbandChanged);
+        // Receiver DSP changes made in Lyra (or by another client) are
+        // echoed to every client so controller lights stay in step.
+        using E = lyra::dsp::WdspEngine;
+        connect(engine_, &E::nrChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_nr_enable")); });
+        connect(engine_, &E::nbChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_nb_enable")); });
+        connect(engine_, &E::anfChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_anf_enable")); });
+        connect(engine_, &E::lmsChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_anc_enable")); });
+        connect(engine_, &E::apfChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_apf_enable")); });
+        connect(engine_, &E::binChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_bin_enable")); });
+        connect(engine_, &E::notchesChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_nf_enable")); });
+        connect(engine_, &E::squelchChanged, this, [this]() {
+            broadcastDsp(QStringLiteral("sql_enable"));
+            broadcastDsp(QStringLiteral("sql_level"));
+        });
+        connect(engine_, &E::agcModeChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("agc_mode")); });
+        connect(engine_, &E::agcThreshDbChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("agc_gain")); });
+        connect(engine_, &E::balanceChanged, this,
+                [this]() { broadcastDsp(QStringLiteral("rx_balance")); });
         connect(engine_, &lyra::dsp::WdspEngine::passbandRx2Changed,
                 this, &TciServer::onPassbandRx2Changed);
         // Connected after the desk mode handler, so a voice session
@@ -1475,6 +1502,15 @@ void TciServer::sendInit(QWebSocket *ws) {
                        .arg(engine_->mutedRx2() ? QStringLiteral("true")
                                                 : QStringLiteral("false")));
     }
+    if (engine_) {
+        for (const char *c : {"rx_nr_enable", "rx_nb_enable", "rx_anf_enable",
+                              "rx_anc_enable", "rx_apf_enable", "rx_bin_enable",
+                              "rx_nf_enable", "sql_enable", "sql_level",
+                              "agc_mode", "agc_gain", "rx_balance"}) {
+            for (const QString &l : dspStateLines(QLatin1String(c)))
+                sendTo(ws, l);
+        }
+    }
     const bool keyed = stream_ && stream_->moxActive();
     sendTo(ws, QStringLiteral("split_enable:0,%1")               // Thetis sendSplit(0,VFOSplit)
                    .arg((stream_ && stream_->splitEnabled())
@@ -1546,6 +1582,158 @@ void TciServer::onRlFlush() {
     }
     if (!pendingLine_.isEmpty() && rlFlushTimer_)
         rlFlushTimer_->start(int(soonest > 0 ? soonest : rateLimitMs_) + 1);
+}
+
+namespace {
+// Lyra AGC modes are off / fast / med / slow.  TCI names follow the
+// reference: off (fixed gain), long, slow, normal, fast, custom.  Long maps
+// to slow and custom to normal, the nearest Lyra has.
+QString agcLyraToTci(const QString &m) {
+    if (m == QLatin1String("med")) return QStringLiteral("normal");
+    return m;   // off / fast / slow are the same word
+}
+QString agcTciToLyra(const QString &t) {
+    const QString m = t.trimmed().toLower();
+    if (m == QLatin1String("off") || m == QLatin1String("fixd")
+        || m == QLatin1String("fixed"))
+        return QStringLiteral("off");
+    if (m == QLatin1String("fast")) return QStringLiteral("fast");
+    if (m == QLatin1String("slow") || m == QLatin1String("long"))
+        return QStringLiteral("slow");
+    return QStringLiteral("med");   // normal / med / medium / custom / other
+}
+// Squelch level: TCI sends -140..0 dB; Lyra's squelch threshold is 0..1.
+// Linear map across the full range (a controller knob end to end covers
+// Lyra's whole threshold range).
+double sqlTciToLyra(int db) {
+    return (std::clamp(db, -140, 0) + 140) / 140.0;
+}
+int sqlLyraToTci(double t) {
+    return qRound(std::clamp(t, 0.0, 1.0) * 140.0 - 140.0);
+}
+QString tf(bool b) { return b ? QStringLiteral("true") : QStringLiteral("false"); }
+} // namespace
+
+QStringList TciServer::dspStateLines(const QString &cmd) const {
+    QStringList out;
+    if (!engine_) return out;
+    QString val;
+    if (cmd == QLatin1String("rx_nr_enable"))       val = tf(engine_->nrEnabled());
+    else if (cmd == QLatin1String("rx_nb_enable"))  val = tf(engine_->nbEnabled());
+    else if (cmd == QLatin1String("rx_anf_enable")) val = tf(engine_->anfEnabled());
+    else if (cmd == QLatin1String("rx_anc_enable")) val = tf(engine_->lmsEnabled());
+    else if (cmd == QLatin1String("rx_apf_enable")) val = tf(engine_->apfEnabled());
+    else if (cmd == QLatin1String("rx_bin_enable")) val = tf(engine_->binEnabled());
+    else if (cmd == QLatin1String("rx_nf_enable"))  val = tf(engine_->notchEnabled());
+    else if (cmd == QLatin1String("sql_enable"))    val = tf(engine_->squelchEnabled());
+    else if (cmd == QLatin1String("sql_level"))
+        val = QString::number(sqlLyraToTci(engine_->squelchThreshold()));
+    else if (cmd == QLatin1String("agc_mode"))      val = agcLyraToTci(engine_->agcMode());
+    else if (cmd == QLatin1String("agc_gain")) {
+        const double g = engine_->agcMaxGainDb();
+        if (std::isnan(g)) return out;   // radio not running yet
+        val = QString::number(qRound(std::clamp(g, -20.0, 120.0)));
+    } else if (cmd == QLatin1String("rx_balance")) {
+        // Reference sign: +40 is full left.  Lyra: -1 left .. +1 right.
+        const QString b = QString::number(-engine_->balance() * 40.0, 'f', 1);
+        out << QStringLiteral("rx_balance:0,0,%1").arg(b)
+            << QStringLiteral("rx_balance:1,0,%1").arg(b);
+        return out;
+    } else {
+        return out;
+    }
+    out << QStringLiteral("%1:0,%2").arg(cmd, val)
+        << QStringLiteral("%1:1,%2").arg(cmd, val);
+    return out;
+}
+
+void TciServer::broadcastDsp(const QString &cmd) {
+    const QStringList lines = dspStateLines(cmd);
+    for (int i = 0; i < lines.size(); ++i)
+        broadcast(cmd + QStringLiteral(":%1").arg(i), lines[i]);
+}
+
+bool TciServer::handleDspCommand(QWebSocket *ws, const QString &cmd,
+                                 const QStringList &args) {
+    static const QStringList kDsp = {
+        QStringLiteral("RX_NR_ENABLE"),  QStringLiteral("RX_NB_ENABLE"),
+        QStringLiteral("RX_ANF_ENABLE"), QStringLiteral("RX_ANC_ENABLE"),
+        QStringLiteral("RX_APF_ENABLE"), QStringLiteral("RX_BIN_ENABLE"),
+        QStringLiteral("RX_NF_ENABLE"),  QStringLiteral("SQL_ENABLE"),
+        QStringLiteral("SQL_LEVEL"),     QStringLiteral("AGC_MODE"),
+        QStringLiteral("AGC_GAIN"),      QStringLiteral("RX_BALANCE")
+    };
+    if (!kDsp.contains(cmd)) return false;
+    if (!engine_) return true;
+    // Arg 0 is the receiver index (0 or 1), as in the reference.
+    bool okRx = false;
+    const int rx = args.isEmpty() ? -1 : args[0].trimmed().toInt(&okRx);
+    if (!okRx || rx < 0 || rx > 1) return true;
+    const QString lower = cmd.toLower();
+
+    // rx_balance:<rx>,<chan>,<value> — only the main channel (chan 0).
+    if (cmd == QLatin1String("RX_BALANCE")) {
+        if (args.size() < 2) return true;
+        bool okC = false;
+        const int chan = args[1].trimmed().toInt(&okC);
+        if (!okC || chan != 0) return true;
+        if (args.size() >= 3) {
+            bool okV = false;
+            const double b = args[2].trimmed().toDouble(&okV);
+            if (okV) engine_->setBalance(-std::clamp(b, -40.0, 40.0) / 40.0);
+        } else {
+            const QStringList l = dspStateLines(lower);
+            if (rx < l.size()) sendTo(ws, l[rx]);
+        }
+        return true;
+    }
+
+    if (args.size() < 2) {                      // query
+        const QStringList l = dspStateLines(lower);
+        if (rx < l.size()) sendTo(ws, l[rx]);
+        return true;
+    }
+    const QString v = args[1].trimmed();
+    const bool on = parseBool(v);
+    if (cmd == QLatin1String("RX_NR_ENABLE"))       engine_->setNrEnabled(on);
+    else if (cmd == QLatin1String("RX_NB_ENABLE"))  engine_->setNbEnabled(on);
+    else if (cmd == QLatin1String("RX_ANF_ENABLE")) engine_->setAnfEnabled(on);
+    else if (cmd == QLatin1String("RX_ANC_ENABLE")) engine_->setLmsEnabled(on);
+    else if (cmd == QLatin1String("RX_APF_ENABLE")) engine_->setApfEnabled(on);
+    else if (cmd == QLatin1String("RX_BIN_ENABLE")) engine_->setBinEnabled(on);
+    else if (cmd == QLatin1String("RX_NF_ENABLE"))  engine_->setNotchEnabled(on);
+    else if (cmd == QLatin1String("SQL_ENABLE"))    engine_->setSquelchEnabled(on);
+    else if (cmd == QLatin1String("SQL_LEVEL")) {
+        bool okL = false;
+        const int db = v.toInt(&okL);
+        if (okL) engine_->setSquelchThreshold(sqlTciToLyra(db));
+    } else if (cmd == QLatin1String("AGC_MODE")) {
+        engine_->setAgcMode(agcTciToLyra(v));
+    } else if (cmd == QLatin1String("AGC_GAIN")) {
+        // The reference's AGC gain is the AGC top (maximum gain, -20..120).
+        // Lyra sets the AGC threshold; max gain moves dB-for-dB opposite to
+        // it, so shift the threshold by the requested change in max gain.
+        // Auto AGC-T applies its own knee, so the stored threshold is not
+        // the one in use: turn Auto off first, then work from the knee and
+        // max gain that are actually live.
+        bool okG = false;
+        const int g = v.toInt(&okG);
+        if (okG && engine_->autoAgcThresh())
+            engine_->setAutoAgcThresh(false);
+        const double cur = engine_->agcMaxGainDb();
+        if (okG && !std::isnan(cur)) {
+            const double want = std::clamp(double(g), -20.0, 120.0);
+            engine_->setAgcThreshDb(engine_->agcThreshDb() - (want - cur));
+            // The gain in use before this call does not always match the
+            // stored threshold one-for-one (seen coming out of Auto AGC-T,
+            // 5 dB off).  Read back what the AGC applied and correct once;
+            // a change from a freshly set threshold is exact.
+            const double got = engine_->agcMaxGainDb();
+            if (!std::isnan(got) && std::abs(got - want) >= 0.5)
+                engine_->setAgcThreshDb(engine_->agcThreshDb() - (want - got));
+        }
+    }
+    return true;
 }
 
 QString TciServer::softGet(const QString &key, const QString &def) const {
@@ -3006,17 +3194,15 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
         return;
     }
 
-    // ── DSP toggles Lyra doesn't yet expose: soft store + echo ───
+    // ── Receiver DSP wired to the engine (NR / NB / ANF / … / AGC / SQL) ──
+    if (handleDspCommand(ws, cmd, args))
+        return;
+
+    // ── Commands Lyra doesn't act on yet: soft store + echo ───
     // Accept the write and round-trip it so client panels stay in sync;
     // wired to the real WDSP chain when the DSP+Audio panel lands.
     static const QStringList kSoft = {
-        QStringLiteral("AGC_MODE"), QStringLiteral("AGC_GAIN"),
-        QStringLiteral("SQL_ENABLE"), QStringLiteral("SQL_LEVEL"),
-        QStringLiteral("RX_NB_ENABLE"), QStringLiteral("RX_NB_PARAM"),
-        QStringLiteral("RX_NR_ENABLE"), QStringLiteral("RX_ANF_ENABLE"),
-        QStringLiteral("RX_ANC_ENABLE"), QStringLiteral("RX_APF_ENABLE"),
-        QStringLiteral("RX_BIN_ENABLE"), QStringLiteral("RX_DSE_ENABLE"),
-        QStringLiteral("RX_NF_ENABLE"), QStringLiteral("RX_BALANCE"),
+        QStringLiteral("RX_NB_PARAM"), QStringLiteral("RX_DSE_ENABLE"),
         QStringLiteral("DIGL_OFFSET"), QStringLiteral("DIGU_OFFSET"),
         QStringLiteral("LOCK"), QStringLiteral("VFO_LOCK"),
         QStringLiteral("RX_CHANNEL_ENABLE")

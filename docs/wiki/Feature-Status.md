@@ -1,8 +1,11 @@
 # Feature Status
 
 Where Lyra stands today. Everything marked ✅ is shipped and working in
-**v0.25.53 Ring Nebula** on the **Hermes Lite 2 / 2+** (Protocol 1) and
+**v0.25.54 Ring Nebula** on the **Hermes Lite 2 / 2+** (Protocol 1) and
 **BrickSDR2 / Brick3SDR** (Protocol 2), unless a row says otherwise.
+**v0.25.54** makes PureSignal work on the **Anvelina-Pro3** with an
+external sampler (**Ext2** feedback input) and applies receive DSP
+commands from MIDI / TCI controllers.
 **v0.25.53** makes **MON TX** work on Protocol 2 radios (hear yourself
 while keyed) and offers **Radio speaker** on every Protocol 2 radio.
 **v0.25.52** removes the burst of receive audio at the start of each
@@ -44,10 +47,11 @@ long return point.
 
 > **Legend:** ✅ working now · 🚧 in progress · 🗺️ planned (see [Roadmap](Roadmap))
 
-### Last several builds (0.25.16 → 0.25.53)
+### Last several builds (0.25.16 → 0.25.54)
 
 | Build | What landed |
 |---|---|
+| **0.25.54** | **PureSignal feedback input Ext2** (Settings → Hardware → Transmit) for the **Anvelina-Pro3** with an external sampler; confirmed by a tester, feedback 161. Other choices unchanged. **Receive DSP over TCI:** NR, NB, ANF, LMS (ANC), APF, BIN, notches, squelch, AGC mode and gain, and balance now act when a controller or other TCI program sends them, and Lyra sends its changes back. **midi2tci** no longer recommended. **v0.25.53** is the previous public build |
 | **0.25.53** | **MON TX on Protocol 2:** Brick and ANAN radios stop sending receive audio while transmitting, and the monitor depended on it, so MON TX was silent while keyed (a short blip of your own audio after unkey). Lyra now plays the monitor from the transmit side when receive audio has stopped: radio speaker, PC sound card and TCI (not yet VAC while keyed). HL2 unchanged. **Radio speaker on every Protocol 2 radio** (Settings → Hardware → Radio → Audio), not just G2-class; confirmed on an ANAN-200D. **Line In** confirmed on an ANAN-200D. Star name **Ring Nebula** (M57). **v0.25.52** is the previous public build |
 | **0.25.52** | **Clean key-down (Protocol 2):** the transmit chain no longer sends the mic audio captured just before the key, so the first moment of an over no longer carries receive audio the mic picked up from the speakers. **Mic Hold** (Settings → TX → Mic + ALC, default Off) silences the mic for a set time after each voice key-down, for speakers that keep playing after the mute. **Line In** for ANAN / Orion: Radio input Mic In / Line In and Line In Gain (−34.5 to +12 dB); new, awaiting on-air confirmation. **Mic Boost** now reaches the radio on Protocol 1 and 2 (it was saved but never sent; off by default). |
 | **0.25.51** | **Session recorder:** snapshots save in the background, so recording no longer stutters live or in the file. Recordings leave out the **AF gain** and **Volume** sliders; a **record gain** (default −3 dB) on the Recorder panel and Settings → Recording sets the level. Recorder panel **level meter** with a **CLIP** light. Snapshots **up to 60 a minute** (a snapshot still saving skips the next). Convert to MP4 limits the audio at −1 dBFS. **Anvelina-Pro3** transmit confirmed on the air by an owner. |
@@ -180,9 +184,9 @@ long return point.
 - ✅ **USB-BCD** band data for linear-amp band switching
 - ✅ **Backup &amp; Restore** — export config, dated snapshots (survive reinstall), selective restore
 - ✅ Solar / propagation panel (band chips tune VFO A to that band's current stored frequency; they do not step the 1 / 2 / 3 stack), weather alerts
-- ✅ **Apps** — named shortcuts for third-party programs; **Tested with and recommended** links (STD, Open SSTV, MSHV / WSJT-X, VarAC, midi2tci); auto-start after Hardware Startup (default off)
+- ✅ **Apps** — named shortcuts for third-party programs; **Tested with and recommended** links (STD, Open SSTV, MSHV / WSJT-X, VarAC); auto-start after Hardware Startup (default off)
 - ✅ **USB encoder (HID wheel)** — Settings → Hardware → Navigation (Windows); tunes the focused VFO by the Tuning **Step**
-- ✅ **MIDI via TCI sidecar** — not native MIDI; Browse an operator-installed MIDI→TCI program under Settings → Apps (default TCI port **40001**)
+- ✅ **MIDI via TCI sidecar** — not native MIDI; Browse an operator-installed MIDI→TCI program under Settings → Apps (default TCI port **40001**). Receive DSP buttons (NR, NB, ANF, ANC, APF, BIN, notches, squelch, AGC, balance) act over TCI from **v0.25.54**; a helper tested with Lyra is being prepared
 
 ## What Lyra does not do
 
@@ -190,7 +194,7 @@ long return point.
 - **No in-radio DIGI menu** — digital modes live in **STD** (or WSJT-X, MSHV, VarAC, …) over **TCI** or a **VAC** stereo pipe, not inside the radio.
 - **No parking RX and TX on arbitrary mixer buses** — Lyra cannot put RX on WING channel 17 and TX from a chosen bus.
 - **No in-app gateware flasher** — flash Protocol 2 / FPGA with the vendor tools (Brick: **Anton (linoobs)** on Discord).
-- **No native in-process MIDI** — a MIDI surface uses the **midi2tci** sidecar you install yourself, then **Settings → Apps**.
+- **No native in-process MIDI** — a MIDI surface uses a MIDI→TCI helper you install yourself, then **Settings → Apps**.
 
 ## Not yet — see the Roadmap 🗺️
 
