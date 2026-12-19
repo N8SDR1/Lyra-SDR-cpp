@@ -34,6 +34,7 @@ class QSystemTrayIcon;
 
 namespace lyra::wx { class WxService; }
 namespace lyra::qrv { class QrvClient; }
+namespace lyra::midi { class MidiController; }
 namespace lyra::solar { class SolarService; }
 namespace lyra::wire { class P2RxBridge; }
 namespace lyra::hardware { class ActiveFrontEndModel; }
@@ -475,6 +476,7 @@ private:
     SpotHoleFeeder             *spotHole_ = nullptr;  // SpotHole REST spot source
     DxClusterFeeder            *dxCluster_ = nullptr; // DX-cluster telnet spot source
     TciServer                  *tci_   = nullptr;     // TCI server (logger/cluster)
+    lyra::midi::MidiController *midi_  = nullptr;     // MIDI control surface
     DeskLink                   *desk_  = nullptr;     // Lyra-to-Lyra control link
     bool                        deskUndoFilters_ = false;
     bool                        deskUndoTuneDrive_ = false;

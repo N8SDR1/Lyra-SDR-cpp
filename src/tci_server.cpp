@@ -651,6 +651,7 @@ void TciServer::stop() {
     // transmission's audio tail.  (txAudioOwner_ is now a QPointer too, so
     // the deref is crash-safe by construction; this is the matching clean
     // teardown.)
+    releaseKeyOwner(keyOwner_);
     chronoTimer_->stop();
     chronoOutstanding_ = 0;
     if (voiceLive_ || voiceSessionWs_) {
@@ -719,9 +720,62 @@ void TciServer::onNewConnection() {
     }
 }
 
+void TciServer::releaseKeyOwner(QWebSocket *ws) {
+    // keyOwner_ is cleared on every release, so a match means this program
+    // keyed the radio and never un-keyed it.
+    if (!ws || keyOwner_ != ws) return;
+    keyOwner_ = nullptr;
+    if (!stream_ || deskRelay_) return;
+    qWarning("[tci] the program that keyed TX disconnected - dropping TX");
+    emit statusMessage(tr("TCI: the program that keyed TX disconnected. TX dropped."));
+    stream_->requestMox(false);
+}
+
+bool TciServer::localCommandAllowed(const QString &line) {
+    static const QStringList kAllowed = {
+        QStringLiteral("VFO"), QStringLiteral("DDS"), QStringLiteral("IF"),
+        QStringLiteral("MODULATION"), QStringLiteral("RX_FILTER_BAND"),
+        QStringLiteral("VOLUME"), QStringLiteral("MUTE"),
+        QStringLiteral("RX_VOLUME"), QStringLiteral("RX_MUTE"),
+        QStringLiteral("RX_ENABLE"), QStringLiteral("SPLIT_ENABLE"),
+        QStringLiteral("DRIVE"), QStringLiteral("TUNE_DRIVE"),
+        QStringLiteral("CW_PITCH"), QStringLiteral("CW_MACROS_SPEED"),
+        QStringLiteral("CW_KEYER_SPEED"), QStringLiteral("CW_MACROS_STOP"),
+        QStringLiteral("RX_NR_ENABLE"), QStringLiteral("RX_NB_ENABLE"),
+        QStringLiteral("RX_ANF_ENABLE"), QStringLiteral("RX_ANC_ENABLE"),
+        QStringLiteral("RX_APF_ENABLE"), QStringLiteral("RX_BIN_ENABLE"),
+        QStringLiteral("RX_NF_ENABLE"), QStringLiteral("SQL_ENABLE"),
+        QStringLiteral("SQL_LEVEL"), QStringLiteral("AGC_MODE"),
+        QStringLiteral("AGC_GAIN"), QStringLiteral("RX_BALANCE"),
+        QStringLiteral("SPOT_CLEAR")
+    };
+    return kAllowed.contains(
+        line.section(QLatin1Char(':'), 0, 0).remove(QLatin1Char(';'))
+            .trimmed().toUpper());
+}
+
+QStringList TciServer::localCommand(const QString &line) {
+    QStringList replies;
+    if (!localCommandAllowed(line)) return replies;
+    QString msg = line.trimmed();
+    while (msg.endsWith(QLatin1Char(';'))) msg.chop(1);
+    QStringList args;
+    const int colon = msg.indexOf(QLatin1Char(':'));
+    if (colon >= 0) {
+        const QStringList parts = msg.mid(colon + 1).split(QLatin1Char(','));
+        for (const QString &p : parts) args << p.trimmed();
+    }
+    localReplies_ = &replies;
+    dispatch(nullptr, (colon >= 0 ? msg.left(colon) : msg).trimmed().toUpper(),
+             args);
+    localReplies_ = nullptr;
+    return replies;
+}
+
 void TciServer::onClientDisconnected() {
     auto *ws = qobject_cast<QWebSocket *>(sender());
     if (!ws) return;
+    releaseKeyOwner(ws);
     dropVoiceHold(ws);
     // The session pointer can already be clear while the browser mic
     // path is still armed. Put the desk path back once nobody owns it.
@@ -764,6 +818,7 @@ void TciServer::pruneDeadClients() {
     for (int i = clients_.size() - 1; i >= 0; --i) {
         QWebSocket *ws = clients_[i];
         if (!ws || ws->state() != QAbstractSocket::ConnectedState) {
+            releaseKeyOwner(ws);
             dropVoiceHold(ws);
             if (voiceLive_ && !voiceSessionWs_)
                 restoreVoiceLive();
@@ -1355,6 +1410,10 @@ void TciServer::onMoxActiveChanged(bool on) {
     // stops the CHRONO pump + notifies the client.  No-op on MOX rise
     // (we don't grab ownership on a non-TCI keydown).
     if (on) return;
+    // TX ended, however it ended: nobody owns the key now.  A key requested
+    // moments ago belongs to the NEXT over (this edge is the previous one).
+    if (keyOwner_ && rateClock_.elapsed() - keyOwnerMs_ > 1000)
+        keyOwner_ = nullptr;
     if (!txAudioOwner_) return;
     if (!stream_) return;
     // Only release if the source that just released was Tci — an
@@ -1541,6 +1600,7 @@ void TciServer::sendInit(QWebSocket *ws) {
 
 void TciServer::sendTo(QWebSocket *ws, const QString &line) {
     if (ws) ws->sendTextMessage(line + QLatin1Char(';'));
+    else if (localReplies_) localReplies_->append(line);
 }
 void TciServer::broadcastNow(const QString &line) {
     const QString msg = line + QLatin1Char(';');
@@ -2879,9 +2939,12 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
         const bool wantsTune = parseBool(args[1]);
         if (stream_->tuneEnabled() == wantsTune) return;
         if (wantsTune) {
+            keyOwner_ = ws;
+            keyOwnerMs_ = rateClock_.elapsed();
             stream_->setTuneEnabled(true);
             stream_->requestMox(true);
         } else {
+            keyOwner_ = nullptr;
             stream_->requestMox(false);
         }
         return;
@@ -3009,8 +3072,11 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
             // If already transmitting, do not re-assert PTT (audio
             // ownership above still refreshed).  Re-key while live
             // overwrites the PTT source and can drop TUN/MOX.
-            if (!stream_->moxActive())
+            if (!stream_->moxActive()) {
+                keyOwner_ = ws;
+                keyOwnerMs_ = rateClock_.elapsed();
                 stream_->requestMoxFromTci(true);
+            }
             // NO direct/pre-edge trx reply here.  As Thetis (handleTrxMessage
             // sets TCIPTT and returns with NO reply, TCIServer.cs:3459-3559), the
             // SOLE trx confirmation to clients is the on-wire-edge broadcast from
@@ -3021,6 +3087,7 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
             // edge, from the true edge, only.  (2026-07-18 TCI-audit root cause.)
             return;
         }
+        keyOwner_ = nullptr;
         // wantsTx == false — release MOX + ownership if held.
         // Working reference parallel: clearQueuedTxAudio + Release
         // ActiveTxAudioListener at TCIServer.cs:3479-3486 + 5578-5585.

@@ -52,7 +52,7 @@ Lyra). Full installer over 0.25.53: **Lyra-cpp** settings stay.
   Lyra used to accept these commands without acting on them. Changes you
   make in Lyra are sent back, so controller lights stay in step. RIT /
   XIT and VFO lock are not applied yet. See
-  [MIDI controllers (sidecar)](#midi-controllers-sidecar).
+  [MIDI controllers](#midi-controllers).
 - **midi2tci is no longer recommended.** Testers found it did not work
   well with Lyra. A MIDI helper tested with Lyra is being prepared.
 
@@ -489,7 +489,7 @@ Lyra). Full installer over 0.25.53: **Lyra-cpp** settings stay.
   [Digital modes over TCI](#digital-modes-over-tci-ft8--ft4--msk144--q65--etc).
 - Not in this build: an external **10 MHz reference on CL1 / CL2** is
   being scoped; a dedicated Xvtr settings page is undecided; native
-  MIDI is not planned beyond the midi2tci sidecar.
+  MIDI controllers are set up under **Settings → MIDI**.
 - Reported by: Mike K7MDL (eight Xvtr slots, SWL rows).
 - **v0.25.35 Sheliak** is the previous public build. **v0.25.22**
   remains the long return point. Settings stay.
@@ -1073,7 +1073,7 @@ Dummy load first.
 - **MIDI** is **not** native. Run a **MIDI→TCI sidecar** from
   [Settings → Apps](#settings--apps) (Browse to the `.exe`, point it at
   Lyra's TCI port **40001**). See
-  [MIDI controllers (sidecar)](#midi-controllers-sidecar).
+  [MIDI controllers](#midi-controllers).
 
 ## What's new in 0.25.4
 
@@ -1263,7 +1263,7 @@ Dummy load first.
   - [DX-cluster spots](#dx-cluster-spots)
 - [Settings → Apps](#settings--apps)
   - [Tested with and recommended](#tested-with-and-recommended)
-  - [MIDI controllers (sidecar)](#midi-controllers-sidecar)
+  - [MIDI controllers](#midi-controllers)
 - [Settings → Visuals](#settings--visuals)
   - [Trace color](#trace-color)
   - [Spectrum fill](#spectrum-fill)
@@ -5139,7 +5139,7 @@ Hardware** only adjust it, or add a separate knob.
 **USB tuning knob (optional)** group — Windows only. **Only** for a
 separate USB tuning knob that Windows sees as a mouse (the same kind of
 device other HPSDR programs handle under Navigation / Raw Input). This is
-**not** MIDI — a MIDI surface uses a [sidecar](#midi-controllers-sidecar).
+**not** MIDI — for a MIDI surface see [MIDI controllers](#midi-controllers).
 If you don't have such a knob, leave the whole group off.
 
 - **Tune the VFO with a USB knob** — the on/off switch, default off. Pick
@@ -7266,51 +7266,70 @@ links.
 TCI vs VAC audio setup is in [Digital modes](#digital-modes-over-tci). MIDI
 wiring is below.
 
-### MIDI controllers (sidecar)
+### MIDI controllers
 
-Lyra has **no native MIDI stack**. A USB encoder that looks like a **mouse
-wheel** is [Navigation](#mouse-wheel-and-usb-tuning-knob). Everything
-else — Mackie, Launchpad, MIDI fighter, a dedicated SDR MIDI surface —
-talks to Lyra the same way a logger does: **TCI**.
+Lyra works with MIDI control surfaces directly: tuning wheels, knobs,
+faders and buttons. No extra program is needed. Set it up under
+**Settings → MIDI**. (A USB encoder that looks like a **mouse wheel** is a
+different thing: see [Navigation](#mouse-wheel-and-usb-tuning-knob).)
 
-**What you run** is a small **MIDI→TCI sidecar** (a separate program).
-Lyra does **not** ship one, and **Settings → Apps** does **not** offer a
-one-click download. You install the sidecar yourself, then add it here
-like FLDigi: a **name**, **Browse** to the `.exe`, optional arguments,
-**Launch** or **Auto-start** if you want it after Hardware Startup.
+**Set it up:**
 
-**Wire it once:**
+1. Plug in the controller and close any other MIDI program. Only one
+   program can use a controller at a time.
+2. **Settings → MIDI**: choose it from the list and tick **Use a MIDI
+   controller**. The status turns green.
+3. Click **Layouts**. If yours is listed, load it. Otherwise use
+   **Learn**, below.
 
-1. **Settings → Network** — **TCI server running** on, port **40001**
-   unless you changed it. Bind `127.0.0.1` if the sidecar lives on this PC.
-2. Point the sidecar at **`127.0.0.1`** and that **same port**.
-3. Map knobs in the sidecar to TCI commands Lyra acts on:
-   **VFO / DDS**, **mode**, **filter**, **volume / mute** (per receiver),
-   **SPLIT**, **MOX / TUNE**, **drive / tune drive**, **RX enable (SUB)**,
-   and the receive DSP buttons: **NR**, **NB**, **ANF**, **ANC** (Lyra's
-   LMS), **APF**, **BIN**, **NF** (manual notches on/off), **squelch** on
-   and level, **AGC mode** and **AGC gain**, and **balance**. Lyra's DSP
-   settings are shared by RX1 and RX2, so a button for either receiver
-   flips the same control. Changes made in Lyra are sent back, so
-   controller lights stay in step. Not applied yet: **RIT / XIT**,
-   **VFO lock**, NB settings and the DIG offsets.
-4. Put the sidecar on **Settings → Apps** if you want it on the header
-   **Apps** chip.
+**Set up one control:** click **Learn**, move or press the control, choose
+**What it does**, then click **Add as new**. To change one later, select it
+in the list, edit it and click **Save changes to selected**.
 
-**Which sidecar?** Earlier versions of this guide pointed to midi2tci.
-Testers found it did not work well with Lyra, so it is no longer
-recommended. A MIDI→TCI helper tested with Lyra is being prepared and
-will be listed here when it is ready. In the meantime any MIDI→TCI
-program can be used with the commands above.
+**What controls can do:**
 
-**Notes on mappings:**
+- **Wheels:** tune VFO A or VFO B / RX2, RIT, XIT, TX drive, CW speed.
+  Tuning uses Lyra's own **Step** unless you type one. **Tune faster when
+  spun faster** suits jog wheels.
+- **Knobs and faders:** RX1, RX2 and monitor volume, balance, AGC gain,
+  squelch level, TX and tune drive, RIT, XIT, CW speed. **Min** and **Max**
+  set the range, for example a 50% limit on drive. Swap them to reverse a
+  knob.
+- **Buttons:** transmit (held, or on / off), Tune, bands, modes, filter
+  width, split, RX2, VFO copy / swap, RIT, XIT, mutes, monitor, NR, NB,
+  ANF, LMS, APF, BIN, notches, squelch and AGC speed.
 
-- **AGC modes:** Lyra has Off, Fast, Med and Slow. *Normal* selects Med,
-  *Long* selects Slow, *Custom* selects Med.
-- **AGC gain** is the AGC's maximum gain (−20 to 120 dB). Setting it
-  moves Lyra's AGC threshold and turns Auto AGC-T off.
-- **Squelch level** −140 to 0 covers Lyra's whole squelch range, end to
-  end.
+**Transmit safety:** if the controller is unplugged while one of its
+buttons has the radio transmitting, Lyra drops transmit. The normal
+**TX timeout** still applies.
+
+**Layouts:**
+
+- **CTR2-Max**: by Anthony, KG4WQP.
+- **Hercules DJControl Compact (starter)**: a first layout that has not
+  been tried on the controller yet. The left **Play** button transmits
+  while held and the right one tunes while held, so check the **Monitor**
+  box before connecting an antenna or amplifier.
+- **Import** and **Export** share layouts as files. Lyra also reads
+  mapping files from **TciMidi**.
+
+**If something is off:**
+
+- **In use by another program**: close the other MIDI program.
+- **A wheel only tunes one way**: change its **Wheel** setting.
+- **A control does nothing**: watch the **Monitor** box as you move it. If
+  it says *not assigned*, use **Learn**. If nothing appears, the
+  controller is not sending it.
+- Controller lights are not driven by Lyra yet.
+
+Lyra's MIDI support is based on **TciMidi** by Anthony, KG4WQP.
+
+**Using a MIDI→TCI program instead** still works: point it at Lyra's TCI
+server (**Settings → Network**, port **40001** unless you changed it). Over
+TCI, Lyra does not act on RIT / XIT, VFO lock, NB settings or the DIG
+offsets. **AGC gain** is the AGC's maximum gain (−20 to 120 dB); setting it
+moves Lyra's AGC threshold and turns Auto AGC-T off. If a TCI program
+disconnects after keying the radio, Lyra drops transmit.
 
 ---
 
@@ -7659,7 +7678,7 @@ the GPL-licensed components it depends on:
   external logging / cluster / digital-modes software (SDRLogger+,
   any TCI-aware client) can drive Lyra. Optional **MIDI→TCI** programs
   are **not** bundled; see
-  [MIDI controllers (sidecar)](#midi-controllers-sidecar).
+  [MIDI controllers](#midi-controllers).
 - **WDSP FFTW** (Fastest Fourier Transform in the West) — GPL.
   Used by WDSP internally; bundled as `libfftw3-3.dll` /
   `libfftw3f-3.dll`. Lyra's first-launch FFTW WISDOM build optimises

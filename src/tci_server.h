@@ -103,6 +103,13 @@ public:
     void setCwMacros(CwMacroModel *m);
     bool comboEnabled() const { return comboEnabled_; }
     void setComboEnabled(bool on);   // persist + announce lyra_combo:on/off
+    // Run one receiver / tuning command from inside Lyra (MIDI controller)
+    // through the same handlers TCI clients use.  Returns the replies (a
+    // query such as "drive:0" gives {"drive:0,50"}).  Works with the TCI
+    // server switched off.  Keying, streams, voice and Start / Stop are
+    // refused: the caller does those directly.
+    QStringList localCommand(const QString &line);
+    static bool localCommandAllowed(const QString &line);
     // Names any address currently locked out of a voice-session proof.
     // Empty when none are locked.
     QString remoteLockText() const;
@@ -192,6 +199,8 @@ private:
                                      int inRate, int outRate);
     void               destroyRxResampler();
     void dispatch(QWebSocket *ws, const QString &cmd, const QStringList &args);
+    // Drop transmit if <ws> is the program that keyed it (it went away).
+    void releaseKeyOwner(QWebSocket *ws);
     void sendTo(QWebSocket *ws, const QString &line);
     void broadcast(const QString &key, const QString &line); // rate-limited
     void broadcastNow(const QString &line);        // unthrottled (edges)
@@ -331,6 +340,12 @@ private:
     // so every deref below is crash-safe against a dropped owner (CODEX-P0
     // dangling-deref / onChronoTick 0xC0000005 fix, 2026-06-15).
     QPointer<QWebSocket>   txAudioOwner_;
+    // The client that keyed TX or Tune, whether or not it also supplies the
+    // transmit audio.  If it disconnects while keyed, TX is dropped.
+    QPointer<QWebSocket>   keyOwner_;
+    qint64                 keyOwnerMs_ = 0;
+    // Set while localCommand runs: sendTo(nullptr) collects replies here.
+    QStringList           *localReplies_ = nullptr;
     // TX_CHRONO outbound pump (TCI v2 §3.4) — fires when txAudioOwner_
     // is set AND wire MOX is active.  Implements the reference's
     // dynamic-pull formula (cmaster.cs:1289-1359) — at each tick,

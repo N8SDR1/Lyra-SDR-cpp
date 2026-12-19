@@ -497,6 +497,12 @@ qt_add_executable(lyra
     src/eibistore.cpp
     src/tci_server.h
     src/tci_server.cpp
+    src/midi/MidiEngine.h
+    src/midi/MidiEngine.cpp
+    src/midi/MidiController.h
+    src/midi/MidiController.cpp
+    src/midi/MidiPage.h
+    src/midi/MidiPage.cpp
     src/desk_link.h
     src/desk_link.cpp
     src/spotstore.h
@@ -626,6 +632,8 @@ qt_add_resources(lyra "lyra_data"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/data"
     FILES
         data/dxcc_prefix.csv
+        data/midi/ctr2-max.json
+        data/midi/hercules-djcontrol-compact.json
 )
 
 # ASIO Compatible logo (Steinberg artwork, unaltered) — the ASIO Usage
@@ -1016,6 +1024,19 @@ target_include_directories(test_oc_control PRIVATE src)
 target_link_libraries(test_oc_control PRIVATE Qt6::Core)
 if(MSVC)
     target_compile_options(test_oc_control PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# MIDI controller engine — no hardware, no radio.  Pass mapping files as
+# arguments to check those too.
+add_executable(test_midi_engine EXCLUDE_FROM_ALL
+    scratch/test_midi_engine.cpp
+    src/midi/MidiEngine.h
+    src/midi/MidiEngine.cpp
+)
+target_include_directories(test_midi_engine PRIVATE src)
+target_link_libraries(test_midi_engine PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_midi_engine PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # HL2 I/O board sequencer — frame-level harness (plan §5): module-level

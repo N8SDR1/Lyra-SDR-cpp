@@ -26,6 +26,7 @@ namespace lyra::cat { class SerialPtt; class SerialCwKey; class CatServer; }
 namespace lyra::tx  { class VoiceKeyer; }
 namespace lyra::recorder { class RecorderEngine; class SessionConverter; }
 namespace lyra::qrv { class QrvClient; }
+namespace lyra::midi { class MidiController; }
 
 namespace lyra::ui {
 
@@ -66,6 +67,7 @@ public:
                    lyra::wire::P2RxBridge *p2 = nullptr,
                    DeskLink *desk = nullptr,
                    lyra::qrv::QrvClient *qrv = nullptr,
+                   lyra::midi::MidiController *midi = nullptr,
                    QWidget *parent = nullptr);
 
     // Raise the tab that owns <topic> (from a panel's "?" → Settings).
@@ -147,6 +149,7 @@ private:
     TciServer              *tci_       = nullptr;
     DeskLink               *desk_      = nullptr;
     lyra::qrv::QrvClient   *qrv_       = nullptr;
+    lyra::midi::MidiController *midi_  = nullptr;
     SpotStore              *spots_     = nullptr;
     SpotHoleFeeder         *spotHole_  = nullptr;
     DxClusterFeeder        *dxCluster_ = nullptr;

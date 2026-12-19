@@ -28,6 +28,8 @@
 #include "wdsp_engine.h"
 #include "wxservice.h"
 #include "qrv/QrvClient.h"
+#include "midi/MidiController.h"
+#include "midi/MidiPage.h"
 
 #include "appsstore.h"
 #include "backup.h"
@@ -311,10 +313,11 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
                                lyra::wire::P2RxBridge *p2,
                                DeskLink *desk,
                                lyra::qrv::QrvClient *qrv,
+                               lyra::midi::MidiController *midi,
                                QWidget *parent)
     : QDialog(parent), prefs_(prefs), stream_(stream),
       discovery_(discovery), p2_(p2), bcd_(bcd), engine_(engine), wx_(wx),
-      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), spots_(spots),
+      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), midi_(midi), spots_(spots),
       spotHole_(spotHole), dxCluster_(dxCluster),
       meter_(meter), tuner_(tuner), voiceKeyer_(voiceKeyer),
       recorder_(recorder), converter_(converter),
@@ -399,6 +402,11 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
     }
     if (serialPtt_) {
         addLazyTab(tr("CAT / Serial"), [this]() { return buildCatSerialTab(); });
+    }
+    if (midi_) {
+        addLazyTab(tr("MIDI"), [this]() -> QWidget * {
+            return new lyra::midi::MidiPage(midi_, this);
+        });
     }
     addLazyTab(tr("Apps"), [this]() { return buildAppsTab(); });
 
@@ -10268,6 +10276,7 @@ bool SettingsDialog::selectTopic(const QString &topic) {
         {QStringLiteral("recorder"),   QStringLiteral("Recording")},
         {QStringLiteral("profiles"),   QStringLiteral("Profiles")},
         {QStringLiteral("apps"),       QStringLiteral("Apps")},
+        {QStringLiteral("midi"),       QStringLiteral("MIDI")},
         {QStringLiteral("meter"),      QStringLiteral("Meter")},
         {QStringLiteral("band"),       QStringLiteral("Bands")},
         {QStringLiteral("memory"),     QStringLiteral("Bands")},
@@ -12517,10 +12526,8 @@ QWidget *SettingsDialog::buildAppsTab() {
            "<a href=\"https://wsjtx.github.io/wsjtx/index.html\">WSJT-X</a></li>"
            "<li><b>VARA chat</b> — "
            "<a href=\"https://www.varac-hamradio.com/\">VarAC</a></li>"
-           "<li><b>MIDI controller</b> — not native; needs a MIDI→TCI helper "
-           "program pointed at Lyra TCI (default port <b>40001</b>). A helper "
-           "tested with Lyra is being prepared; see Help → MIDI "
-           "controllers.</li>"
+           "<li><b>MIDI controller</b> — built in, no extra program "
+           "needed. See <b>Settings → MIDI</b>.</li>"
            "</ul>"), recGrp);
     recLinks->setWordWrap(true);
     recLinks->setTextFormat(Qt::RichText);

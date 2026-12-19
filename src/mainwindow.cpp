@@ -21,6 +21,7 @@
 // rebuilt from empty files per docs/TX_ARCHITECTURAL_MAPPING.md §10.3.
 #include "tci_server.h"
 #include "tci/TciTxBridge.h"
+#include "midi/MidiController.h"
 #include "desk_link.h"
 #include "desk_session.h"
 #include "cat/SerialPtt.h"
@@ -2285,6 +2286,25 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     // closed the HL2 session and TCI never recovered.
     if (tci_->enabled()) tci_->start();
 
+    // MIDI control surface (Settings → MIDI).  Off until the operator
+    // turns it on.
+    {
+        lyra::midi::MidiTargets t;
+        t.stream = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        t.engine = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+        t.prefs  = prefs_;
+        t.tci    = tci_;
+        t.desk   = desk_;
+        t.bands  = bandMemory_;
+        t.gen    = gen_;
+        t.p2     = p2Bridge_;
+        if (t.stream && t.engine && t.prefs && t.bands) {
+            midi_ = new lyra::midi::MidiController(t, this);
+            connect(midi_, &lyra::midi::MidiController::notice, this,
+                    [this](const QString &m) { statusBar()->showMessage(m, 6000); });
+        }
+    }
+
     // Solar / HF-propagation service — fetches HamQSL, derives per-band
     // ratings for the operator's day/night.  Drives the PROP dock.  It
     // re-arms itself on a Prefs location change internally.
@@ -3595,7 +3615,7 @@ void MainWindow::ensureSettingsDialog() {
             wx_, memory_, eibi_, tci_, spots_, spotHole_, dxCluster_, meter_, tuner_,
             voiceKeyer_, recorder_, converter_,
             profiles_, companion_, serialPtt_, serialCwKey_, catServers_,
-            p2Bridge_, desk_, qrv_, this);
+            p2Bridge_, desk_, qrv_, midi_, this);
         connect(settingsDlg_, &SettingsDialog::openQrvPanelRequested,
                 this, &MainWindow::showQrvPanel);
         // Opening a radio whose per-rig profile differs from the active rig
@@ -6668,6 +6688,7 @@ void MainWindow::refreshLayoutUndoAction() {
 // docs/TX_ARCHITECTURAL_MAPPING.md §10.3.
 
 void MainWindow::closeEvent(QCloseEvent *event) {
+    if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
     if (qrv_)
         qrv_->flushQrtBlocking(2500);
     saveLayout();

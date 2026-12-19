@@ -68,11 +68,12 @@ const QVector<Section> &catalogue() {
          QStringLiteral("Weather-station and solar / propagation panel config"),
          {QStringLiteral("wx/"), QStringLiteral("propagation/")}, false},
 
-        {QStringLiteral("network"), QStringLiteral("Network — TCI / CAT / Serial"),
+        {QStringLiteral("network"), QStringLiteral("Network — TCI / CAT / Serial / MIDI"),
          QStringLiteral("TCI server, CAT server instances, serial PTT & "
-                        "CW-key devices"),
+                        "CW-key devices, MIDI controller"),
          {QStringLiteral("tci/"), QStringLiteral("cat1/"), QStringLiteral("cat2/"),
-          QStringLiteral("serialptt/"), QStringLiteral("serialcwkey/")}, false},
+          QStringLiteral("serialptt/"), QStringLiteral("serialcwkey/"),
+          QStringLiteral("midi/")}, false},
 
         {QStringLiteral("memory"), QStringLiteral("Memory, bands & tuner"),
          QStringLiteral("Per-band memory, the memory-bank channels, tuner "

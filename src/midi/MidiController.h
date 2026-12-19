@@ -1,0 +1,103 @@
+// Lyra — MIDI controller support: the Windows MIDI input, the saved
+// settings, and the link between the control engine and the radio.
+//
+// If the controller disappears (unplugged, powered off) while one of its
+// buttons has the radio transmitting, TX and Tune are dropped.
+
+#pragma once
+
+#include "midi/MidiEngine.h"
+
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+#include <memory>
+#include <vector>
+
+class QTimer;
+
+namespace lyra::ipc  { class HL2Stream; }
+namespace lyra::dsp  { class WdspEngine; }
+namespace lyra::wire { class P2RxBridge; }
+
+namespace lyra::ui {
+class Prefs;
+class TciServer;
+class DeskLink;
+class BandMemory;
+class GenSlots;
+}
+
+namespace lyra::midi {
+
+// Parts of Lyra the controller drives.  All outlive MidiController.
+struct MidiTargets {
+    lyra::ipc::HL2Stream   *stream = nullptr;
+    lyra::dsp::WdspEngine  *engine = nullptr;
+    lyra::ui::Prefs        *prefs  = nullptr;
+    lyra::ui::TciServer    *tci    = nullptr;
+    lyra::ui::DeskLink     *desk   = nullptr;
+    lyra::ui::BandMemory   *bands  = nullptr;
+    lyra::ui::GenSlots     *gen    = nullptr;
+    lyra::wire::P2RxBridge *p2     = nullptr;
+};
+
+class MidiController : public QObject {
+    Q_OBJECT
+public:
+    explicit MidiController(const MidiTargets &t, QObject *parent = nullptr);
+    ~MidiController() override;
+
+    static QStringList devices();
+
+    bool    enabled() const { return enabled_; }
+    QString device() const  { return device_; }
+    bool    isOpen() const  { return handle_ != nullptr; }
+    QString statusText() const { return status_; }
+    void setEnabled(bool on);
+    void setDevice(const QString &name);
+
+    const QVector<Mapping> &mappings() const { return engine_->mappings(); }
+    void setMappings(const QVector<Mapping> &m);   // applies and saves
+
+    // The next message is reported through learned() and not acted on.
+    void setLearning(bool on);
+
+    // Release TX and close the device.  Called before Lyra shuts down.
+    void shutdown();
+
+signals:
+    void changed();                                // device or status changed
+    void message(const QString &text);             // live monitor line
+    void learned(const QString &type, int channel, int number, int value);
+    void notice(const QString &text);              // for the status bar
+
+private:
+    class Rig;
+    struct CallbackCtx;
+    static void onWinMidi(unsigned msg, quintptr inst, quintptr p1);
+    // Queued here from the Windows MIDI thread.
+    Q_INVOKABLE void onMidiData(quint32 session, quint32 data);
+    Q_INVOKABLE void onMidiClosed(quint32 session);
+    void openDevice();
+    void closeDevice();
+    void deviceLost();
+    void poll();
+    void onShort(quint32 msg);
+    void setStatus(const QString &s);
+
+    MidiTargets                 t_;
+    std::unique_ptr<Rig>        rig_;
+    std::unique_ptr<MidiEngine> engine_;
+    QTimer                     *poll_ = nullptr;
+    void                       *handle_ = nullptr;   // HMIDIIN
+    std::vector<std::unique_ptr<CallbackCtx>> ctx_;
+    quint32                     session_ = 0;        // drops late messages
+    bool                        enabled_ = false;
+    bool                        learning_ = false;
+    QString                     device_;
+    QString                     status_;
+};
+
+} // namespace lyra::midi
