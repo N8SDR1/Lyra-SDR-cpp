@@ -30,12 +30,31 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.53 Ring Nebula** — you can hear yourself transmit (**MON TX**)
-on Protocol 2 radios, and the radio's own speaker / PHONES output can be
-picked on every Protocol 2 radio. Plus everything in v0.25.52. Star name
-**Ring Nebula** (M57, the ring of glowing gas in Lyra). Full installer
-over 0.25.52: **Lyra-cpp** settings stay. **v0.25.52** is the previous
-public build. See [What's new in 0.25.53](#whats-new-in-02553).
+**v0.25.54 Ring Nebula** — PureSignal works on the **Anvelina-Pro3**
+with an external sampler (new **Ext2** feedback input), and receive DSP
+buttons on MIDI / TCI controllers now act on Lyra. Plus everything in
+v0.25.53. Star name **Ring Nebula** (M57, the ring of glowing gas in
+Lyra). Full installer over 0.25.53: **Lyra-cpp** settings stay.
+**v0.25.53** is the previous public build. See
+[What's new in 0.25.54](#whats-new-in-02554).
+
+## What's new in 0.25.54
+
+- **PureSignal on the Anvelina-Pro3 with an external sampler.**
+  **Settings → Hardware → Transmit → PureSignal feedback input** has a
+  new choice, **Ext2**. The Anvelina-Pro3 brings its sampler in on the
+  EXT2 input; with the other choices Lyra never connected it, so
+  feedback stayed low and PureSignal did not correct the amplifier. The
+  other choices are unchanged. See [PureSignal](#puresignal).
+- **Receive DSP over TCI.** Controllers and other TCI programs can now
+  work **NR, NB, ANF, LMS** (sent as ANC), **APF, BIN**, notches,
+  **squelch** on/off and level, **AGC mode** and gain, and **balance**.
+  Lyra used to accept these commands without acting on them. Changes you
+  make in Lyra are sent back, so controller lights stay in step. RIT /
+  XIT and VFO lock are not applied yet. See
+  [MIDI controllers (sidecar)](#midi-controllers-sidecar).
+- **midi2tci is no longer recommended.** Testers found it did not work
+  well with Lyra. A MIDI helper tested with Lyra is being prepared.
 
 ## What's new in 0.25.53
 
