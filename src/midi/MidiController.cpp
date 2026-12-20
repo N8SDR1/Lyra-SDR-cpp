@@ -2,13 +2,23 @@
 
 #include "midi/MidiController.h"
 
+#include "WaterfallIdController.h"
 #include "bandmemory.h"
+#include "bandplan.h"
 #include "bands.h"
+#include "combinatormodel.h"
+#include "cwmacromodel.h"
 #include "desk_link.h"
+#include "eqmodel.h"
 #include "genslots.h"
 #include "hl2_stream.h"
+#include "memorystore.h"
+#include "platemodel.h"
 #include "prefs.h"
+#include "profile/ProfileManager.h"
+#include "recorder/RecorderEngine.h"
 #include "tci_server.h"
+#include "tx/VoiceKeyer.h"
 #include "vfo_snap.h"
 #include "wdsp_engine.h"
 #include "wire/P2RxBridge.h"
@@ -53,6 +63,7 @@ public:
 
     void command(const QString &cmd) override {
         const QString c = cmd.trimmed();
+        if (c.startsWith(QLatin1String("lyra_"))) { own(c); return; }
         const QString head = c.section(QLatin1Char(':'), 0, 0)
                                  .remove(QLatin1Char(';')).toLower();
         const QString val = c.section(QLatin1Char(':'), 1).remove(QLatin1Char(';'))
@@ -70,6 +81,7 @@ public:
 
     QString state(const QString &prefix) override {
         const QString p = prefix.toLower();
+        if (p.startsWith(QLatin1String("lyra_"))) return ownState(p);
         if (p.startsWith(QLatin1String("rit_enable:"))) return tf(t_.stream->ritEnabled());
         if (p.startsWith(QLatin1String("xit_enable:"))) return tf(t_.stream->xitEnabled());
         if (p.startsWith(QLatin1String("rit_offset:")))
@@ -120,6 +132,59 @@ public:
         QTimer::singleShot(1500, st, [st]() {
             if (st->tuneEnabled() && !st->moxActive()) st->setTuneEnabled(false);
         });
+    }
+
+    // ── transmissions that run by themselves ──
+    bool twoTone() override {
+        return desk() ? t_.desk->twoToneLit() : t_.stream->twoToneEnabled();
+    }
+    void setTwoTone(bool on) override {
+        if (desk()) { t_.desk->requestRemoteTwoTone(on); return; }
+        if (!on) {
+            t_.stream->requestMox(false);
+            t_.stream->setTwoToneEnabled(false);
+            return;
+        }
+        if (!txAllowed()) return;
+        t_.stream->setTwoToneEnabled(true);
+        t_.stream->requestMox(true);
+        auto *st = t_.stream;           // refused: same as Tune above
+        QTimer::singleShot(1500, st, [st]() {
+            if (st->twoToneEnabled() && !st->moxActive()) st->setTwoToneEnabled(false);
+        });
+    }
+
+    bool messageActive(const QString &what) override {
+        if (what == QLatin1String("wfid")) return t_.prefs->wfIdEnabled();
+        if (what == QLatin1String("cw"))
+            return t_.cwMacros && t_.cwMacros->sendingIndex() >= 0;
+        return t_.voice && !t_.voice->reviewing() && !t_.voice->playingId().isEmpty();
+    }
+
+    void startMessage(const QString &what, int fkey) override {
+        if (desk()) {
+            say(MidiController::tr("MIDI: messages are not available from a remote desk."));
+            return;
+        }
+        if (!txAllowed()) return;
+        const QString m = t_.prefs->mode().toUpper();
+        if (what == QLatin1String("wfid"))    startWfId(m);
+        else if (what == QLatin1String("cw")) startCw(m, fkey);
+        else                                  startVoice(m, fkey);
+    }
+
+    bool stopMessage(const QString &what) override {
+        const bool was = messageActive(what);
+        if (what == QLatin1String("wfid")) {
+            if (was) t_.prefs->setWfIdEnabled(false);
+            if (auto *w = t_.stream->findChild<WaterfallIdController *>()) w->abortBurst();
+        } else if (what == QLatin1String("cw")) {
+            // sendingIndex is an estimate and can clear early, so abort anyway.
+            if (t_.cwMacros) t_.cwMacros->stop();
+        } else if (was) {
+            t_.voice->stop();
+        }
+        return was;
     }
 
     void tuneVfo(int vfo, int clicks, int step) override {
@@ -210,6 +275,164 @@ public:
     }
 
 private:
+    void say(const QString &text) { emit c_->notice(text); }
+
+    // The WF-ID chip's own conditions, with the reason when it refuses.
+    void startWfId(const QString &mode) {
+        const auto hz = qint64(t_.stream->rx1FreqHz());
+        if (mode != QLatin1String("USB") && mode != QLatin1String("LSB"))
+            say(MidiController::tr("MIDI: the waterfall ID needs USB or LSB."));
+        else if (t_.stream->xvtrMatchingSlot(hz) < 0
+                 && !lyra::ui::amateurBandContains(t_.prefs->bandPlanRegion(),
+                                                   t_.prefs->bandPlanCountry(), double(hz)))
+            say(MidiController::tr("MIDI: the waterfall ID only works in a ham band."));
+        else if (t_.prefs->callsign().trimmed().isEmpty())
+            say(MidiController::tr("MIDI: enter your callsign in Settings first."));
+        else if (t_.stream->moxActive())
+            say(MidiController::tr("MIDI: already transmitting."));
+        else
+            t_.prefs->setWfIdEnabled(true);
+    }
+
+    void startCw(const QString &mode, int fkey) {
+        if (!t_.cwMacros) return;
+        if (mode != QLatin1String("CWU") && mode != QLatin1String("CWL")) {
+            say(MidiController::tr("MIDI: CW macros need CWU or CWL."));
+            return;
+        }
+        const QVariantList all = t_.cwMacros->macros();
+        for (const QVariant &v : all) {
+            if (v.toMap().value(QStringLiteral("fkey")).toInt() != fkey) continue;
+            t_.cwMacros->sendByFkey(fkey);
+            return;
+        }
+        say(MidiController::tr("MIDI: no CW macro on F%1.").arg(fkey));
+    }
+
+    void startVoice(const QString &mode, int fkey) {
+        if (!t_.voice) return;
+        static const QStringList kVoice = {
+            QStringLiteral("USB"), QStringLiteral("LSB"), QStringLiteral("AM"),
+            QStringLiteral("SAM"), QStringLiteral("DSB"), QStringLiteral("FM")};
+        if (!kVoice.contains(mode)) {
+            say(MidiController::tr("MIDI: voice clips need a voice mode."));
+        } else if (!t_.voice->live()) {
+            say(MidiController::tr("MIDI: turn on transmit in the Voice Keyer first."));
+        } else {
+            t_.voice->playByFkey(fkey);
+            if (t_.voice->playingId().isEmpty())
+                say(MidiController::tr("MIDI: no voice clip on F%1.").arg(fkey));
+        }
+    }
+
+    bool onP2() const { return t_.p2 && t_.p2->isRunning(); }
+
+    // Lyra features TCI has no command for: "lyra_name:value;"
+    void own(const QString &cmd) {
+        QString c = cmd;
+        if (c.endsWith(QLatin1Char(';'))) c.chop(1);
+        const QString head = c.section(QLatin1Char(':'), 0, 0).mid(5);
+        const QString val  = c.section(QLatin1Char(':'), 1).trimmed();   // keeps case
+        const bool on = val == QLatin1String("true");
+        auto *st = t_.stream;
+        if (head == QLatin1String("vox"))            st->setVoxEnabled(on);
+        else if (head == QLatin1String("ps"))        pureSignal(on);
+        else if (head == QLatin1String("ctune"))     st->setCtuneEnabled(on);
+        else if (head == QLatin1String("auto_agc"))  t_.engine->setAutoAgcThresh(on);
+        else if (head == QLatin1String("auto_lna")) {
+            if (onP2()) t_.p2->setAutoStep(on);
+            else        st->setAutoLna(on);
+        } else if (head == QLatin1String("mic_gain")) {
+            if (desk()) t_.desk->setMicGainDb(val.toInt());
+            else        st->setMicGainDb(val.toInt());
+        } else if (head == QLatin1String("nr_mode")) {
+            const int n = val.toInt();
+            t_.engine->setNrMode(n >= 1 && n <= 4 ? n : t_.engine->nrMode() % 4 + 1);
+        } else if (head == QLatin1String("tx_eq")) {
+            if (t_.txEq) t_.txEq->setBypass(!on);
+        } else if (head == QLatin1String("combinator")) {
+            if (t_.combinator) t_.combinator->setBypass(!on);
+        } else if (head == QLatin1String("plate")) {
+            if (t_.plate) t_.plate->setBypass(!on);
+        } else if (head == QLatin1String("record")) {
+            if (t_.recorder && t_.recorder->isRecording() != on) t_.recorder->toggle();
+        } else if (head == QLatin1String("panel")) {
+            if (t_.togglePanel) t_.togglePanel(val);
+        } else if (head == QLatin1String("diversity")) {
+            if (!st->diversityCapable())
+                say(MidiController::tr("MIDI: this radio has no Diversity."));
+            else if (!st->moxActive())
+                st->setDiversityArmed(on);
+        } else if (head == QLatin1String("clear_peaks")) {
+            t_.prefs->requestClearPeaks();
+        } else if (head == QLatin1String("memory")) {
+            const int n = val.toInt();
+            if (!t_.memory) return;
+            if (n < 1 || n > t_.memory->count()) {
+                say(MidiController::tr("MIDI: there is no memory \"%1\".").arg(val));
+                return;
+            }
+            if (t_.gen) t_.gen->deactivate();
+            t_.memory->recall(n - 1);
+        } else if (head == QLatin1String("gen")) {
+            const int n = val.toInt();
+            if (t_.gen && n >= 1 && n <= 3) t_.gen->recall(n);
+        } else if (head == QLatin1String("profile")) {
+            profile(val);
+        }
+    }
+
+    QString ownState(const QString &prefix) const {
+        const QString h = prefix.mid(5).section(QLatin1Char(':'), 0, 0);
+        if (h == QLatin1String("vox"))        return tf(t_.stream->voxEnabled());
+        if (h == QLatin1String("ps"))
+            return tf(desk() ? t_.stream->psLiveArmed() : t_.stream->psArmed());
+        if (h == QLatin1String("ctune"))      return tf(t_.stream->ctuneEnabled());
+        if (h == QLatin1String("diversity"))  return tf(t_.stream->diversityArmed());
+        if (h == QLatin1String("auto_agc"))   return tf(t_.engine->autoAgcThresh());
+        if (h == QLatin1String("auto_lna"))
+            return tf(onP2() ? t_.p2->autoStep() : t_.stream->autoLna());
+        if (h == QLatin1String("tx_eq"))      return tf(t_.txEq && !t_.txEq->bypass());
+        if (h == QLatin1String("combinator")) return tf(t_.combinator && !t_.combinator->bypass());
+        if (h == QLatin1String("plate"))      return tf(t_.plate && !t_.plate->bypass());
+        if (h == QLatin1String("record"))     return tf(t_.recorder && t_.recorder->isRecording());
+        return {};
+    }
+
+    void pureSignal(bool on) {
+        if (desk()) { t_.desk->requestRemotePsArm(on); return; }
+        if (on && !t_.stream->psAttestation()) {
+            // The first ON records that a feedback coupler is fitted.  That
+            // has to be a deliberate click, not a bumped button.
+            say(MidiController::tr("MIDI: turn PureSignal on once on the PS panel first."));
+            return;
+        }
+        if (on && t_.stream->psDigitalLockout()) {
+            say(MidiController::tr("MIDI: PureSignal is not used in this mode."));
+            return;
+        }
+        t_.stream->setPsArmed(on);
+    }
+
+    void profile(const QString &want) {
+        if (!t_.profiles) return;
+        const QStringList names = t_.profiles->names();
+        if (names.isEmpty()) return;
+        int i = -1;
+        if (want.isEmpty()) {
+            i = int((names.indexOf(t_.profiles->activeName()) + 1) % names.size());
+        } else {
+            for (int k = 0; k < int(names.size()); ++k)
+                if (names[k].compare(want, Qt::CaseInsensitive) == 0) i = k;
+        }
+        if (i < 0)
+            say(MidiController::tr("MIDI: there is no TX profile \"%1\".").arg(want));
+        else if (!t_.profiles->loadByUser(names[i]))
+            say(MidiController::tr("MIDI: the TX profile cannot change while transmitting."));
+        else
+            say(MidiController::tr("TX profile: %1").arg(names[i]));
+    }
+
     MidiTargets     t_;
     MidiController *c_;
 };

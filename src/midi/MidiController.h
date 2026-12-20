@@ -9,9 +9,11 @@
 #include "midi/MidiEngine.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -27,7 +29,15 @@ class TciServer;
 class DeskLink;
 class BandMemory;
 class GenSlots;
+class CwMacroModel;
+class MemoryStore;
+class EqModel;
+class CombinatorModel;
+class PlateModel;
 }
+namespace lyra::tx       { class VoiceKeyer; }
+namespace lyra::recorder { class RecorderEngine; }
+namespace lyra::profile  { class ProfileManager; }
 
 namespace lyra::midi {
 
@@ -41,6 +51,16 @@ struct MidiTargets {
     lyra::ui::BandMemory   *bands  = nullptr;
     lyra::ui::GenSlots     *gen    = nullptr;
     lyra::wire::P2RxBridge *p2     = nullptr;
+    std::function<void(const QString &)> togglePanel;   // dock name
+    // Optional: the matching actions do nothing without them.
+    QPointer<lyra::ui::CwMacroModel>       cwMacros;
+    QPointer<lyra::ui::MemoryStore>        memory;
+    QPointer<lyra::ui::EqModel>            txEq;
+    QPointer<lyra::ui::CombinatorModel>    combinator;
+    QPointer<lyra::ui::PlateModel>         plate;
+    QPointer<lyra::tx::VoiceKeyer>         voice;
+    QPointer<lyra::recorder::RecorderEngine> recorder;
+    QPointer<lyra::profile::ProfileManager>  profiles;
 };
 
 class MidiController : public QObject {

@@ -31,6 +31,15 @@ struct Rig : MidiRig {
         log << QStringLiteral("vfo%1 %2 %3").arg(v).arg(c).arg(s);
     }
     void copyVfo(const QString &h) override { log << QStringLiteral("copy ") + h; }
+    bool two = false;
+    L live;                              // messages on the air
+    bool twoTone() override { return two; }
+    void setTwoTone(bool on) override { two = m = on; log << (on ? "TWO1" : "TWO0"); }
+    bool messageActive(const QString &w) override { return live.contains(w); }
+    void startMessage(const QString &w, int f) override {
+        live << w; log << QStringLiteral("%1 %2").arg(w).arg(f);
+    }
+    bool stopMessage(const QString &w) override { return live.removeAll(w) > 0; }
     int stepHz() override { return step; }
     void setStepHz(int h) override { step = h; }
     void setLevel(const QString &w, double p) override {
@@ -144,6 +153,71 @@ static void keying() {
         b.e.noteMoxOff();
         b.note(0);
         CHECK(!b.r.m);
+    }
+}
+
+static void messages() {
+    {   // 2-tone: press on, press off, dropped on unplug, not over a live TX
+        Bench b(M("two_tone"));
+        b.note(127); b.note(0); b.note(127);
+        CHECK(b.r.take() == L{"TWO1", "TWO0"});
+        b.note(127);
+        CHECK(b.e.unkey());
+        CHECK(!b.r.two && !b.r.m);
+        b.r.m = true;
+        b.r.take();
+        b.note(127);
+        CHECK(b.r.take().isEmpty());
+        CHECK(!b.e.unkey());
+        CHECK(b.r.m);
+    }
+    // Every message stops on unplug, also after a gap in the carrier
+    for (const Mapping &m : {M("wf_id"), M("cw_macro", "3"), M("voice_clip", "F3")}) {
+        Bench b(m);
+        b.note(127); b.note(0);
+        CHECK(b.r.live.size() == 1);
+        gNow += 20000;
+        b.e.noteMoxOff();
+        CHECK(b.e.unkey());
+        CHECK(b.r.live.isEmpty());
+        CHECK(!b.e.unkey());
+    }
+    {   // Not started here: unplugging leaves it alone
+        Bench b(M("wf_id"));
+        b.r.live << "wfid";
+        CHECK(!b.e.unkey());
+        CHECK(b.r.live.size() == 1);
+        b.note(127);                     // pressing it turns it off
+        CHECK(b.r.live.isEmpty());
+        b.note(127);
+        CHECK(b.r.live.size() == 1);
+    }
+    {
+        Bench b(M("cw_macro", "F12")); b.note(127);
+        CHECK(b.r.take() == L{"cw 12"});
+        for (const char *bad : {"", "0", "13", "cq"}) {
+            b.map(M("cw_macro", bad)); b.note(127);
+            CHECK(b.r.take().isEmpty());
+        }
+        b.r.live = L{"wfid", "cw", "voice"};
+        b.map(M("message_stop")); b.note(127); b.note(0);
+        CHECK(b.r.live.isEmpty());
+    }
+    {   // Plain Lyra functions
+        Bench b(M("vox"));
+        b.r.st["lyra_vox:"] = "true";
+        b.note(127); b.note(0);
+        CHECK(b.r.take() == L{"lyra_vox:false;"});
+        b.map(M("profile", "My DX, loud")); b.note(127); b.note(0);
+        CHECK(b.r.take() == L{"lyra_profile:My DX, loud;"});
+        b.map(M("panel_tuner")); b.note(127); b.note(0);
+        CHECK(b.r.take() == L{"lyra_panel:tuner;"});
+        b.map(M("nr_mode")); b.note(127);
+        CHECK(b.r.take() == L{"lyra_nr_mode:;"});
+        b.map(M("clear_peaks")); b.note(127);
+        CHECK(b.r.take() == L{"lyra_clear_peaks;"});
+        b.map(M("mic_gain", "", -20, 40)); b.cc(0); b.cc(127);
+        CHECK(b.r.take() == L{"lyra_mic_gain:-20;", "lyra_mic_gain:40;"});
     }
 }
 
@@ -269,6 +343,7 @@ static void files(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     keying();
+    messages();
     wheels();
     knobs();
     buttons();

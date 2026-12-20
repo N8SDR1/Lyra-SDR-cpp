@@ -45,6 +45,11 @@ WaterfallIdController::WaterfallIdController(Prefs *prefs, HL2Stream *stream,
             this, &WaterfallIdController::onMoxChanged);
 }
 
+void WaterfallIdController::abortBurst() {
+    // The restore runs on the un-key edge, or from unkey_ if it never keyed.
+    if (burstActive_) stream_->requestMox(false);
+}
+
 bool WaterfallIdController::ssbOk() const {
     const QString m = engine_->mode().toUpper();
     return m == QLatin1String("USB") || m == QLatin1String("LSB");

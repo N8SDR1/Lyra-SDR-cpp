@@ -334,6 +334,7 @@ private:
     void ensureSettingsDialog();   // construct settingsDlg_ if needed (lazy tabs; no startup warmup)
     void openSettings();
     void showQrvPanel();
+    void togglePanel(const QString &name);   // same as its top-row button
     void tuneQrvSpot(qint64 hz, const QString &mode);
     // Per-panel "?" badge targets (driven by the Help bridge).
     void showHelp(const QString &topic);        // open the User Guide at topic

@@ -11,6 +11,7 @@
 
 #include <QHash>
 #include <QJsonArray>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -61,6 +62,12 @@ public:
     virtual void    setTune(bool on) = 0;
     virtual void    tuneVfo(int vfo, int clicks, int stepHz) = 0;  // step 0 = Lyra's
     virtual void    copyVfo(const QString &how) = 0;               // a2b / b2a / swap
+    // Transmissions that run by themselves once started.
+    virtual bool    twoTone() = 0;
+    virtual void    setTwoTone(bool on) = 0;
+    virtual bool    messageActive(const QString &what) = 0;         // wfid / cw / voice
+    virtual void    startMessage(const QString &what, int fkey) = 0;
+    virtual bool    stopMessage(const QString &what) = 0;           // true = it was on
     virtual int     stepHz() = 0;
     virtual void    setStepHz(int hz) = 0;
     virtual void    setLevel(const QString &which, double pos) = 0;  // 0..1 slider
@@ -102,6 +109,8 @@ private:
     void run(const Mapping &m, int value, bool pressed);
     void runKey(bool pressed, bool momentary);
     void runTune(bool pressed, bool momentary);
+    void runTwoTone();
+    void runMessage(const QString &action, const QString &arg);
     void runKnob(const Mapping &m, const QString &prefix, int value);
     void runWheel(const Mapping &m, const Action &def, int value);
     void runRaw(const Mapping &m, int value, bool pressed);
@@ -115,6 +124,8 @@ private:
     QHash<QString, QString> last_;      // knob -> last command sent
     bool   keyedTx_   = false;
     bool   keyedTune_ = false;
+    bool   keyedTwo_  = false;
+    QSet<QString> messages_;            // started here: wfid / cw / voice
     bool   heldTx_    = false;          // momentary button is down
     bool   heldTune_  = false;
     qint64 keyedAt_   = 0;

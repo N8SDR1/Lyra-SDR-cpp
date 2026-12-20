@@ -7292,15 +7292,32 @@ in the list, edit it and click **Save changes to selected**.
   Tuning uses Lyra's own **Step** unless you type one. **Tune faster when
   spun faster** suits jog wheels.
 - **Knobs and faders:** RX1, RX2 and monitor volume, balance, AGC gain,
-  squelch level, TX and tune drive, RIT, XIT, CW speed. **Min** and **Max**
+  squelch level, mic gain, TX and tune drive, RIT, XIT, CW speed. **Min** and **Max**
   set the range, for example a 50% limit on drive. Swap them to reverse a
   knob.
 - **Buttons:** transmit (held, or on / off), Tune, bands, modes, filter
   width, split, RX2, VFO copy / swap, RIT, XIT, mutes, monitor, NR, NB,
-  ANF, LMS, APF, BIN, notches, squelch and AGC speed.
+  ANF, LMS, APF, BIN, notches, squelch and AGC speed. Also **CTUNE**,
+  **Auto AGC**, **Auto LNA**, NR mode, **Diversity**, **PureSignal**,
+  **2-tone**, VOX, TX EQ, Combinator and Plate on / off, recording
+  start / stop, and clear peaks.
+- **Recall buttons:** memory 1–20, GEN 1–3, or a TX profile by name.
+- **Message buttons:** a **CW macro** or **voice clip** by its F-key number,
+  the **waterfall ID** (same as the **WF-ID** button: press to arm and
+  send, press again to turn it off), and **Stop message**.
+- **Panel buttons:** open or close Recorder, Tuner, CW, CW Decoder, Voice
+  Keyer, Freq Cal, PureSignal, Amp View, Diversity, QRV and the EQ, Speech,
+  Combinator and Plate panels.
+
+Buttons follow the same rules as the ones on screen: CW macros need CWU or
+CWL, voice clips need a voice mode, and the waterfall ID needs USB or LSB in
+a ham band. If Lyra refuses, the status bar says why. Turn PureSignal on
+once from its panel before using a MIDI button for it.
 
 **Transmit safety:** if the controller is unplugged while one of its
-buttons has the radio transmitting, Lyra drops transmit. The normal
+buttons has the radio transmitting, Lyra drops transmit. That includes
+2-tone, CW macros, voice clips and the waterfall ID. VOX and PureSignal are
+settings and stay as they are. The normal
 **TX timeout** still applies.
 
 **Layouts:**

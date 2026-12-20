@@ -2298,6 +2298,15 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         t.bands  = bandMemory_;
         t.gen    = gen_;
         t.p2     = p2Bridge_;
+        t.cwMacros   = cwMacros_;
+        t.memory     = memory_;
+        t.txEq       = eqModel_;
+        t.combinator = combinatorModel_;
+        t.plate      = plateModel_;
+        t.voice      = voiceKeyer_;
+        t.recorder   = recorder_;
+        t.profiles   = profiles_;
+        t.togglePanel = [this](const QString &n) { togglePanel(n); };
         if (t.stream && t.engine && t.prefs && t.bands) {
             midi_ = new lyra::midi::MidiController(t, this);
             connect(midi_, &lyra::midi::MidiController::notice, this,
@@ -3635,6 +3644,35 @@ void MainWindow::showQrvPanel() {
     d->show();
     d->raise();
     d->activateWindow();
+}
+
+void MainWindow::togglePanel(const QString &name) {
+    QDockWidget *d = docks_.value(name);
+    if (!d) return;
+    if (name == QLatin1String("freqcal")) {          // float-only: use its button
+        if (freqCalBtn_ && !freqCalBtn_->isHidden()) freqCalBtn_->click();
+        return;
+    }
+    if (name == QLatin1String("qrv")) {
+        if (d->isVisible()) d->hide();
+        else                showQrvPanel();
+        return;
+    }
+    if (name == QLatin1String("diversity")) {
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        if (!st || !st->diversityCapable()) return;
+    }
+    // Grouped panels live in a window of their own: open that first.
+    using Rack = QPair<lyra::ui::PanelRack *, QToolButton *>;
+    for (const Rack &r : {Rack(dspRack_, dspRackChip_),
+                          Rack(optionsRack_, optionsRackChip_)}) {
+        if (r.first && r.second && r.first->isAncestorOf(d) && !r.first->isVisible()) {
+            if (d->isHidden()) d->toggleViewAction()->trigger();
+            r.second->click();
+            return;
+        }
+    }
+    d->toggleViewAction()->trigger();
 }
 
 void MainWindow::tuneQrvSpot(qint64 hz, const QString &mode) {

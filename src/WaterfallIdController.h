@@ -33,6 +33,9 @@ public:
                           lyra::dsp::WdspEngine *engine,
                           QObject *parent = nullptr);
 
+    // Cut a burst that is on the air.  Does not touch any other transmission.
+    void abortBurst();
+
 private:
     void onArmedChanged();          // Prefs.wfIdEnabled edge (chip)
     void onIntervalChanged();       // Prefs.wfIdIntervalMin edge

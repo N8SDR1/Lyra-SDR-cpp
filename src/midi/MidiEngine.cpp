@@ -35,6 +35,9 @@ QVector<Action> buildActions() {
     add("band", "Go to band", B, 0, 0, "Band, e.g. 40m");
     add("band_up", "Band up", B);
     add("band_down", "Band down", B);
+    add("memory", "Recall memory", B, 0, 0, "Memory number, 1-20", "lyra_memory:");
+    add("gen", "Go to GEN slot", B, 0, 0, "1, 2 or 3", "lyra_gen:");
+    add("ctune", "CTUNE on / off", B, 0, 0, "", "lyra_ctune:");
     add("split", "Split on / off", B, 0, 0, "", "split_enable:0,");
     add("rx2_enable", "RX2 (SUB) on / off", B, 0, 0, "", "rx_enable:1,");
     add("rit_on", "RIT on / off", B, 0, 0, "", "rit_enable:0,");
@@ -66,6 +69,7 @@ QVector<Action> buildActions() {
     add("monitor", "TX monitor on / off", B, 0, 0, "", "mon_enable:");
     // Receive DSP
     add("noise_reduction", "NR on / off", B, 0, 0, "", "rx_nr_enable:0,");
+    add("nr_mode", "NR mode", B, 0, 0, "1 to 4 (blank = next)", "lyra_nr_mode:");
     add("noise_blanker", "NB on / off", B, 0, 0, "", "rx_nb_enable:0,");
     add("auto_notch", "ANF on / off", B, 0, 0, "", "rx_anf_enable:0,");
     add("noise_canceller", "LMS on / off", B, 0, 0, "", "rx_anc_enable:0,");
@@ -75,6 +79,9 @@ QVector<Action> buildActions() {
     add("squelch", "Squelch on / off", B, 0, 0, "", "sql_enable:0,");
     add("squelch_level", "Squelch level", K, -140, 0, "", "sql_level:0,");
     add("agc_gain", "AGC gain", K, 0, 120, "", "agc_gain:0,");
+    add("diversity", "Diversity on / off", B, 0, 0, "", "lyra_diversity:");
+    add("auto_agc", "Auto AGC on / off", B, 0, 0, "", "lyra_auto_agc:");
+    add("auto_lna", "Auto LNA / attenuator on / off", B, 0, 0, "", "lyra_auto_lna:");
     add("agc_off", "AGC off", B, 0, 0, "", "agc_mode:0,off;");
     add("agc_fast", "AGC fast", B, 0, 0, "", "agc_mode:0,fast;");
     add("agc_normal", "AGC med", B, 0, 0, "", "agc_mode:0,normal;");
@@ -87,13 +94,46 @@ QVector<Action> buildActions() {
     add("drive", "TX drive", K, 0, 100, "", "drive:0,");
     add("drive_encoder", "TX drive (wheel)", W, 0, 100,
         "Percent per click (blank = 1)", "drive:0,", 1);
+    add("two_tone", "2-tone test on / off", B);
+    add("mic_gain", "Mic gain", K, -20, 40, "", "lyra_mic_gain:");
+    add("vox", "VOX on / off", B, 0, 0, "", "lyra_vox:");
+    add("puresignal", "PureSignal on / off", B, 0, 0, "", "lyra_ps:");
+    add("profile", "Load TX profile", B, 0, 0,
+        "Profile name (blank = next one)", "lyra_profile:");
+    add("tx_eq", "TX EQ on / off", B, 0, 0, "", "lyra_tx_eq:");
+    add("combinator", "Combinator on / off", B, 0, 0, "", "lyra_combinator:");
+    add("plate", "Plate on / off", B, 0, 0, "", "lyra_plate:");
+    // Messages
+    add("wf_id", "Waterfall ID on / off (WF-ID)", B);
+    add("voice_clip", "Play voice clip", B, 0, 0, "F-key number of the clip, 1-12");
+    add("message_stop", "Stop message (CW, voice, waterfall ID)", B);
     add("tune_drive", "Tune drive", K, 0, 100, "", "tune_drive:0,");
     // CW
     add("cw_speed", "CW speed (knob)", K, 5, 60, "", "cw_macros_speed:");
     add("cw_macro_speed", "CW macro speed (knob)", K, 5, 60, "", "cw_macros_speed:");
     add("cw_speed_encoder", "CW speed (wheel)", W, 5, 60,
         "WPM per click (blank = 1)", "cw_macros_speed:", 1);
+    add("cw_macro", "Send CW macro", B, 0, 0, "F-key number of the macro, 1-12");
     add("cw_stop", "Stop sending CW", B, 0, 0, "", "cw_macros_stop;");
+    // Open / close the panels on the top row
+    add("panel_recorder", "Panel: Recorder", B, 0, 0, "", "lyra_panel:recorder;");
+    add("panel_tuner", "Panel: Tuner", B, 0, 0, "", "lyra_panel:tuner;");
+    add("panel_cwconsole", "Panel: CW", B, 0, 0, "", "lyra_panel:cwconsole;");
+    add("panel_cwdecoder", "Panel: CW Decoder", B, 0, 0, "", "lyra_panel:cwdecoder;");
+    add("panel_voicekeyer", "Panel: Voice Keyer", B, 0, 0, "", "lyra_panel:voicekeyer;");
+    add("panel_freqcal", "Panel: Freq Cal", B, 0, 0, "", "lyra_panel:freqcal;");
+    add("panel_ps", "Panel: PureSignal", B, 0, 0, "", "lyra_panel:ps;");
+    add("panel_ampview", "Panel: Amp View", B, 0, 0, "", "lyra_panel:ampview;");
+    add("panel_diversity", "Panel: Diversity", B, 0, 0, "", "lyra_panel:diversity;");
+    add("panel_qrv", "Panel: QRV", B, 0, 0, "", "lyra_panel:qrv;");
+    add("panel_txspeech", "Panel: TX Speech", B, 0, 0, "", "lyra_panel:txspeech;");
+    add("panel_txeq", "Panel: TX EQ", B, 0, 0, "", "lyra_panel:txeq;");
+    add("panel_txcombinator", "Panel: TX Combinator", B, 0, 0, "", "lyra_panel:txcombinator;");
+    add("panel_txplate", "Panel: TX Plating", B, 0, 0, "", "lyra_panel:txplate;");
+    add("panel_rxeq", "Panel: RX EQ", B, 0, 0, "", "lyra_panel:rxeq;");
+    // Other
+    add("record", "Recording start / stop", B, 0, 0, "", "lyra_record:");
+    add("clear_peaks", "Clear peak hold", B, 0, 0, "", "lyra_clear_peaks;");
     // Anything else, as a TCI command
     add("toggle", "Custom on / off command", B, 0, 0, "TCI prefix, e.g. rx_nr_enable:0,");
     add("raw", "Custom TCI command", B, 0, 0,
@@ -178,16 +218,26 @@ QVector<int> MidiEngine::handle(const QString &kind, int channel, int number,
 
 bool MidiEngine::unkey() {
     const bool tx = keyedTx_, tu = keyedTune_;
-    keyedTx_ = keyedTune_ = heldTx_ = heldTune_ = false;
-    if (tu) rig_->setTune(false);
-    if (tx) rig_->setMox(false);
-    return tx || tu;
+    const bool two = keyedTwo_;
+    const QSet<QString> msgs = messages_;
+    keyedTx_ = keyedTune_ = keyedTwo_ = heldTx_ = heldTune_ = false;
+    messages_.clear();
+    if (tu)  rig_->setTune(false);
+    if (two) rig_->setTwoTone(false);
+    if (tx)  rig_->setMox(false);
+    bool stopped = false;
+    for (const QString &m : msgs)
+        if (rig_->stopMessage(m)) stopped = true;
+    return tx || tu || two || stopped;
 }
 
 void MidiEngine::noteMoxOff() {
     if (now() - keyedAt_ < 1000) return;
     if (!heldTx_)   keyedTx_ = false;
     if (!heldTune_) keyedTune_ = false;
+    keyedTwo_ = false;
+    // messages_ stays: CW drops and re-keys between words, and the
+    // waterfall ID comes back on its repeat timer.
 }
 
 void MidiEngine::runKey(bool pressed, bool momentary) {
@@ -232,6 +282,41 @@ void MidiEngine::runTune(bool pressed, bool momentary) {
     heldTune_ = false;
     if (on) keyedAt_ = now();
     rig_->setTune(on);
+}
+
+void MidiEngine::runTwoTone() {
+    const bool on = !(rig_->twoTone() || (keyedTwo_ && now() - keyedAt_ < 1000));
+    if (on && (rig_->mox() || rig_->tune())) return;   // already on the air
+    keyedTwo_ = on;
+    if (on) keyedAt_ = now();
+    rig_->setTwoTone(on);
+}
+
+void MidiEngine::runMessage(const QString &action, const QString &arg) {
+    const auto wfid = QStringLiteral("wfid"), cw = QStringLiteral("cw"),
+               voice = QStringLiteral("voice");
+    if (action == QLatin1String("message_stop")) {
+        messages_.clear();
+        for (const QString &m : {wfid, cw, voice}) rig_->stopMessage(m);
+        return;
+    }
+    if (action == QLatin1String("wf_id")) {
+        if (rig_->messageActive(wfid)) {
+            messages_.remove(wfid);
+            rig_->stopMessage(wfid);
+        } else {
+            messages_.insert(wfid);
+            rig_->startMessage(wfid, 0);
+        }
+        return;
+    }
+    QString n = arg.toLower();
+    if (n.startsWith(QLatin1Char('f'))) n.remove(0, 1);      // "F3" is fine too
+    const int fkey = n.toInt();
+    if (fkey < 1 || fkey > 12) return;
+    const QString what = action == QLatin1String("cw_macro") ? cw : voice;
+    messages_.insert(what);
+    rig_->startMessage(what, fkey);
 }
 
 void MidiEngine::runToggle(const QString &prefix) {
@@ -353,6 +438,12 @@ void MidiEngine::run(const Mapping &m, int value, bool pressed) {
 
     // Everything left is a button: act on the press only.
     if (!pressed) return;
+    if (a == QLatin1String("two_tone")) { runTwoTone(); return; }
+    if (a == QLatin1String("wf_id") || a == QLatin1String("cw_macro")
+        || a == QLatin1String("voice_clip") || a == QLatin1String("message_stop")) {
+        runMessage(a, arg);
+        return;
+    }
     if (a == QLatin1String("toggle")) {
         if (!arg.isEmpty()) runToggle(arg);
     } else if (a == QLatin1String("step_up") || a == QLatin1String("step_down")) {
@@ -400,6 +491,8 @@ void MidiEngine::run(const Mapping &m, int value, bool pressed) {
             rig_->command(QStringLiteral("rx_filter_band:0,0,%1;").arg(width));
     } else if (def->command.endsWith(QLatin1Char(';'))) {
         rig_->command(def->command);
+    } else if (!def->command.isEmpty() && !def->argHint.isEmpty()) {
+        rig_->command(def->command + arg + QLatin1Char(';'));
     } else if (!def->command.isEmpty()) {
         runToggle(def->command);
     }
