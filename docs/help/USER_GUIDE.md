@@ -7288,19 +7288,20 @@ in the list, edit it and click **Save changes to selected**.
 
 **What controls can do:**
 
-- **Wheels:** tune VFO A or VFO B / RX2, RIT, XIT, TX drive, CW speed.
+- **Wheels:** tune VFO A or VFO B / RX2, RIT, XIT, TX drive, CW speed,
+  panadapter zoom.
   Tuning uses Lyra's own **Step** unless you type one. **Tune faster when
   spun faster** suits jog wheels.
 - **Knobs and faders:** RX1, RX2 and monitor volume, balance, AGC gain,
-  squelch level, mic gain, TX and tune drive, RIT, XIT, CW speed. **Min** and **Max**
+  squelch level, mic gain, TX and tune drive, RIT, XIT, CW speed, panadapter zoom. **Min** and **Max**
   set the range, for example a 50% limit on drive. Swap them to reverse a
   knob.
 - **Buttons:** transmit (held, or on / off), Tune, bands, modes, filter
   width, split, RX2, VFO copy / swap, RIT, XIT, mutes, monitor, NR, NB,
   ANF, LMS, APF, BIN, notches, squelch and AGC speed. Also **CTUNE**,
-  **Auto AGC**, **Auto LNA**, NR mode, **Diversity**, **PureSignal**,
+  **Auto AGC**, **Auto LNA**, NR mode, **NNR** and its model, **Diversity**, **PureSignal**,
   **2-tone**, VOX, TX EQ, Combinator and Plate on / off, recording
-  start / stop, and clear peaks.
+  start / stop, clear peaks, and zoom in / out or straight to a set zoom.
 - **Recall buttons:** memory 1–20, GEN 1–3, or a TX profile by name.
 - **Message buttons:** a **CW macro** or **voice clip** by its F-key number,
   the **waterfall ID** (same as the **WF-ID** button: press to arm and

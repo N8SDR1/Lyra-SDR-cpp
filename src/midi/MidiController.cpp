@@ -348,6 +348,16 @@ private:
         } else if (head == QLatin1String("nr_mode")) {
             const int n = val.toInt();
             t_.engine->setNrMode(n >= 1 && n <= 4 ? n : t_.engine->nrMode() % 4 + 1);
+        } else if (head == QLatin1String("nnr")) {
+            if (on && !t_.engine->nnrAvailable())
+                say(MidiController::tr("MIDI: NNR is not available."));
+            else
+                t_.engine->setNnrEnabled(on);
+        } else if (head == QLatin1String("nnr_model")) {
+            const QString w = val.toLower();          // 0 = Standard, 1 = Premium
+            t_.engine->setNnrModel(w.startsWith(QLatin1Char('s')) ? 0
+                                   : w.startsWith(QLatin1Char('p')) ? 1
+                                   : t_.engine->nnrModel() == 0 ? 1 : 0);
         } else if (head == QLatin1String("tx_eq")) {
             if (t_.txEq) t_.txEq->setBypass(!on);
         } else if (head == QLatin1String("combinator")) {
@@ -356,6 +366,20 @@ private:
             if (t_.plate) t_.plate->setBypass(!on);
         } else if (head == QLatin1String("record")) {
             if (t_.recorder && t_.recorder->isRecording() != on) t_.recorder->toggle();
+        } else if (head == QLatin1String("zoom")) {
+            bool ok = false;
+            const double z = val.toDouble(&ok);
+            if (ok) t_.prefs->setZoom(std::clamp(z, 1.0, 16.0));
+        } else if (head == QLatin1String("zoom_step")) {
+            // The Display panel's preset list.
+            const double cur = t_.prefs->zoom();
+            double next = cur;
+            if (val == QLatin1String("in")) {
+                for (double z : {16.0, 8.0, 4.0, 2.0}) if (z > cur + 0.05) next = z;
+            } else {
+                for (double z : {1.0, 2.0, 4.0, 8.0, 16.0}) if (z < cur - 0.05) next = z;
+            }
+            t_.prefs->setZoom(next);
         } else if (head == QLatin1String("panel")) {
             if (t_.togglePanel) t_.togglePanel(val);
         } else if (head == QLatin1String("diversity")) {
@@ -387,6 +411,9 @@ private:
         if (h == QLatin1String("vox"))        return tf(t_.stream->voxEnabled());
         if (h == QLatin1String("ps"))
             return tf(desk() ? t_.stream->psLiveArmed() : t_.stream->psArmed());
+        if (h == QLatin1String("zoom"))
+            return QString::number(t_.prefs->zoom(), 'f', 1);
+        if (h == QLatin1String("nnr"))        return tf(t_.engine->nnrEnabled());
         if (h == QLatin1String("ctune"))      return tf(t_.stream->ctuneEnabled());
         if (h == QLatin1String("diversity"))  return tf(t_.stream->diversityArmed());
         if (h == QLatin1String("auto_agc"))   return tf(t_.engine->autoAgcThresh());

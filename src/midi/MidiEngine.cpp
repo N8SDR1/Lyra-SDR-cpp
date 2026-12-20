@@ -70,6 +70,9 @@ QVector<Action> buildActions() {
     // Receive DSP
     add("noise_reduction", "NR on / off", B, 0, 0, "", "rx_nr_enable:0,");
     add("nr_mode", "NR mode", B, 0, 0, "1 to 4 (blank = next)", "lyra_nr_mode:");
+    add("nnr", "NNR (neural) on / off", B, 0, 0, "", "lyra_nnr:");
+    add("nnr_model", "NNR model", B, 0, 0,
+        "standard or premium (blank = the other one)", "lyra_nnr_model:");
     add("noise_blanker", "NB on / off", B, 0, 0, "", "rx_nb_enable:0,");
     add("auto_notch", "ANF on / off", B, 0, 0, "", "rx_anf_enable:0,");
     add("noise_canceller", "LMS on / off", B, 0, 0, "", "rx_anc_enable:0,");
@@ -131,6 +134,13 @@ QVector<Action> buildActions() {
     add("panel_txcombinator", "Panel: TX Combinator", B, 0, 0, "", "lyra_panel:txcombinator;");
     add("panel_txplate", "Panel: TX Plating", B, 0, 0, "", "lyra_panel:txplate;");
     add("panel_rxeq", "Panel: RX EQ", B, 0, 0, "", "lyra_panel:rxeq;");
+    // Display
+    add("zoom", "Panadapter zoom (knob)", K, 1, 16, "", "lyra_zoom:");
+    add("zoom_encoder", "Panadapter zoom (wheel)", W, 1, 16,
+        "Zoom per click (blank = 0.5)", "lyra_zoom:", 0.5);
+    add("zoom_in", "Zoom in (1x 2x 4x 8x 16x)", B, 0, 0, "", "lyra_zoom_step:in;");
+    add("zoom_out", "Zoom out (1x 2x 4x 8x 16x)", B, 0, 0, "", "lyra_zoom_step:out;");
+    add("zoom_set", "Set zoom", B, 0, 0, "Zoom, 1 to 16", "lyra_zoom:");
     // Other
     add("record", "Recording start / stop", B, 0, 0, "", "lyra_record:");
     add("clear_peaks", "Clear peak hold", B, 0, 0, "", "lyra_clear_peaks;");
@@ -341,7 +351,9 @@ void MidiEngine::runKnob(const Mapping &m, const QString &prefix, int value) {
         rig_->setLevel(which, std::clamp((v + 60.0) / 60.0, 0.0, 1.0));
         return;
     }
-    sendOnce(m, prefix + QString::number(qRound(v)) + QLatin1Char(';'));
+    const bool fine = prefix == QLatin1String("lyra_zoom:");   // 0.1 steps
+    sendOnce(m, prefix + (fine ? num(v) : QString::number(qRound(v)))
+                    + QLatin1Char(';'));
 }
 
 void MidiEngine::runWheel(const Mapping &m, const Action &def, int value) {

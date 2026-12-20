@@ -212,6 +212,25 @@ static void messages() {
         CHECK(b.r.take() == L{"lyra_profile:My DX, loud;"});
         b.map(M("panel_tuner")); b.note(127); b.note(0);
         CHECK(b.r.take() == L{"lyra_panel:tuner;"});
+        b.map(M("zoom", "", 1, 16)); b.cc(0); b.cc(1); b.cc(1); b.cc(127);
+        CHECK(b.r.take() == L{"lyra_zoom:1;", "lyra_zoom:1.1;", "lyra_zoom:16;"});
+        b.map(M("zoom_encoder", "", 1, 16));
+        b.r.st["lyra_zoom:"] = "1.0";
+        b.cc(1); b.cc(127);              // up half a step; already fully out
+        CHECK(b.r.take() == L{"lyra_zoom:1.5;", "lyra_zoom:1;"});
+        b.map(M("zoom_encoder", "0.1", 1, 16));
+        b.r.st["lyra_zoom:"] = "15.95";
+        b.cc(1);
+        CHECK(b.r.take() == L{"lyra_zoom:16;"});
+        b.map(M("zoom_in")); b.note(127); b.note(0);
+        CHECK(b.r.take() == L{"lyra_zoom_step:in;"});
+        b.map(M("zoom_set", "4")); b.note(127);
+        CHECK(b.r.take() == L{"lyra_zoom:4;"});
+        b.r.st["lyra_nnr:"] = "false";
+        b.map(M("nnr")); b.note(127); b.note(0);
+        CHECK(b.r.take() == L{"lyra_nnr:true;"});
+        b.map(M("nnr_model", "premium")); b.note(127);
+        CHECK(b.r.take() == L{"lyra_nnr_model:premium;"});
         b.map(M("nr_mode")); b.note(127);
         CHECK(b.r.take() == L{"lyra_nr_mode:;"});
         b.map(M("clear_peaks")); b.note(127);
