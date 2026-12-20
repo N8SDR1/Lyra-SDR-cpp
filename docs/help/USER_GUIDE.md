@@ -7671,6 +7671,8 @@ the GPL-licensed components it depends on:
 - **Rick Langford (N8SDR)** — project lead, architecture, all code.
 - **Brent Crier (N9BC)** — co-contributor (joined during v0.0.9.1
   testing on the Python predecessor; continues into the C++ rebuild).
+- **Anthony (KG4WQP)** — contributor and tester: MIDI controller support
+  (from his TciMidi, in beta) and Anvelina-Pro3 PureSignal.
 - **Timmy Davis (KC8TYK)** — tester (v0.1 tester flight).
 - **W5UDX** — DSP2024P Plate Reverb presets and verification (lands
   with the Plate Reverb in v0.2.1).

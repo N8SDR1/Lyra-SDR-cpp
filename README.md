@@ -181,4 +181,5 @@ ChannelMaster, fldigi CW receive, Steinberg ASIO SDK (GPLv3 option).
 See [NOTICE.md](NOTICE.md) and [CREDITS.md](CREDITS.md).
 
 **Rick Langford (N8SDR)** — author. **Brent Crier (N9BC)** — co-contributor
-(DeepFist). Testers and upstream authors are listed in CREDITS.
+(DeepFist). **Anthony (KG4WQP)** — contributor (MIDI controller support,
+in beta). Testers and upstream authors are listed in CREDITS.
