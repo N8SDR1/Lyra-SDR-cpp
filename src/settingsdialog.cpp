@@ -521,14 +521,33 @@ QWidget *SettingsDialog::buildAudioTab() {
                     outCombo->setCurrentIndex(i);
                     outCombo->blockSignals(false);
                 }
+                if (outCombo->count() > 1)      // named after the open radio
+                    outCombo->setItemText(
+                        0, engine_->audioOutputDevices().constFirst());
             });
-    form->addRow(tr("Output"), outCombo);
+    form->addRow(tr("Receive output"), outCombo);
+
+    // The TX monitor can play somewhere else.
+    auto *monCombo = new QComboBox(page);
+    auto loadMon = [this, monCombo]() {
+        if (!engine_) return;
+        QSignalBlocker b(monCombo);
+        monCombo->clear();
+        monCombo->addItems(engine_->monitorOutputs());
+        monCombo->setCurrentIndex(engine_->monitorOutputIndex());
+    };
+    QTimer::singleShot(0, page, loadMon);
+    connect(monCombo, &QComboBox::activated, engine_,
+            [this](int idx) { engine_->setMonitorOutput(idx); });
+    connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged, monCombo, loadMon);
+    form->addRow(tr("TX monitor output"), monCombo);
 
     auto *note = new QLabel(
-        tr("“HL2 audio jack (AK4951)” plays out the radio's "
-           "headphone jack (single-crystal, lowest latency).  Choose a PC "
-           "device to use the computer's sound card instead.  Volume and "
-           "mute stay on the Audio panel."), page);
+        tr("The first entry plays out the radio's own headphone / speaker "
+           "jack.  Choose a PC device to use the computer's sound card "
+           "instead.  TX monitor output is where MON TX plays; it follows "
+           "the receive output unless you change it.  Volume and mute stay "
+           "on the Audio panel."), page);
     note->setWordWrap(true);
     note->setStyleSheet(QStringLiteral("color:#8fa6ba;"));
     form->addRow(note);
@@ -4482,7 +4501,7 @@ QWidget *SettingsDialog::buildHardwareTab() {
                     });
             connect(audCombo,
                     QOverload<int>::of(&QComboBox::currentIndexChanged),
-                    radioBox, [audCombo, status, list](int) {
+                    radioBox, [this, audCombo, status, list](int) {
                         auto *it = list->currentItem();
                         if (!it || it->data(Qt::UserRole + 7).toInt() != 2) {
                             status->setText(tr("Select a Protocol 2 radio "
@@ -4496,10 +4515,31 @@ QWidget *SettingsDialog::buildHardwareTab() {
                             p.audioRoute =
                                 audCombo->currentData().toString();
                             lyra::rig::registry::upsertRig(p);
-                            status->setText(tr("Audio route saved — applied "
-                                               "at the next Open."));
+                            const bool live = p2_ && p2_->isRunning()
+                                && p2_->rigId() == p.rigId;
+                            if (live) p2_->applyAudioRoute(p.audioRoute);
+                            status->setText(live
+                                ? tr("Audio route changed.")
+                                : tr("Audio route saved — applied "
+                                     "at the next Open."));
                         }
                     });
+            // Show the selected radio's own setting, also after it is
+            // changed on the Audio panel.
+            auto loadRoute = [audCombo, list]() {
+                auto *it = list->currentItem();
+                if (!it || it->data(Qt::UserRole + 7).toInt() != 2) return;
+                const auto p = lyra::rig::registry::rig(
+                    lyra::rig::registry::rigIdForMac(
+                        it->data(Qt::UserRole + 1).toString()));
+                const int i = p.isValid() ? audCombo->findData(p.audioRoute) : -1;
+                QSignalBlocker b(audCombo);
+                audCombo->setCurrentIndex(i < 0 ? 0 : i);
+            };
+            connect(list, &QListWidget::currentItemChanged, audCombo, loadRoute);
+            if (engine_)
+                connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged,
+                        audCombo, loadRoute);
             hwRow->addWidget(audCombo);
 
             // "Open at startup" was retired 2026-09-06: it wrote a separate

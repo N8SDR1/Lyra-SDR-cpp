@@ -576,6 +576,7 @@ qt_add_qml_module(lyra
         src/qml/LyraSpinBox.qml
         src/qml/LyraComboBox.qml
         src/qml/LyraHoverHelp.qml
+        src/qml/DevicePicker.qml
         src/qml/PanadapterPanel.qml
         src/qml/Rx2PanadapterPanel.qml
         src/qml/TuningPanel.qml

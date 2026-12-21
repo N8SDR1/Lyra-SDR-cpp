@@ -172,6 +172,9 @@ class WdspEngine : public QObject {
     Q_PROPERTY(bool   monEnabled  READ monEnabled  NOTIFY monEnabledChanged)
     Q_PROPERTY(double monVolume   READ monVolume   NOTIFY monVolumeChanged)
     Q_PROPERTY(int    audioDeviceIndex READ audioDeviceIndex NOTIFY audioDeviceChanged)
+    // Where MON TX plays: 0 = same as the receive output, 1 = the radio's
+    // own jack, 2.. = a PC device (monitorOutputs()).
+    Q_PROPERTY(int    monitorOutputIndex READ monitorOutputIndex NOTIFY audioDeviceChanged)
     // Panadapter frequency span (Hz) = the IQ sample rate DIVIDED BY the
     // zoom factor — the displayed bandwidth, centred on the RX1 DDC freq.
     // Used by the QML frequency scale / drag-pan / cursor readout, which
@@ -874,13 +877,15 @@ public:
                                          double edgeOffsetHz) const;
     Q_INVOKABLE QStringList audioOutputDevices() const;
     Q_INVOKABLE void setAudioOutputDevice(int index);
+    Q_INVOKABLE QStringList monitorOutputs() const;
+    int              monitorOutputIndex() const;
+    Q_INVOKABLE void setMonitorOutput(int index);
 
-    // P2 "radio speaker" audio return (ANAN G2 on-radio amp): when
-    // set, dispatchAudioFrame hands each final stereo int16 block to
-    // this sink ON THE RX FEEDER THREAD (= the P2 session thread
-    // while a Saturn is the live radio — the sink may drive the
-    // session socket directly).  The P2 bridge sets it around a
-    // session whose profile audioRoute is "radio"; empty clears.
+    // P2 radio's own headphone / speaker output.  The P2 bridge sets it
+    // for as long as a radio is open; empty clears.  Receive audio goes
+    // to it while output index 0 is selected, and the TX monitor while it
+    // is routed there.  Called on the RX feeder thread or the TX pump
+    // thread, so the sink must be thread-safe.
     void setRadioAudioSink(
         std::function<void(const qint16 *lr, int nframes)> sink);
     // Lyra-to-Lyra desk tee. Pre-volume receiver audio (doubles,
@@ -1080,6 +1085,9 @@ signals:
     void monEnabledChanged();
     void monVolumeChanged();
     void audioDeviceChanged();
+    // The operator picked an output while a P2 radio is open (true = the
+    // radio's own jack).  The bridge saves it for that radio.
+    void radioOutputPicked(bool radio);
     void vac1Changed();   // #158 — VAC1 enable / device / RX gain
     void vac2Changed();   // #103 — VAC2 enable / device / RX gain
     void zoomChanged();
@@ -1180,6 +1188,13 @@ private:
     // monitorRing_).  Plays one mono monitor block straight to the radio
     // speaker / PC sound card / TCI.  Called only from txMonitorTapCb.
     void playMonitorDirect(const double *mono, int n);
+    // Where the monitor plays right now.  Same = in place of the receive
+    // audio; Radio / Pc = on its own output.
+    enum class MonRoute : int { Same = 0, Radio = 1, Pc = 2 };
+    void pushMonitorPc(const qint16 *lr, int n);
+    // Work out monRoute_ and start / stop the monitor's own PC output.
+    void syncMonitorOutput(bool audioUp);
+    void stopMonitorPc();
     // Push the current mode_/bw_ to WDSP (SetRXAMode + RXASetPassband).
     // No-op when the channel isn't open (applied on the next openRx1).
     void applyModeFilter();
@@ -1710,6 +1725,15 @@ private:
     std::atomic<long long> lastDispatchUs_{0};
     std::atomic<bool>      monDirect_{false};
     std::vector<qint16>    monDirectPcm_;
+    std::vector<qint16>    monSepPcm_;        // audio-thread scratch
+    QString                monOutPref_;       // "" / "radio" / "pc:<device>"
+    std::atomic<int>       monRoute_{0};      // MonRoute
+    std::atomic<bool>      radioLive_{false}; // radioSink_ is set
+    std::mutex             monPcMtx_;         // guards the four below
+    AudioRing             *monPcRing_ = nullptr;
+    QAudioSink            *monPcSink_ = nullptr;
+    long long              monPcLastUs_ = 0;
+    QString                monPcDevice_;      // device monPcSink_ is on
 };
 
 } // namespace lyra::dsp

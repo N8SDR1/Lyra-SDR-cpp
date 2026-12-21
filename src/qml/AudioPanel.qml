@@ -411,14 +411,14 @@ Rectangle {
                 }
                 LyraHoverHelp {
                     title: qsTr("MON TX")
-                    text: qsTr("Hear your processed TX on your selected audio output. Slider sets level.")
+                    text: qsTr("Hear your processed TX while you transmit. Mon Out picks where it plays; the slider sets the level.")
                     hovered: monBtn.hovered
                 }
             }
             LyraSlider {
                 id: monSlider
                 helpTitle: qsTr("MON TX")
-                helpText: qsTr("Hear your processed TX on your selected audio output. Slider sets level.")
+                helpText: qsTr("Hear your processed TX while you transmit. Mon Out picks where it plays; the slider sets the level.")
                 Layout.preferredWidth: 72
                 from: 0.0; to: 1.0
                 enabled: WdspEngine.monEnabled
@@ -439,99 +439,39 @@ Rectangle {
                 color: WdspEngine.monEnabled ? root.cText : root.cDim
                 font.family: "Consolas"; Layout.preferredWidth: 48
             }
+            // Where MON TX plays; follows the receive output unless set.
+            DevicePicker {
+                text: qsTr("Mon Out")
+                implicitWidth: 60
+                heading: qsTr("TX monitor output")
+                current: WdspEngine.monitorOutputIndex
+                highlight: WdspEngine.monitorOutputIndex > 0
+                onOpening: choices = WdspEngine.monitorOutputs()
+                onPicked: (i) => WdspEngine.setMonitorOutput(i)
+                helpText: {
+                    var i = WdspEngine.monitorOutputIndex
+                    return qsTr("MON TX plays on: ")
+                         + (WdspEngine.monitorOutputs()[i] || "?")
+                         + qsTr(". Receive audio is not affected.")
+                }
+            }
 
             Item { Layout.fillWidth: true }
 
-            // #164 — inline output-device quick-switch (HL2 jack <-> PC
-            // devices), one click, no Settings trip.  Reads the same list +
-            // setter the Settings -> Audio combo uses (audioOutputDevices() /
-            // setAudioOutputDevice / audioDeviceIndex; index 0 = HL2 jack).
-            // Full setup (host API, exclusive, VAC) stays in Settings.
-            Button {
-                id: outBtn
-                text: qsTr("Out")
-                implicitWidth: 46; implicitHeight: 24
-                onClicked: outPopup.open()
-                background: Rectangle { radius: 3; color: "#161e28"
-                    border.color: "#2a3a4a" }
-                contentItem: Text { text: outBtn.text; color: root.cText
-                    font.pixelSize: 12
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    clip: true }
-                LyraHoverHelp {
-                    title: qsTr("Out")
-                    text: {
-                        var d = WdspEngine.audioOutputDevices()
-                        var i = WdspEngine.audioDeviceIndex
-                        return qsTr("Out: ")
-                             + ((i >= 0 && i < d.length) ? d[i] : "?")
-                             + qsTr(" — click to switch (Settings → Audio).")
-                    }
-                    hovered: outBtn.hovered
-                }
-                // #164 — styled list popup: a titled dark panel with one row
-                // per device, the current one ▶-marked / accented, hover
-                // highlight, and an as-needed scrollbar.  Reads the same
-                // audioOutputDevices()/audioDeviceIndex/setAudioOutputDevice
-                // the Settings → Audio combo uses.
-                Popup {
-                    id: outPopup
-                    // Render as its own top-level window so the list ISN'T
-                    // clipped to the short AudioPanel QQuickWidget (which cut
-                    // the list off at the panel bottom with no way to scroll).
-                    popupType: (typeof Prefs !== "undefined" && Prefs.popupsInPanel) ? Popup.Item : Popup.Window
-                    x: outBtn.width - width
-                    y: outBtn.height + 2
-                    width: 248
-                    padding: 1
-                    focus: true
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-                    onAboutToShow: outList.model = WdspEngine.audioOutputDevices()
-                    background: Rectangle { color: "#0d141b"
-                        border.color: root.cAccent; radius: 4 }
-                    contentItem: ColumnLayout {
-                        spacing: 0
-                        Label {
-                            Layout.fillWidth: true
-                            text: qsTr("Output device")
-                            color: root.cAccent; font.bold: true; font.pixelSize: 11
-                            leftPadding: 8; topPadding: 5; bottomPadding: 5
-                            background: Rectangle { color: "#11202b" }
-                        }
-                        ListView {
-                            id: outList
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(count * 26, 8 * 26)
-                            clip: true
-                            model: WdspEngine.audioOutputDevices()
-                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                            delegate: ItemDelegate {
-                                id: devDel
-                                width: outList.width
-                                height: 26
-                                onClicked: {
-                                    WdspEngine.setAudioOutputDevice(index)
-                                    outPopup.close()
-                                }
-                                contentItem: Text {
-                                    text: (index === WdspEngine.audioDeviceIndex
-                                           ? "▶  " : "      ") + modelData
-                                    color: index === WdspEngine.audioDeviceIndex
-                                           ? root.cAccent : root.cText
-                                    font.pixelSize: 12
-                                    font.bold: index === WdspEngine.audioDeviceIndex
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                                background: Rectangle {
-                                    color: index === WdspEngine.audioDeviceIndex ? "#13222c"
-                                           : (devDel.hovered ? "#162230" : "transparent")
-                                }
-                            }
-                        }
-                    }
+            // Receive output, one click (also Settings → Audio).  Index 0
+            // is the radio's own jack.
+            DevicePicker {
+                text: qsTr("RX Out")
+                implicitWidth: 56
+                heading: qsTr("Receive output")
+                current: WdspEngine.audioDeviceIndex
+                onOpening: choices = WdspEngine.audioOutputDevices()
+                onPicked: (i) => WdspEngine.setAudioOutputDevice(i)
+                helpText: {
+                    var i = WdspEngine.audioDeviceIndex
+                    return qsTr("Receive audio plays on: ")
+                         + (WdspEngine.audioOutputDevices()[i] || "?")
+                         + qsTr(". Click to switch.")
                 }
             }
         }

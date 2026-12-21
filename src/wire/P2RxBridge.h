@@ -215,6 +215,9 @@ public slots:
               const QString &boardName = QString());
     // Tear down (HP run=0) and release the radio's controller lease.
     void close();
+    // Receive audio for the open radio: "radio" = its own headphone /
+    // speaker jack, "pc" = PC device, "global" = Settings -> Audio.
+    void applyAudioRoute(const QString &route);
     void setRxAttenuationDb(int db);
     void setAutoStep(bool on);
     void setDdcAdc(int adc);

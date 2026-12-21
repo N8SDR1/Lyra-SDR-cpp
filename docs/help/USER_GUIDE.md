@@ -1319,7 +1319,7 @@ Flash **P2** (Brick FPGA help: **Anton (linoobs)** on Discord). Details below.
 **If something's off:** no radio found → check the **wired** cable + power;
 **Open says Protocol 1 ANAN** → that row is a Brick/ANAN still on P1 — flash
 P2, then Open the Protocol 2 row (see [Supported radios](#supported-radios));
-no audio → check the **Out** device and **Volume**; can't transmit → see
+no audio → check the **RX Out** device and **Volume**; can't transmit → see
 [First voice setup](#first-voice-setup-ssb--am--fm).
 
 ---
@@ -2616,11 +2616,12 @@ laid out in old Lyra's three-row arrangement:
   but before** the radio's corrective ALC and TX bandpass — so it shows what
   your *processing* is doing, not the exact transmitted envelope. MON TX does
   nothing on receive, and in **DIGU / DIGL / CW** (rack bypassed / no mic
-  audio) there's nothing to monitor. The monitor follows wherever your RX audio
-  goes — the **selected output device** (the **Out** picker: HL2 jack, PC sound card, or Radio speaker), and,
-  when enabled, a **VAC** PC device **and** your **TCI** clients — all from the
-  single MON TX toggle (matching the reference's monitor routing).
-- **Auto / Step · Out** — on Hermes Lite 2, **Auto** is Auto-LNA (PGA),
+  audio) there's nothing to monitor. **Mon Out** picks where it plays:
+  **Same as receive audio** (the default), the radio's own headphone jack, or
+  any PC device. It moves only the monitor, never your receive audio, and the
+  button turns orange when it is set to its own output. When enabled, a **VAC**
+  PC device and your **TCI** clients get the monitor too.
+- **Auto / Step · RX Out** — on Hermes Lite 2, **Auto** is Auto-LNA (PGA),
   remembered per amateur band and per Xvtr chip (lit = on). HF defaults
   on; a transverter chip defaults off so 20 m Auto does not follow you
   onto 2 m and overwrite that chip’s LNA. Manual: click Auto off, then
@@ -2630,10 +2631,11 @@ laid out in old Lyra's three-row arrangement:
   confirmed ADC clip → ATT **+3 dB** (cap 31); when the band clears, ATT
   **−1 dB** toward 0, frozen while transmitting. Turning it off leaves
   the pad where it settled. Hold / Undo knobs in **Settings → Hardware**
-  are shared. **Out** is a live output-device quick switch: click it for a
-  pop-up list of the **HL2 audio jack** + your **PC output devices** (the
-  current one marked), and pick one to move RX audio — and the monitor — there
-  live. The full audio setup (host API, exclusive mode, VAC) still lives in
+  are shared. **RX Out** is a live output-device quick switch: click it for a
+  pop-up list of the radio's own jack (**HL2 audio jack**, or **Radio
+  headphones / speaker** on Protocol 2) + your **PC output devices** (the
+  current one marked), and pick one to move all receive audio there live. The
+  monitor moves with it unless **Mon Out** is set. The full audio setup (host API, exclusive mode, VAC) still lives in
   **[Settings → Audio](#settings--audio)**.
 
 **Row 2 — DSP toggles + AGC**
@@ -2822,7 +2824,7 @@ between them (see *Multiple radios & switching rigs*).
 - Feed RX audio to WSJT-X / FLDigi / a recorder → **PC sound device via
   VAC**, or **TCI** if the app speaks it (see *Digital modes* below).
 
-**ASIO for VAC (test stage, v0.25.41).** Qt speaker **Out** is still
+**ASIO for VAC (test stage, v0.25.41).** Qt speaker **RX Out** is still
 ordinary Windows audio (WASAPI), and the HL2 jack is still the codec
 path. VAC1 / VAC2 can optionally open an **ASIO** driver (full duplex
 on one device: mic in + RX out) after you tick **Enable ASIO devices
@@ -2841,7 +2843,7 @@ get right.
 
 ### Where the controls are
 
-On the **Audio panel**, top "LEVELS" row: **Out** is the output-device
+On the **Audio panel**, top "LEVELS" row: **RX Out** is the output-device
 quick-switch — click it for a drop-down of every output (the HL2 jack is
 always first; the active one is marked). **Vol** is listening volume,
 **AF** is pre-volume makeup gain (0…+40 dB, for when everything is too
@@ -2853,7 +2855,7 @@ plus the Virtual Audio Cable (VAC1) options.
 
 1. Plug headphones or powered speakers into the **PHONES jack on the
    Hermes Lite 2**.
-2. Click **Out** on the Audio panel and choose **HL2 audio jack** (the
+2. Click **RX Out** on the Audio panel and choose **HL2 audio jack** (the
    first entry). *(Or Settings → Audio → output device.)*
 3. Bring **Vol** up; if it's still quiet, add a few dB on **AF**.
 
@@ -2862,7 +2864,7 @@ path we recommend unless you specifically need PC audio.
 
 ### PC sound device
 
-1. Click **Out** (or open **Settings → Audio**).
+1. Click **RX Out** (or open **Settings → Audio**).
 2. Pick your PC output — speakers, USB headset, or interface.
 3. Set **Vol** to taste.
 
@@ -2944,30 +2946,32 @@ switching profiles switches the whole VAC setup with them.
 ### Radio speaker (Protocol 2)
 
 On a Protocol 2 radio (Brick, ANAN), receive audio can play out the
-radio's own PHONES / speaker jack instead of the PC. **Settings →
-Hardware → Radio**, select the radio's row, set **Audio** to **Radio
-speaker**, then **Stop** and **Start** the radio. The PC output goes
-quiet so the audio is not doubled. **MON TX** follows it. Ride the level
-with **Vol**. If you also feed a VAC or a PC output into the same mixer,
+radio's own PHONES / speaker jack instead of the PC. With the radio
+running, click **RX Out** on the Audio panel and pick **Radio headphones /
+speaker**. It switches at once, the PC output goes quiet so the audio is not
+doubled, and Lyra remembers it for that radio. (**Settings → Hardware →
+Radio → Audio** is the same setting.) **MON TX** follows it unless you set
+**Mon Out**. Ride the level with **Vol**. If you also feed a VAC or a PC output into the same mixer,
 pick only one path, or you will hear an echo.
 
 ### Hearing your own transmit
 
 On the Audio panel, **MON TX** monitors your own processed TX audio (set
 the level with the **Monitor** slider) so you can hear exactly what you're
-sending. It plays wherever your receive audio goes: the selected **Out**
-device (HL2 jack, PC sound card, or Radio speaker), plus VAC and TCI when
-those are on. For CW, **CW MON** sets the gateware
+sending. It plays wherever your receive audio goes, plus VAC and TCI when
+those are on. To hear yourself somewhere else, for example receive on the
+speakers and yourself in headphones, click **Mon Out** and pick the radio's
+jack or a PC device. For CW, **CW MON** sets the gateware
 sidetone level (separate from MON TX).
 
 ### If something's wrong
 
 - **No audio:** check **MUTE** is off and **Vol** is up; confirm the right
-  device under **Out** (the marked entry is active); on the HL2 jack make
+  device under **RX Out** (the marked entry is active); on the HL2 jack make
   sure the plug is in the *radio's* jack.
 - **Too quiet at full Vol:** add gain on **AF**.
 - **Clicks/dropouts on a PC device:** that's the two-clock bridge under
-  load — try a different backend of the same device under **Out**, close
+  load — try a different backend of the same device under **RX Out**, close
   heavy audio apps, or switch to the HL2 jack (which avoids it entirely).
 - **One side only:** centre the **Bal** slider.
 - **A digital app can't hear the radio:** *TCI* — confirm the TCI server is
@@ -3170,7 +3174,7 @@ Works on any HL2 or HL2+.
    - **Input device** = that same Windows microphone (the headset **mic**,
      not the speakers, not `(none)`)
    - **Output device** = **`(none)`** for a USB headset used as a mic
-     (RX already goes through **Out**; do not pick the headset twice)
+     (RX already goes through **RX Out**; do not pick the headset twice)
    - tick **Combine input (mono)** if the headset is stereo
 5. Dummy load. **Enable PA** / Drive above 0. USB or LSB. Click **MOX**
    and talk — watch the **MIC** meter (not watts) move. No movement →
@@ -3178,7 +3182,7 @@ Works on any HL2 or HL2+.
    **Monitor**; you should hear yourself in the headset.
 
 **USB headset, no virtual cable (VB-CABLE not required).** One device for
-listen and talk: **Out** = headset speakers, VAC1 **Input** = headset
+listen and talk: **RX Out** = headset speakers, VAC1 **Input** = headset
 mic, VAC1 **Output** = `(none)`. You do **not** need a virtual cable
 for this.
 
@@ -5673,7 +5677,7 @@ Audio. Recalling a pre-VAC2 profile leaves VAC2 off.
 
 ### ASIO for VAC (test stage)
 
-**v0.25.41.** Optional. Default **off**. Qt **Out** and the HL2 jack do
+**v0.25.41.** Optional. Default **off**. Qt **RX Out** and the HL2 jack do
 not switch to ASIO.
 
 1. Settings → Audio → **Enable ASIO devices for VAC**, then **restart**.
