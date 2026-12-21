@@ -5167,7 +5167,9 @@ void WdspEngine::playMonitorDirect(const double *mono, int n)
                       || (route == MonRoute::Same && hl2Out_);
     if (n <= 0) return;
     const double mv  = monVolume_.load(std::memory_order_relaxed);
-    const double gain = mv * (toRadio ? kHl2OutAtten : 1.0);
+    const double jackPad = radioLive_.load(std::memory_order_relaxed)
+                               ? 1.0 : kHl2OutAtten;
+    const double gain = mv * (toRadio ? jackPad : 1.0);
     if (static_cast<int>(monDirectPcm_.size()) != 2 * n)
         monDirectPcm_.assign(static_cast<size_t>(2 * n), 0);
     for (int i = 0; i < n; ++i) {
@@ -5701,8 +5703,11 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         (m_manual || m_tx)
             ? 0.0
             : posToGain(volume_.load(std::memory_order_relaxed));
+    // Tame the hotter AK4951 output.  A P2 radio's jack gets full level.
+    const double jackPad = radioLive_.load(std::memory_order_relaxed)
+                               ? 1.0 : kHl2OutAtten;
     if (hl2Out_) {
-        gain *= kHl2OutAtten;   // tame the hotter AK4951 output
+        gain *= jackPad;
     }
     // Stereo balance (−1 left … +1 right): attenuate the opposite
     // channel.  1.0 each at centre.  Applied as the very last stage.
@@ -5713,7 +5718,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     // monScratch_): Monitor volume + the same HL2-jack attenuation the RX
     // path uses.  BIN/balance are skipped below (mono self-monitor).
     const double monGain = monVolume_.load(std::memory_order_relaxed)
-                         * (hl2Out_ ? kHl2OutAtten : 1.0);
+                         * (hl2Out_ ? jackPad : 1.0);
     // With its own output, the monitor leaves this stream alone (receive
     // audio stays muted by the TX gate) and is played further down.
     const auto monRoute = static_cast<MonRoute>(
@@ -5738,7 +5743,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
             const double gR = (m2 || m_tx)
                 ? 0.0
                 : posToGain(volumeRx2_.load(std::memory_order_relaxed));
-            const double hl2 = hl2Out_ ? kHl2OutAtten : 1.0;
+            const double hl2 = hl2Out_ ? jackPad : 1.0;
             l = audio[static_cast<size_t>(2 * f + 0)] * gL * hl2 * lBal;
             r = audio[static_cast<size_t>(2 * f + 1)] * gR * hl2 * rBal;
         } else {
@@ -5769,7 +5774,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     }
     if (monApart) {
         const double g = monVolume_.load(std::memory_order_relaxed)
-            * (monRoute == MonRoute::Radio ? kHl2OutAtten : 1.0);
+            * (monRoute == MonRoute::Radio ? jackPad : 1.0);
         monSepPcm_.resize(static_cast<size_t>(2 * nframes));
         for (int f = 0; f < nframes; ++f) {
             const double m = std::clamp(
