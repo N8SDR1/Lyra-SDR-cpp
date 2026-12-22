@@ -650,6 +650,8 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
         s.value(QStringLiteral("audio/monVolume"), 0.5).toDouble(), 0.0, 1.0),
         std::memory_order_relaxed);
     monOutPref_ = s.value(QStringLiteral("audio/monOutput")).toString();
+    monFinished_.store(s.value(QStringLiteral("audio/monSource")).toString()
+                           != QLatin1String("mic"), std::memory_order_relaxed);
     // #2 — one-time relocate the legacy flat audio-route keys onto the
     // active rig, then read them per-rig (audioOutputKey/audioDeviceKey).
     lyra::rig::migrate::migrateKeyToActiveRig(QStringLiteral("audio/deviceName"));
@@ -1376,6 +1378,10 @@ bool WdspEngine::openRx1()
         // inside SetAAudioMixState's open_mixer below).  WdspEngine
         // outlives AAMix (destroyed in closeRx1 before the dtor).
         g_aamixOutboundSelf = this;
+        // TX monitor taps.  Here, not with the VAC: MON TX must work with
+        // every VAC switched off.
+        lyra::wire::SendpTxMonitorTap(&WdspEngine::txMonitorTapCb);
+        lyra::wire::SendpTxOutMonitorTap(&WdspEngine::txOutMonitorTapCb);
         aaMix_ = (lyra::wire::AAMIX) lyra::wire::create_aamix(
             /*id*/             0,
             /*outbound_id*/    0,
@@ -1789,7 +1795,6 @@ void WdspEngine::rebuildVac(int id)
     // audio from rmatchIN when the mic source is "PC Soundcard (VAC1)"
     // (use_vac_audio).  Idempotent (just stores the fn ptr).
     SendpInboundVacTxAudio(&WdspEngine::vacInboundCb);
-    SendpTxMonitorTap(&WdspEngine::txMonitorTapCb);   // #90 post-rack TX-monitor tap
 
     // Silence block for the mixer's TX-monitor input (stream 2) — sized to
     // the same audio block the RX tee feeds (2*outSize_ doubles).  Assigned
@@ -5103,6 +5108,41 @@ long long monNowUs() {
 }
 } // namespace
 
+void WdspEngine::setMonitorFinished(bool on)
+{
+    if (monFinished_.exchange(on, std::memory_order_relaxed) == on) return;
+    QSettings().setValue(QStringLiteral("audio/monSource"),
+                         on ? QStringLiteral("air") : QStringLiteral("mic"));
+    emit audioDeviceChanged();
+}
+
+// The finished signal is plain audio only on SSB and digital.  AM / FM would
+// need demodulating and CW is a silent carrier; a test tone would blast the
+// headphones.  All of those keep the mic tap.
+bool WdspEngine::monitorFromFinished() const
+{
+    if (!monFinished_.load(std::memory_order_relaxed)
+        || monTestTone_.load(std::memory_order_relaxed))
+        return false;
+    const int m = monTxMode_.load(std::memory_order_relaxed);
+    return m == 0 || m == 1 || m == 7 || m == 9;   // LSB USB DIGU DIGL
+}
+
+// Finished-signal tap (after mic gain, leveler, filter and ALC).  Same thread
+// and lifetime rules as txMonitorTapCb.  NEVER writes buff: it is the block
+// that goes to the radio.
+void WdspEngine::txOutMonitorTapCb(int nsamples, int rate, const double *buff)
+{
+    WdspEngine *self = g_aamixOutboundSelf;
+    if (self == nullptr || buff == nullptr || nsamples <= 0) return;
+    if (!self->monEnabled_.load(std::memory_order_relaxed)
+        || !self->monitorFromFinished())
+        return;
+    double mono[lyra::dsp::TxAudioTap::kMaxFrames];
+    const int n = self->txAudioTap_.process(buff, nsamples, rate, mono);
+    if (n > 0) self->takeMonitorBlock(mono, n);
+}
+
 // #90 TX-monitor tap — registered via SendpTxMonitorTap.  Runs on the cm_main
 // TX pump thread (xcmaster case 1) at the mic block rate, on the post-rack mic
 // (== the fexchange0 input, "what you sound like").  READ-ONLY: copies the
@@ -5123,6 +5163,7 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     if (!self->monEnabled_.load(std::memory_order_relaxed)) {
         return;
     }
+    if (self->monitorFromFinished()) return;   // the other tap feeds it
     // Stack scratch sized to the mic block (xcm_insize, typ. <= 1024).  Clamp
     // rather than ever allocate on the real-time TX thread.
     constexpr int kMaxMono = 4096;
@@ -5131,27 +5172,32 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     for (int i = 0; i < nsamples; ++i) {
         mono[i] = buff[2 * i];
     }
+    self->takeMonitorBlock(mono, nsamples);
+}
+
+void WdspEngine::takeMonitorBlock(const double *mono, int nsamples)
+{
     // Keyed with no receive audio arriving: Protocol 2 radios stop the
     // receive stream while transmitting, so the audio output never runs and
     // the ring would only fill (then spill as a blip at unkey).  Play the
     // monitor from here instead, clocked by the transmit side.  The HL2
     // keeps receiving through TX, so it never takes this path.
-    const bool keyed = self->txMuted_.load(std::memory_order_relaxed);
+    const bool keyed = txMuted_.load(std::memory_order_relaxed);
     const bool rxIdle =
-        monNowUs() - self->lastDispatchUs_.load(std::memory_order_relaxed)
+        monNowUs() - lastDispatchUs_.load(std::memory_order_relaxed)
         > kMonDirectIdleUs;
     if (keyed && rxIdle) {
-        if (!self->monDirect_.exchange(true, std::memory_order_relaxed)) {
-            self->monitorRing_.clear();   // drop the pre-switch fill
+        if (!monDirect_.exchange(true, std::memory_order_relaxed)) {
+            monitorRing_.clear();   // drop the pre-switch fill
             qInfo("[mon] receive audio idle while keyed: monitor plays "
                   "from the transmit side");
         }
-        self->playMonitorDirect(mono, nsamples);
+        playMonitorDirect(mono, nsamples);
         return;
     }
-    if (self->monDirect_.exchange(false, std::memory_order_relaxed))
-        self->monitorRing_.clear();
-    self->monitorRing_.push(mono, static_cast<std::size_t>(nsamples));
+    if (monDirect_.exchange(false, std::memory_order_relaxed))
+        monitorRing_.clear();
+    monitorRing_.push(mono, static_cast<std::size_t>(nsamples));
 }
 
 // Keyed monitor, played from the transmit side (see txMonitorTapCb).  Same

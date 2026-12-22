@@ -2610,13 +2610,21 @@ laid out in old Lyra's three-row arrangement:
   on, it pans **RX1 vs RX2** (left vs right); centre = both equal and
   snaps to dead-centre so it's easy to recentre.
 - **MON TX · Monitor** — *hear yourself transmit.* With **MON TX** on, while
-  you're keyed up Lyra plays your own **post-rack** TX audio (Speech → EQ →
-  Combinator → Plating) in place of the auto-muted receiver. The **Monitor**
-  slider rides its level (dB beside it). It's your voice **through the DSP rack
-  but before** the radio's corrective ALC and TX bandpass — so it shows what
-  your *processing* is doing, not the exact transmitted envelope. MON TX does
-  nothing on receive, and in **DIGU / DIGL / CW** (rack bypassed / no mic
-  audio) there's nothing to monitor. **Mon Out** picks where it plays:
+  you're keyed up Lyra plays your own TX audio in place of the auto-muted
+  receiver. The **Monitor** slider rides its level (dB beside it).
+  **Settings → Audio → TX monitor hears** picks what you listen to:
+  - **Transmitted audio (short delay)** — the default. The finished audio
+    Lyra sends to the radio: DSP rack, mic gain, leveler, TX filter and ALC.
+    You hear yourself about a tenth of a second late. It cannot show what
+    happens after that, in the radio, amplifier or antenna; for that, use a
+    second receiver.
+  - **Mic after the DSP rack (no delay)** — Speech → EQ → Combinator →
+    Plating only. Quieter, but easier to talk through.
+
+  Transmitted audio works on SSB and digital modes. AM, FM and CW use the
+  mic, and TUN and two-tone are not played. MON TX does nothing on receive.
+  Start with **Monitor** low: the transmitted audio is louder than the mic.
+  **Mon Out** picks where it plays:
   **Same as receive audio** (the default), the radio's own headphone jack, or
   any PC device. It moves only the monitor, never your receive audio, and the
   button turns orange when it is set to its own output. When enabled, a **VAC**

@@ -41,6 +41,7 @@
 #include <thread>
 #include <vector>
 
+#include "dsp/TxAudioTap.h"    // finished TX signal -> monitor audio
 #include "dsp/MonitorRing.h"   // #90 — TX-monitor SPSC ring (value member)
 #include "dsp/CwDecoder.h"     // #173 CW-5a — RX CW decoder (value member)
 #include "dsp/deepfist/NeuralCwDecoder.h" // DeepFist neural CW decoder (2nd engine)
@@ -880,6 +881,22 @@ public:
     Q_INVOKABLE QStringList monitorOutputs() const;
     int              monitorOutputIndex() const;
     Q_INVOKABLE void setMonitorOutput(int index);
+    // What MON TX listens to.  true = the finished transmit audio (mic gain,
+    // leveler, filter and ALC included, about 0.1 s late); false = the mic
+    // after the rack, without that delay.  SSB / digital only; other modes
+    // always use the mic.
+    bool monitorFinished() const {
+        return monFinished_.load(std::memory_order_relaxed);
+    }
+    void setMonitorFinished(bool on);
+    // Told by the TX control: the modulator's mode, and whether it is
+    // sending a test tone or CW carrier instead of the operator's audio.
+    void setMonitorTxMode(int txaMode) {
+        monTxMode_.store(txaMode, std::memory_order_relaxed);
+    }
+    void setMonitorTestTone(bool on) {
+        monTestTone_.store(on, std::memory_order_relaxed);
+    }
 
     // P2 radio's own headphone / speaker output.  The P2 bridge sets it
     // for as long as a radio is open; empty clears.  Receive audio goes
@@ -1183,6 +1200,12 @@ private:
     // the mono I-lane into monitorRing_ (Stage 2).  dispatchAudioFrame
     // drains the ring onto the jack when MOX + MON (Stage 3).
     static void txMonitorTapCb(int nsamples, double *buff);
+    // READ-ONLY tap on the finished transmit signal, same thread.  Exactly
+    // one of the two taps feeds the monitor: see monitorFromFinished().
+    static void txOutMonitorTapCb(int nsamples, int rate, const double *buff);
+    bool monitorFromFinished() const;
+    // One 48 kHz mono monitor block from whichever tap is in use.
+    void takeMonitorBlock(const double *mono, int n);
     // Keyed monitor when receive audio has stopped (Protocol 2 radios stop
     // delivering receive blocks while transmitting, so nothing drains
     // monitorRing_).  Plays one mono monitor block straight to the radio
@@ -1725,6 +1748,12 @@ private:
     std::atomic<long long> lastDispatchUs_{0};
     std::atomic<bool>      monDirect_{false};
     std::vector<qint16>    monDirectPcm_;
+    // What MON TX listens to: the finished transmit audio, or the mic after
+    // the rack (no delay).
+    std::atomic<bool>      monFinished_{true};
+    std::atomic<int>       monTxMode_{1};        // WDSP TXA mode (1 = USB)
+    std::atomic<bool>      monTestTone_{false};  // TUN / two-tone / CW carrier
+    lyra::dsp::TxAudioTap  txAudioTap_;          // TX pump thread only
     std::vector<qint16>    monSepPcm_;        // audio-thread scratch
     QString                monOutPref_;       // "" / "radio" / "pc:<device>"
     std::atomic<int>       monRoute_{0};      // MonRoute

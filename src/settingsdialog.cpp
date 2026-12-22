@@ -542,6 +542,28 @@ QWidget *SettingsDialog::buildAudioTab() {
     connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged, monCombo, loadMon);
     form->addRow(tr("TX monitor output"), monCombo);
 
+    // What the TX monitor listens to.
+    auto *monSrc = new QComboBox(page);
+    monSrc->addItem(tr("Transmitted audio (short delay)"), true);
+    monSrc->addItem(tr("Mic after the DSP rack (no delay)"), false);
+    monSrc->setToolTip(tr(
+        "Transmitted audio is what Lyra sends to the radio: after mic gain, "
+        "leveler, TX filter and ALC.  You hear yourself about a tenth of a "
+        "second late.  Mic after the DSP rack has no such delay but leaves "
+        "those stages out, so it is quieter.\n\nTransmitted audio works on "
+        "SSB and digital; other modes use the mic."));
+    auto loadSrc = [this, monSrc]() {
+        if (!engine_) return;
+        QSignalBlocker b(monSrc);
+        monSrc->setCurrentIndex(monSrc->findData(engine_->monitorFinished()));
+    };
+    loadSrc();
+    connect(monSrc, &QComboBox::activated, engine_, [this, monSrc](int idx) {
+        engine_->setMonitorFinished(monSrc->itemData(idx).toBool());
+    });
+    connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged, monSrc, loadSrc);
+    form->addRow(tr("TX monitor hears"), monSrc);
+
     auto *note = new QLabel(
         tr("The first entry plays out the radio's own headphone / speaker "
            "jack.  Choose a PC device to use the computer's sound card "

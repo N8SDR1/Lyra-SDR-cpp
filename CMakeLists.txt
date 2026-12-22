@@ -1346,3 +1346,12 @@ set_target_properties(test_profile_rack PROPERTIES AUTOMOC ON)
 if(MSVC)
     target_compile_options(test_profile_rack PRIVATE /utf-8 /Zc:preprocessor)
 endif()
+
+# TX monitor copy of the finished transmit signal: input untouched, level,
+# aliasing, stale block.  No Qt.
+add_executable(test_tx_audio_tap EXCLUDE_FROM_ALL scratch/test_tx_audio_tap.cpp
+    src/dsp/TxAudioTap.h)
+target_include_directories(test_tx_audio_tap PRIVATE src)
+if(MSVC)
+    target_compile_options(test_tx_audio_tap PRIVATE /utf-8 /Zc:preprocessor)
+endif()

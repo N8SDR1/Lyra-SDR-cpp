@@ -483,6 +483,11 @@ void xcmaster (int stream)
 			if (pcm->TxMonitorTap)
 				(*pcm->TxMonitorTap)(pcm->xcm_insize[stream], pcm->in[stream]);
 			fexchange0 (chid (stream, 0), pcm->in[stream], pcm->xmtr[tx].out[0], &error);			// dsp
+		// Finished-signal monitor tap.  READ-ONLY (const): this buffer is
+		// what goes to the radio below.
+		if (pcm->TxOutMonitorTap)
+			(*pcm->TxOutMonitorTap)(pcm->xmtr[tx].ch_outsize, pcm->xmtr[tx].ch_outrate,
+				pcm->xmtr[tx].out[0]);
 		// WriteAudio(10.0, pcm->xmtr[tx].ch_outrate, pcm->xmtr[tx].ch_outsize, pcm->xmtr[tx].out[0], 3);
 		// DEFERRED [sidetone — CW v0.2.2]:
 		//   xsidetone(tx);
@@ -579,6 +584,12 @@ void SendpTxEqProcessor (void (*Process)(int nsamples, double* buff))
 void SendpTxMonitorTap (void (*Tap)(int nsamples, double* buff))			// #90
 {
 	pcm->TxMonitorTap = Tap;
+}
+
+PORT
+void SendpTxOutMonitorTap (void (*Tap)(int nsamples, int rate, const double* buff))
+{
+	pcm->TxOutMonitorTap = Tap;
 }
 
 PORT

@@ -1943,7 +1943,8 @@ int main(int argc, char *argv[])
                         // XmitBit do the gating; this is now vestigial,
                         // but the FSM still calls it so keep it a no-op.
                     },
-                    .setMode = [txf, pushTxFilter](int wdspMode) {
+                    .setMode = [txf, pushTxFilter, wdspEngine](int wdspMode) {
+                        wdspEngine->setMonitorTxMode(wdspMode);
                         // §15.23 fix: re-push the sign-coded bandpass for the
                         // new mode, not just SetTXAMode (which alone can't flip
                         // the sideband — see pushTxFilter).  Full WDSP TXA mode
@@ -1979,7 +1980,8 @@ int main(int argc, char *argv[])
                         txf->high = hi;
                         pushTxFilter();
                     },
-                    .setTune = [txch, txf](bool on) {
+                    .setTune = [txch, txf, wdspEngine](bool on) {
+                        wdspEngine->setMonitorTestTone(on);
                         // P4.b TUN — WDSP TXA output-side tone generator
                         // (postgen/gen1), the Thetis TUN mechanism
                         // (console.cs:30787-30801): single tone (mode 0)
@@ -2008,7 +2010,8 @@ int main(int argc, char *argv[])
                             qInfo("[tx] TUN postgen: run=0 (stopped)");
                         }
                     },
-                    .setCwCarrier = [txch, txf](int state) {
+                    .setCwCarrier = [txch, txf, wdspEngine](int state) {
+                        wdspEngine->setMonitorTestTone(state >= 0);
                         // Same single tone as TUN. In CW the frequency is
                         // 0 Hz because the TX NCO is already the carrier.
                         // state 0 keeps the generator up at zero magnitude
@@ -2038,7 +2041,8 @@ int main(int argc, char *argv[])
                             lyra::wire::SetTXAPostGenToneMag(txch, 0.0);
                         lyra::wire::SetTXAPostGenRun(txch, 1);
                     },
-                    .setTwoTone = [txch, txf](bool on) {
+                    .setTwoTone = [txch, txf, wdspEngine](bool on) {
+                        wdspEngine->setMonitorTestTone(on);
                         if (on) {
                             // The two-tone must follow the selected sideband
                             // exactly as the TUN tone (line ~1700) and the
@@ -2069,11 +2073,12 @@ int main(int argc, char *argv[])
                     // Magnitude is already linear (−12..+3 dB).  The
                     // pre-generator stays off so it cannot replace the
                     // shaped samples with flat noise.
-                    .setCalNoise = [txch](bool on, double mag) {
+                    .setCalNoise = [txch, wdspEngine](bool on, double mag) {
                         g_calNoiseMag.store(mag, std::memory_order_relaxed);
                         g_calNoiseOn.store(on ? 1 : 0, std::memory_order_release);
                         if (lyra::wire::SetTXAPreGenRun)
                             lyra::wire::SetTXAPreGenRun(txch, 0);
+                        if (on) wdspEngine->setMonitorTestTone(false);
                         if (on && lyra::wire::SetTXAPostGenRun)
                             lyra::wire::SetTXAPostGenRun(txch, 0);
                         qInfo("[tx] cal-noise voice: %s mag=%.4f",
