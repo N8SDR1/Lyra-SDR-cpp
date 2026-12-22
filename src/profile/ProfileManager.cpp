@@ -31,6 +31,11 @@ bool ProfileManager::isModified() const {
     return !b_.capture().sameValues(baseline_);
 }
 
+QStringList ProfileManager::changes() const {
+    if (!hasBaseline_ || !b_.capture) return {};
+    return baseline_.changesTo(b_.capture());
+}
+
 void ProfileManager::saveActive() {
     const QString a = store_.active();
     if (a.isEmpty()) {

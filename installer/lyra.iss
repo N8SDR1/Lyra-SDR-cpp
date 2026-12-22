@@ -16,7 +16,7 @@
 ; Keep AppVersion in sync with CMake project(VERSION) / LYRA_VERSION.
 
 #define AppName     "Lyra"
-#define AppVersion  "0.25.54"
+#define AppVersion  "0.25.55"
 #define AppStarName "Ring Nebula"
 #define AppPublisher "Rick Langford (N8SDR)"
 #define AppURL      "https://github.com/N8SDR1/Lyra-SDR-cpp"
@@ -92,7 +92,7 @@ Type: filesandordirs; Name: "{app}\*"
 [Files]
 ; The whole deployed build tree, minus CMake/Ninja build artifacts.
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-    Excludes: "test_*.exe,*.lib,*.pdb,*.exp,*.ilk,*.cmake,*.ninja,CMakeCache.txt,.ninja_deps,.ninja_log,CMakeFiles\*,.qt\*,.qsb\*,.rcc\*,lyra_autogen\*,meta_types\*,qmltooling\*,qmltypes\*,third_party\*"
+    Excludes: "*.log,*lyra-log*.txt,lyra_qml_err.txt,Testing\*,test_*_autogen\*,test_*.exe,*.lib,*.pdb,*.exp,*.ilk,*.cmake,*.ninja,CMakeCache.txt,.ninja_deps,.ninja_log,CMakeFiles\*,.qt\*,.qsb\*,.rcc\*,lyra_autogen\*,meta_types\*,qmltooling\*,qmltypes\*,third_party\*"
 ; Getting-Started PDF — the first-run "New to Lyra?" splash link opens
 ; {app}\docs\Lyra-Getting-Started.pdf (offline).  Regenerate after editing
 ; docs\help\GETTING_STARTED.md with tools\build_getting_started_pdf.py.

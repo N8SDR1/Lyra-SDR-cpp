@@ -1365,6 +1365,7 @@ void P2Session::sendSpeakerAudio(const qint16 *lr, int nframes) {
     // Stage big-endian L/R pairs; ship a 260 B packet per 64 frames.
     // The speaker stream is a DATA stream: its sequence INCREMENTS
     // (the hardened p2app rejects duplicate/backward speaker seq).
+    std::lock_guard<std::mutex> lk(spkrMtx_);
     const int stagedBytes = kSpkrFrames * 4;
     for (int f = 0; f < nframes; ++f) {
         const qint16 l = lr[2 * f], r = lr[2 * f + 1];
@@ -1468,7 +1469,10 @@ void P2Session::open(const QString &ip) {
     ddcIqCount_.fill(0);
     ddcSeqStarted_.fill(false);
     spkrSeq_       = 0;
-    spkrStage_.clear();
+    {
+        std::lock_guard<std::mutex> lk(spkrMtx_);
+        spkrStage_.clear();
+    }
     // Mic FIFO + sequence trackers: a reconnect (2nd+ open in one process)
     // must not carry a prior session's fill level, primed cushion, or stale
     // samples -- otherwise the first pump tick could drain leftover mic audio

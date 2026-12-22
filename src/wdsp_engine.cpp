@@ -649,6 +649,9 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
     monVolume_.store(std::clamp(
         s.value(QStringLiteral("audio/monVolume"), 0.5).toDouble(), 0.0, 1.0),
         std::memory_order_relaxed);
+    monOutPref_ = s.value(QStringLiteral("audio/monOutput")).toString();
+    monFinished_.store(s.value(QStringLiteral("audio/monSource")).toString()
+                           != QLatin1String("mic"), std::memory_order_relaxed);
     // #2 — one-time relocate the legacy flat audio-route keys onto the
     // active rig, then read them per-rig (audioOutputKey/audioDeviceKey).
     lyra::rig::migrate::migrateKeyToActiveRig(QStringLiteral("audio/deviceName"));
@@ -1318,6 +1321,7 @@ bool WdspEngine::openRx1()
     // Non-fatal: if the audio device is missing/unsupported we log and
     // continue (the dBFS meter still works, just no sound).
     startAudio();
+    syncMonitorOutput(true);
 
     // Stage B.6.b-retry (2026-06-08) — REFERENCE-FAITHFUL AAMix
     // initialization.  The previous B.6.b shortcut (active=0x01 at
@@ -1374,6 +1378,10 @@ bool WdspEngine::openRx1()
         // inside SetAAudioMixState's open_mixer below).  WdspEngine
         // outlives AAMix (destroyed in closeRx1 before the dtor).
         g_aamixOutboundSelf = this;
+        // TX monitor taps.  Here, not with the VAC: MON TX must work with
+        // every VAC switched off.
+        lyra::wire::SendpTxMonitorTap(&WdspEngine::txMonitorTapCb);
+        lyra::wire::SendpTxOutMonitorTap(&WdspEngine::txOutMonitorTapCb);
         aaMix_ = (lyra::wire::AAMIX) lyra::wire::create_aamix(
             /*id*/             0,
             /*outbound_id*/    0,
@@ -1486,6 +1494,7 @@ void WdspEngine::closeRx1()
     }
     levelsTimer_.stop();
     stopAudio();
+    syncMonitorOutput(false);
     {
         // Guard Destroy + flag under analyzerMtx_ so a GUI-thread
         // GetPixels reader can't be mid-read when the analyzer is freed
@@ -1786,7 +1795,6 @@ void WdspEngine::rebuildVac(int id)
     // audio from rmatchIN when the mic source is "PC Soundcard (VAC1)"
     // (use_vac_audio).  Idempotent (just stores the fn ptr).
     SendpInboundVacTxAudio(&WdspEngine::vacInboundCb);
-    SendpTxMonitorTap(&WdspEngine::txMonitorTapCb);   // #90 post-rack TX-monitor tap
 
     // Silence block for the mixer's TX-monitor input (stream 2) — sized to
     // the same audio block the RX tee feeds (2*outSize_ doubles).  Assigned
@@ -4830,10 +4838,12 @@ void WdspEngine::removeProfileFile(const StoredProfile &p)
 
 QStringList WdspEngine::audioOutputDevices() const
 {
-    // Index 0 is always the HL2 onboard codec (old Lyra's default HL2
-    // path); the operator's PC output devices follow.
+    // Index 0 is always the radio's own output: the HL2 codec, or the
+    // P2 radio's headphone / speaker stream.  The PC devices follow.
     QStringList names;
-    names << QStringLiteral("HL2 audio jack (AK4951)");
+    names << (radioLive_.load(std::memory_order_relaxed)
+                  ? tr("Radio headphones / speaker")
+                  : QStringLiteral("HL2 audio jack (AK4951)"));
     for (const QAudioDevice &d : devices_) {
         names << d.description();
     }
@@ -4842,16 +4852,20 @@ QStringList WdspEngine::audioOutputDevices() const
 
 void WdspEngine::setAudioOutputDevice(int index)
 {
+    const bool p2 = radioLive_.load(std::memory_order_relaxed);
     if (index == 0) {
-        // HL2 onboard codec: stop the PC sink, route audio to EP2.
+        if (p2) emit radioOutputPicked(true);
+        // The radio's own output: stop the PC sink.  Audio then goes to
+        // EP2 (HL2) or the P2 speaker stream, see dispatchAudioFrame.
         if (!hl2Out_) {
             hl2Out_ = true;
             QSettings().setValue(audioOutputKey(),
                                  QStringLiteral("hl2"));
             if (running_) stopAudio();          // drop the QAudioSink
+            syncMonitorOutput(running_);
             emit audioDeviceChanged();
-            emitLog(QStringLiteral(
-                "[wdsp] audio: output -> HL2 audio jack (AK4951)"));
+            emitLog(QStringLiteral("[wdsp] audio: output -> %1")
+                        .arg(audioOutputDevices().constFirst()));
         }
         return;
     }
@@ -4859,6 +4873,7 @@ void WdspEngine::setAudioOutputDevice(int index)
     if (devIdx < 0 || devIdx >= devices_.size()) {
         return;
     }
+    if (p2) emit radioOutputPicked(false);
     const bool wasHl2 = hl2Out_;
     if (!wasHl2 && devIdx == deviceIndex_) {
         return;   // no change
@@ -4877,13 +4892,112 @@ void WdspEngine::setAudioOutputDevice(int index)
         stopAudio();
         startAudio();
     }
+    syncMonitorOutput(running_);
+}
+
+// ── TX monitor output ──────────────────────────────────────────────
+QStringList WdspEngine::monitorOutputs() const
+{
+    QStringList names = audioOutputDevices();
+    names.prepend(tr("Same as receive audio"));
+    return names;
+}
+
+int WdspEngine::monitorOutputIndex() const
+{
+    if (monOutPref_ == QLatin1String("radio")) return 1;
+    if (monOutPref_.startsWith(QLatin1String("pc:"))) {
+        for (int i = 0; i < devices_.size(); ++i)
+            if (devices_[i].description() == monOutPref_.mid(3)) return i + 2;
+    }
+    return 0;          // also when the saved device is not plugged in
+}
+
+void WdspEngine::setMonitorOutput(int index)
+{
+    if (index < 0 || index > devices_.size() + 1) return;
+    monOutPref_ = index == 0 ? QString()
+                : index == 1 ? QStringLiteral("radio")
+                : QStringLiteral("pc:") + devices_[index - 2].description();
+    QSettings().setValue(QStringLiteral("audio/monOutput"), monOutPref_);
+    syncMonitorOutput(running_);
+    emit audioDeviceChanged();
+    emitLog(QStringLiteral("[wdsp] audio: TX monitor -> %1")
+                .arg(monitorOutputs().value(index)));
+}
+
+void WdspEngine::stopMonitorPc()
+{
+    std::lock_guard<std::mutex> lk(monPcMtx_);
+    if (monPcSink_) {
+        monPcSink_->stop();
+        delete monPcSink_;
+        monPcSink_ = nullptr;
+    }
+    if (monPcRing_) {
+        monPcRing_->close();
+        delete monPcRing_;
+        monPcRing_ = nullptr;
+    }
+    monPcDevice_.clear();
+}
+
+void WdspEngine::syncMonitorOutput(bool audioUp)
+{
+    MonRoute want = MonRoute::Same;
+    const int idx = monitorOutputIndex();
+    if (idx == 1 && !hl2Out_)
+        want = MonRoute::Radio;
+    else if (idx >= 2 && (hl2Out_ || idx - 2 != deviceIndex_))
+        want = MonRoute::Pc;
+
+    if (want != MonRoute::Pc || !audioUp) {
+        monRoute_.store(int(want), std::memory_order_relaxed);
+        stopMonitorPc();
+        return;
+    }
+    const QAudioDevice dev = devices_[idx - 2];
+    bool up = false;
+    {
+        std::lock_guard<std::mutex> lk(monPcMtx_);
+        up = monPcSink_ && monPcDevice_ == dev.description();
+    }
+    if (!up) {
+        stopMonitorPc();
+        QAudioFormat fmt;
+        fmt.setSampleRate(cfg_.outRate);
+        fmt.setChannelCount(2);
+        fmt.setSampleFormat(QAudioFormat::Int16);
+        if (dev.isFormatSupported(fmt)) {
+            std::lock_guard<std::mutex> lk(monPcMtx_);
+            monPcRing_ = new AudioRing(cfg_.outRate * kRingMs / 1000);
+            monPcRing_->open(QIODevice::ReadOnly);
+            monPcSink_ = new QAudioSink(dev, fmt, this);
+            monPcSink_->setBufferSize(
+                cfg_.outRate * kSinkBufferMs / 1000 * 2 *
+                static_cast<int>(sizeof(qint16)));
+            monPcSink_->start(monPcRing_);
+            monPcDevice_ = dev.description();
+            monPcLastUs_ = 0;
+        } else {
+            emitLog(QStringLiteral(
+                "[wdsp] audio: '%1' does not support 48 kHz stereo; the TX "
+                "monitor follows the receive output").arg(dev.description()));
+            want = MonRoute::Same;
+        }
+    }
+    monRoute_.store(int(want), std::memory_order_relaxed);
 }
 
 void WdspEngine::setRadioAudioSink(
     std::function<void(const qint16 *lr, int nframes)> sink)
 {
-    std::lock_guard<std::mutex> lk(radioSinkMtx_);
-    radioSink_ = std::move(sink);
+    {
+        std::lock_guard<std::mutex> lk(radioSinkMtx_);
+        radioSink_ = std::move(sink);
+        radioLive_.store(bool(radioSink_), std::memory_order_relaxed);
+    }
+    emit audioDeviceChanged();          // output 0 changes its name
 }
 
 void WdspEngine::setDeskAudioTap(
@@ -4901,9 +5015,10 @@ void WdspEngine::applyAudioRouteTransient(bool hl2,
         if (!hl2Out_) {
             hl2Out_ = true;
             if (running_) stopAudio();
+            syncMonitorOutput(running_);
             emit audioDeviceChanged();
-            emitLog(QStringLiteral(
-                "[wdsp] audio: output -> HL2 audio jack (session route)"));
+            emitLog(QStringLiteral("[wdsp] audio: output -> %1 (session route)")
+                        .arg(audioOutputDevices().constFirst()));
         }
         return;
     }
@@ -4933,6 +5048,7 @@ void WdspEngine::applyAudioRouteTransient(bool hl2,
         stopAudio();
         startAudio();
     }
+    syncMonitorOutput(running_);
 }
 
 void WdspEngine::restoreAudioRouteFromSettings()
@@ -4992,6 +5108,41 @@ long long monNowUs() {
 }
 } // namespace
 
+void WdspEngine::setMonitorFinished(bool on)
+{
+    if (monFinished_.exchange(on, std::memory_order_relaxed) == on) return;
+    QSettings().setValue(QStringLiteral("audio/monSource"),
+                         on ? QStringLiteral("air") : QStringLiteral("mic"));
+    emit audioDeviceChanged();
+}
+
+// The finished signal is plain audio only on SSB and digital.  AM / FM would
+// need demodulating and CW is a silent carrier; a test tone would blast the
+// headphones.  All of those keep the mic tap.
+bool WdspEngine::monitorFromFinished() const
+{
+    if (!monFinished_.load(std::memory_order_relaxed)
+        || monTestTone_.load(std::memory_order_relaxed))
+        return false;
+    const int m = monTxMode_.load(std::memory_order_relaxed);
+    return m == 0 || m == 1 || m == 7 || m == 9;   // LSB USB DIGU DIGL
+}
+
+// Finished-signal tap (after mic gain, leveler, filter and ALC).  Same thread
+// and lifetime rules as txMonitorTapCb.  NEVER writes buff: it is the block
+// that goes to the radio.
+void WdspEngine::txOutMonitorTapCb(int nsamples, int rate, const double *buff)
+{
+    WdspEngine *self = g_aamixOutboundSelf;
+    if (self == nullptr || buff == nullptr || nsamples <= 0) return;
+    if (!self->monEnabled_.load(std::memory_order_relaxed)
+        || !self->monitorFromFinished())
+        return;
+    double mono[lyra::dsp::TxAudioTap::kMaxFrames];
+    const int n = self->txAudioTap_.process(buff, nsamples, rate, mono);
+    if (n > 0) self->takeMonitorBlock(mono, n);
+}
+
 // #90 TX-monitor tap — registered via SendpTxMonitorTap.  Runs on the cm_main
 // TX pump thread (xcmaster case 1) at the mic block rate, on the post-rack mic
 // (== the fexchange0 input, "what you sound like").  READ-ONLY: copies the
@@ -5012,6 +5163,7 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     if (!self->monEnabled_.load(std::memory_order_relaxed)) {
         return;
     }
+    if (self->monitorFromFinished()) return;   // the other tap feeds it
     // Stack scratch sized to the mic block (xcm_insize, typ. <= 1024).  Clamp
     // rather than ever allocate on the real-time TX thread.
     constexpr int kMaxMono = 4096;
@@ -5020,39 +5172,50 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     for (int i = 0; i < nsamples; ++i) {
         mono[i] = buff[2 * i];
     }
+    self->takeMonitorBlock(mono, nsamples);
+}
+
+void WdspEngine::takeMonitorBlock(const double *mono, int nsamples)
+{
     // Keyed with no receive audio arriving: Protocol 2 radios stop the
     // receive stream while transmitting, so the audio output never runs and
     // the ring would only fill (then spill as a blip at unkey).  Play the
     // monitor from here instead, clocked by the transmit side.  The HL2
     // keeps receiving through TX, so it never takes this path.
-    const bool keyed = self->txMuted_.load(std::memory_order_relaxed);
+    const bool keyed = txMuted_.load(std::memory_order_relaxed);
     const bool rxIdle =
-        monNowUs() - self->lastDispatchUs_.load(std::memory_order_relaxed)
+        monNowUs() - lastDispatchUs_.load(std::memory_order_relaxed)
         > kMonDirectIdleUs;
     if (keyed && rxIdle) {
-        if (!self->monDirect_.exchange(true, std::memory_order_relaxed)) {
-            self->monitorRing_.clear();   // drop the pre-switch fill
+        if (!monDirect_.exchange(true, std::memory_order_relaxed)) {
+            monitorRing_.clear();   // drop the pre-switch fill
             qInfo("[mon] receive audio idle while keyed: monitor plays "
                   "from the transmit side");
         }
-        self->playMonitorDirect(mono, nsamples);
+        playMonitorDirect(mono, nsamples);
         return;
     }
-    if (self->monDirect_.exchange(false, std::memory_order_relaxed))
-        self->monitorRing_.clear();
-    self->monitorRing_.push(mono, static_cast<std::size_t>(nsamples));
+    if (monDirect_.exchange(false, std::memory_order_relaxed))
+        monitorRing_.clear();
+    monitorRing_.push(mono, static_cast<std::size_t>(nsamples));
 }
 
 // Keyed monitor, played from the transmit side (see txMonitorTapCb).  Same
 // level as the normal monitor path: Monitor slider, plus the jack pad when
-// the transient HL2 route is on (radio speaker).  Goes to whichever output
-// the receive audio would use.  VAC is not fed here (its mixer needs both
+// it plays out the radio.  Goes to the monitor's own output if one is
+// chosen, else to whichever output the receive audio would use.  VAC is not fed here (its mixer needs both
 // inputs at the receive block size); TCI gets the monitor like normal.
 void WdspEngine::playMonitorDirect(const double *mono, int n)
 {
+    const auto route = static_cast<MonRoute>(
+        monRoute_.load(std::memory_order_relaxed));
+    const bool toRadio = route == MonRoute::Radio
+                      || (route == MonRoute::Same && hl2Out_);
     if (n <= 0) return;
     const double mv  = monVolume_.load(std::memory_order_relaxed);
-    const double gain = mv * (hl2Out_ ? kHl2OutAtten : 1.0);
+    const double jackPad = radioLive_.load(std::memory_order_relaxed)
+                               ? 1.0 : kHl2OutAtten;
+    const double gain = mv * (toRadio ? jackPad : 1.0);
     if (static_cast<int>(monDirectPcm_.size()) != 2 * n)
         monDirectPcm_.assign(static_cast<size_t>(2 * n), 0);
     for (int i = 0; i < n; ++i) {
@@ -5061,15 +5224,12 @@ void WdspEngine::playMonitorDirect(const double *mono, int n)
         monDirectPcm_[static_cast<size_t>(2 * i + 0)] = v;
         monDirectPcm_[static_cast<size_t>(2 * i + 1)] = v;
     }
-    bool toRadio = false;
-    {
+    if (route == MonRoute::Pc) {
+        pushMonitorPc(monDirectPcm_.data(), n);
+    } else if (toRadio) {
         std::lock_guard<std::mutex> lk(radioSinkMtx_);
-        if (radioSink_) {
-            radioSink_(monDirectPcm_.data(), n);
-            toRadio = true;
-        }
-    }
-    if (!toRadio && !hl2Out_) {
+        if (radioSink_) radioSink_(monDirectPcm_.data(), n);
+    } else {
         std::lock_guard<std::mutex> lk(audioMtx_);
         if (audioRing_) audioRing_->push(monDirectPcm_.data(), n);
     }
@@ -5080,6 +5240,19 @@ void WdspEngine::playMonitorDirect(const double *mono, int n)
             d[i] = static_cast<float>(mono[i] * mv);
         emit tciAudioBlock(b, cfg_.outRate);
     }
+}
+
+void WdspEngine::pushMonitorPc(const qint16 *lr, int n)
+{
+    std::lock_guard<std::mutex> lk(monPcMtx_);
+    if (!monPcRing_) return;
+    // Start of an over: a little silence first, so the sound card has a
+    // cushion against uneven block timing.
+    const long long now = monNowUs();
+    if (now - monPcLastUs_ > 200000)
+        monPcRing_->prefillSilence(cfg_.outRate * kPrefillMs / 1000);
+    monPcLastUs_ = now;
+    monPcRing_->push(lr, n);
 }
 
 // #158 (#161 UAF fix) — VAC-in → TX bridge, registered via
@@ -5576,8 +5749,11 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         (m_manual || m_tx)
             ? 0.0
             : posToGain(volume_.load(std::memory_order_relaxed));
+    // Tame the hotter AK4951 output.  A P2 radio's jack gets full level.
+    const double jackPad = radioLive_.load(std::memory_order_relaxed)
+                               ? 1.0 : kHl2OutAtten;
     if (hl2Out_) {
-        gain *= kHl2OutAtten;   // tame the hotter AK4951 output
+        gain *= jackPad;
     }
     // Stereo balance (−1 left … +1 right): attenuate the opposite
     // channel.  1.0 each at centre.  Applied as the very last stage.
@@ -5588,10 +5764,16 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     // monScratch_): Monitor volume + the same HL2-jack attenuation the RX
     // path uses.  BIN/balance are skipped below (mono self-monitor).
     const double monGain = monVolume_.load(std::memory_order_relaxed)
-                         * (hl2Out_ ? kHl2OutAtten : 1.0);
+                         * (hl2Out_ ? jackPad : 1.0);
+    // With its own output, the monitor leaves this stream alone (receive
+    // audio stays muted by the TX gate) and is played further down.
+    const auto monRoute = static_cast<MonRoute>(
+        monRoute_.load(std::memory_order_relaxed));
+    const bool monHere  = monActive && monRoute == MonRoute::Same;
+    const bool monApart = monActive && !monHere;
     for (int f = 0; f < nframes; ++f) {
         double l, r;
-        if (monActive) {
+        if (monHere) {
             // #90 monitor: mono self-listen, same on both channels; no BIN /
             // balance (those are RX niceties).  Replaces the muted RX entirely.
             const double m = monScratch_[static_cast<size_t>(f)] * monGain;
@@ -5607,7 +5789,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
             const double gR = (m2 || m_tx)
                 ? 0.0
                 : posToGain(volumeRx2_.load(std::memory_order_relaxed));
-            const double hl2 = hl2Out_ ? kHl2OutAtten : 1.0;
+            const double hl2 = hl2Out_ ? jackPad : 1.0;
             l = audio[static_cast<size_t>(2 * f + 0)] * gL * hl2 * lBal;
             r = audio[static_cast<size_t>(2 * f + 1)] * gR * hl2 * rBal;
         } else {
@@ -5631,12 +5813,28 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         pcm16_[static_cast<size_t>(2 * f + 1)] =
             static_cast<qint16>(r * 32767.0);
     }
-    // P2 radio-speaker tee: the final stereo int16 block, whatever the
-    // PC/HL2 routing below decides (the bridge silences the PC path via
-    // the transient hl2 route when this is active, so it isn't doubled).
-    {
+    // P2 radio: output 0 is its own headphone / speaker stream.
+    if (hl2Out_) {
         std::lock_guard<std::mutex> lk(radioSinkMtx_);
         if (radioSink_) radioSink_(pcm16_.data(), nframes);
+    }
+    if (monApart) {
+        const double g = monVolume_.load(std::memory_order_relaxed)
+            * (monRoute == MonRoute::Radio ? jackPad : 1.0);
+        monSepPcm_.resize(static_cast<size_t>(2 * nframes));
+        for (int f = 0; f < nframes; ++f) {
+            const double m = std::clamp(
+                monScratch_[static_cast<size_t>(f)] * g, -1.0, 1.0);
+            const qint16 v = static_cast<qint16>(m * 32767.0);
+            monSepPcm_[static_cast<size_t>(2 * f + 0)] = v;
+            monSepPcm_[static_cast<size_t>(2 * f + 1)] = v;
+        }
+        if (monRoute == MonRoute::Pc) {
+            pushMonitorPc(monSepPcm_.data(), nframes);
+        } else {
+            std::lock_guard<std::mutex> lk(radioSinkMtx_);
+            if (radioSink_) radioSink_(monSepPcm_.data(), nframes);
+        }
     }
     // P4.b — RX audio → the verbatim EP2 writer via OutBound(0), per the
     // reference asioOUT P1 posture (cmasio.c:137-145) + design §2.
@@ -5664,6 +5862,12 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
             if (audioRing_) audioRing_->push(pcm16_.data(), nframes);
         }
         std::fill_n(lrWire_.data(), static_cast<size_t>(2 * nframes), 0.0);
+        // Receive on the PC, TX monitor on the HL2 jack.
+        if (monApart && monRoute == MonRoute::Radio) {
+            for (int i = 0; i < 2 * nframes; ++i)
+                lrWire_[static_cast<size_t>(i)] =
+                    monSepPcm_[static_cast<size_t>(i)] / 32767.0;
+        }
         lyra::wire::OutBound(0, nframes, lrWire_.data());
     }
 }

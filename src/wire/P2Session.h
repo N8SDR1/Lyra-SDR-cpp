@@ -321,9 +321,8 @@ public:
     // RX-audio return to the RADIO's speaker (G2 on-board amp):
     // 48 kHz stereo int16 → 260 B packets (4 B incrementing seq +
     // 64 L/R pairs, 16-bit BE) → radio port 1028 (p2app InSpkrAudio).
-    // MUST be called on the session thread — in practice it is: the
-    // engine's radio-audio sink fires on the RX feeder thread, which
-    // IS this session's thread while a P2 radio is the live source.
+    // Callable from any thread: receive audio arrives on this session's
+    // thread, the TX monitor on the TX pump thread.
     void sendSpeakerAudio(const qint16 *lr, int nframes);
 
 public slots:
@@ -514,6 +513,7 @@ private:
     std::vector<double> psccTx_;
     quint32      ddcSpecificSeq_ = 0;             // DDC-specific (receive_specific)
     quint32      spkrSeq_      = 0;               // speaker stream sequence
+    std::mutex   spkrMtx_;                        // guards seq + staging
     QByteArray   spkrStage_;                      // partial-packet staging
     // Every RF-bearing packet field is derived from these values through
     // P2TxSafetyGate. Session open/reset leaves them fail-closed.

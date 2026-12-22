@@ -2,6 +2,8 @@
 
 #include "profile/Profile.h"
 
+#include <QCoreApplication>
+
 namespace lyra::profile {
 
 QJsonObject Profile::toJson() const {
@@ -167,6 +169,124 @@ bool Profile::sameValues(const Profile &b) const {
         && speech == b.speech
         && combinator == b.combinator
         && plate == b.plate;
+}
+
+QStringList Profile::changesTo(const Profile &live) const {
+    QStringList out;
+    const auto tr = [](const char *s) {
+        return QCoreApplication::translate("Profile", s);
+    };
+    const auto line = [&out](const QString &name, const QString &was,
+                             const QString &now) {
+        out << QStringLiteral("%1: %2 → %3").arg(name, was, now);
+    };
+    const auto onOff = [&](const QString &name, bool was, bool now) {
+        if (was != now)
+            line(name, was ? tr("on") : tr("off"), now ? tr("on") : tr("off"));
+    };
+    const auto whole = [&](const QString &name, int was, int now,
+                           const char *unit) {
+        if (was != now)
+            line(name, QString::number(was) + QLatin1String(unit),
+                 QString::number(now) + QLatin1String(unit));
+    };
+    const auto real = [&](const QString &name, double was, double now,
+                          const char *unit) {
+        if (was - now < 1e-6 && now - was < 1e-6) return;   // as sameValues()
+        QString a = QString::number(was, 'f', 1);
+        QString b = QString::number(now, 'f', 1);
+        if (a == b) {            // too close for one decimal: show the detail
+            a = QString::number(was, 'g', 8);
+            b = QString::number(now, 'g', 8);
+        }
+        line(name, a + QLatin1String(unit), b + QLatin1String(unit));
+    };
+    const auto text = [&](const QString &name, const QString &was,
+                          const QString &now) {
+        if (was != now) line(name, was, now);
+    };
+    const auto mic = [&](const QString &token) {
+        if (token == QLatin1String("mic1"))   return tr("Mic In");
+        if (token == QLatin1String("tci"))    return tr("TCI");
+        if (token == QLatin1String("micpc"))  return tr("PC Soundcard (VAC1)");
+        if (token == QLatin1String("micpc2")) return tr("PC Soundcard (VAC2)");
+        return token;
+    };
+    const auto agc = [&](const QString &token) {
+        if (token == QLatin1String("off"))  return tr("Off");
+        if (token == QLatin1String("fast")) return tr("Fast");
+        if (token == QLatin1String("med"))  return tr("Medium");
+        if (token == QLatin1String("slow")) return tr("Slow");
+        return token;
+    };
+    const auto tune = [&](int mode) {
+        if (mode == 0) return tr("TX Drive slider");
+        if (mode == 1) return tr("Tune slider");
+        if (mode == 2) return tr("Fixed drive");
+        return QString::number(mode);
+    };
+    // A rack stage is one block here: name it, and say so if it was
+    // switched in or out.
+    const auto rack = [&](const QString &name, const QJsonObject &was,
+                          const QJsonObject &now) {
+        if (was == now) return;
+        const auto key = QStringLiteral("bypass");
+        if (was.contains(key) && now.contains(key)
+            && was[key].toBool() != now[key].toBool()) {
+            onOff(name, !was[key].toBool(), !now[key].toBool());
+            QJsonObject rest = was;
+            rest[key] = now[key];
+            if (rest == now) return;     // only the bypass moved
+        }
+        out << tr("%1: settings changed").arg(name);
+    };
+
+    whole(tr("RX bandwidth"), rxBandwidth, live.rxBandwidth, " Hz");
+    whole(tr("TX bandwidth"), txBandwidth, live.txBandwidth, " Hz");
+    onOff(tr("Lock TX/RX bandwidth"), bwLocked, live.bwLocked);
+    whole(tr("RX filter low"), filterLow, live.filterLow, " Hz");
+    whole(tr("TX filter low"), txFilterLow, live.txFilterLow, " Hz");
+    text(tr("Mic source"), mic(micSource), mic(live.micSource));
+    real(tr("Mic gain"), micGainDb, live.micGainDb, " dB");
+    onOff(tr("20 dB mic boost"), micBoost, live.micBoost);
+    onOff(tr("Line In"), lineIn, live.lineIn);
+    real(tr("Line In gain"), lineInGainDb, live.lineInGainDb, " dB");
+    text(tr("Tune drive"), tune(tuneDriveMode), tune(live.tuneDriveMode));
+    whole(tr("Fixed tune drive"), fixedTuneDrivePct, live.fixedTuneDrivePct, " %");
+    real(tr("TCI RX-out gain"), tciRxGainDb, live.tciRxGainDb, " dB");
+    onOff(tr("VAC1"), vac1Enabled, live.vac1Enabled);
+    onOff(tr("VAC1 auto for digital"), vac1AutoDigital, live.vac1AutoDigital);
+    real(tr("VAC1 RX gain"), vac1RxGainDb, live.vac1RxGainDb, " dB");
+    real(tr("VAC1 TX gain"), vac1TxGainDb, live.vac1TxGainDb, " dB");
+    whole(tr("VAC1 latency"), vac1LatencyMs, live.vac1LatencyMs, " ms");
+    whole(tr("VAC1 buffer size"), vac1VacSize, live.vac1VacSize, "");
+    onOff(tr("VAC2"), vac2Enabled, live.vac2Enabled);
+    onOff(tr("VAC2 auto for digital"), vac2AutoDigital, live.vac2AutoDigital);
+    real(tr("VAC2 RX gain"), vac2RxGainDb, live.vac2RxGainDb, " dB");
+    real(tr("VAC2 TX gain"), vac2TxGainDb, live.vac2TxGainDb, " dB");
+    whole(tr("VAC2 latency"), vac2LatencyMs, live.vac2LatencyMs, " ms");
+    whole(tr("VAC2 buffer size"), vac2VacSize, live.vac2VacSize, "");
+    text(tr("AGC"), agc(agcMode), agc(live.agcMode));
+    onOff(tr("Auto-mute on TX"), autoMuteOnTx, live.autoMuteOnTx);
+    real(tr("ALC max gain"), alcMaxGainLinear, live.alcMaxGainLinear, "");
+    onOff(tr("Leveler"), levelerOn, live.levelerOn);
+    real(tr("Leveler max gain"), levelerMaxGainLinear, live.levelerMaxGainLinear, "");
+    whole(tr("Leveler decay"), levelerDecayMs, live.levelerDecayMs, " ms");
+    onOff(tr("PHROT"), phrotEnabled, live.phrotEnabled);
+    real(tr("FM deviation"), fmDeviationHz, live.fmDeviationHz, " Hz");
+    onOff(tr("CTCSS tone"), ctcssEnabled, live.ctcssEnabled);
+    real(tr("CTCSS frequency"), ctcssToneHz, live.ctcssToneHz, " Hz");
+    real(tr("AM carrier"), amCarrierPct, live.amCarrierPct, " %");
+    whole(tr("TX safety timeout"), txTimeoutSec, live.txTimeoutSec, " s");
+    onOff(tr("Bypass TX safety timeout"), txTimeoutBypass, live.txTimeoutBypass);
+    rack(tr("Equalizer"), eq, live.eq);
+    rack(tr("Speech processing"), speech, live.speech);
+    rack(tr("Combinator"), combinator, live.combinator);
+    rack(tr("Plate"), plate, live.plate);
+
+    // A field added to sameValues() but not here must still be reported.
+    if (out.isEmpty() && !sameValues(live)) out << tr("Other settings changed");
+    return out;
 }
 
 }  // namespace lyra::profile

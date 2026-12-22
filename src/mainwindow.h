@@ -34,6 +34,7 @@ class QSystemTrayIcon;
 
 namespace lyra::wx { class WxService; }
 namespace lyra::qrv { class QrvClient; }
+namespace lyra::midi { class MidiController; }
 namespace lyra::solar { class SolarService; }
 namespace lyra::wire { class P2RxBridge; }
 namespace lyra::hardware { class ActiveFrontEndModel; }
@@ -152,6 +153,10 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    // Ask about unsaved profile changes.  False = stay in Lyra.
+    bool confirmProfileExit();
+    bool exitConfirmed_ = false;   // already asked on this way out
+    bool exitAsking_ = false;      // the question is on screen
     void showEvent(QShowEvent *event) override;
     // While panels are locked, swallow dock-separator resize presses so the
     // layout can't be re-proportioned by accident (the point of Lock).  Done
@@ -333,6 +338,7 @@ private:
     void ensureSettingsDialog();   // construct settingsDlg_ if needed (lazy tabs; no startup warmup)
     void openSettings();
     void showQrvPanel();
+    void togglePanel(const QString &name);   // same as its top-row button
     void tuneQrvSpot(qint64 hz, const QString &mode);
     // Per-panel "?" badge targets (driven by the Help bridge).
     void showHelp(const QString &topic);        // open the User Guide at topic
@@ -475,6 +481,7 @@ private:
     SpotHoleFeeder             *spotHole_ = nullptr;  // SpotHole REST spot source
     DxClusterFeeder            *dxCluster_ = nullptr; // DX-cluster telnet spot source
     TciServer                  *tci_   = nullptr;     // TCI server (logger/cluster)
+    lyra::midi::MidiController *midi_  = nullptr;     // MIDI control surface
     DeskLink                   *desk_  = nullptr;     // Lyra-to-Lyra control link
     bool                        deskUndoFilters_ = false;
     bool                        deskUndoTuneDrive_ = false;

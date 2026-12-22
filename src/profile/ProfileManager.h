@@ -34,6 +34,8 @@ public:
     QString     activeName() const       { return store_.active(); }
     QString     defaultName() const      { return store_.defaultName(); }
     bool        isModified() const;      // live capture != active baseline
+    // What differs from the active profile, one line per setting.
+    Q_INVOKABLE QStringList changes() const;
 
     // Save the CURRENT live state into the active profile (no-op if no
     // active profile — use saveAs first).

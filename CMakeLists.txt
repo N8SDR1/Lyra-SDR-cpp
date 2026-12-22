@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.54
+    VERSION 0.25.55
     DESCRIPTION "Lyra Ring Nebula — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -497,6 +497,12 @@ qt_add_executable(lyra
     src/eibistore.cpp
     src/tci_server.h
     src/tci_server.cpp
+    src/midi/MidiEngine.h
+    src/midi/MidiEngine.cpp
+    src/midi/MidiController.h
+    src/midi/MidiController.cpp
+    src/midi/MidiPage.h
+    src/midi/MidiPage.cpp
     src/desk_link.h
     src/desk_link.cpp
     src/spotstore.h
@@ -570,6 +576,7 @@ qt_add_qml_module(lyra
         src/qml/LyraSpinBox.qml
         src/qml/LyraComboBox.qml
         src/qml/LyraHoverHelp.qml
+        src/qml/DevicePicker.qml
         src/qml/PanadapterPanel.qml
         src/qml/Rx2PanadapterPanel.qml
         src/qml/TuningPanel.qml
@@ -626,6 +633,8 @@ qt_add_resources(lyra "lyra_data"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/data"
     FILES
         data/dxcc_prefix.csv
+        data/midi/ctr2-max.json
+        data/midi/hercules-djcontrol-compact.json
 )
 
 # ASIO Compatible logo (Steinberg artwork, unaltered) — the ASIO Usage
@@ -1018,6 +1027,19 @@ if(MSVC)
     target_compile_options(test_oc_control PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# MIDI controller engine — no hardware, no radio.  Pass mapping files as
+# arguments to check those too.
+add_executable(test_midi_engine EXCLUDE_FROM_ALL
+    scratch/test_midi_engine.cpp
+    src/midi/MidiEngine.h
+    src/midi/MidiEngine.cpp
+)
+target_include_directories(test_midi_engine PRIVATE src)
+target_link_libraries(test_midi_engine PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_midi_engine PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # HL2 I/O board sequencer — frame-level harness (plan §5): module-level
 # driver plus the real write_main_loop_hl2.  EXCLUDE_FROM_ALL.
 add_executable(test_hl2_ioboard_frames EXCLUDE_FROM_ALL
@@ -1323,4 +1345,13 @@ target_link_libraries(test_profile_rack PRIVATE Qt6::Core)
 set_target_properties(test_profile_rack PROPERTIES AUTOMOC ON)
 if(MSVC)
     target_compile_options(test_profile_rack PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# TX monitor copy of the finished transmit signal: input untouched, level,
+# aliasing, stale block.  No Qt.
+add_executable(test_tx_audio_tap EXCLUDE_FROM_ALL scratch/test_tx_audio_tap.cpp
+    src/dsp/TxAudioTap.h)
+target_include_directories(test_tx_audio_tap PRIVATE src)
+if(MSVC)
+    target_compile_options(test_tx_audio_tap PRIVATE /utf-8 /Zc:preprocessor)
 endif()

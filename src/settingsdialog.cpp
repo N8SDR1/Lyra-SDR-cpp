@@ -28,6 +28,8 @@
 #include "wdsp_engine.h"
 #include "wxservice.h"
 #include "qrv/QrvClient.h"
+#include "midi/MidiController.h"
+#include "midi/MidiPage.h"
 
 #include "appsstore.h"
 #include "backup.h"
@@ -311,10 +313,11 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
                                lyra::wire::P2RxBridge *p2,
                                DeskLink *desk,
                                lyra::qrv::QrvClient *qrv,
+                               lyra::midi::MidiController *midi,
                                QWidget *parent)
     : QDialog(parent), prefs_(prefs), stream_(stream),
       discovery_(discovery), p2_(p2), bcd_(bcd), engine_(engine), wx_(wx),
-      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), spots_(spots),
+      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), midi_(midi), spots_(spots),
       spotHole_(spotHole), dxCluster_(dxCluster),
       meter_(meter), tuner_(tuner), voiceKeyer_(voiceKeyer),
       recorder_(recorder), converter_(converter),
@@ -399,6 +402,11 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
     }
     if (serialPtt_) {
         addLazyTab(tr("CAT / Serial"), [this]() { return buildCatSerialTab(); });
+    }
+    if (midi_) {
+        addLazyTab(tr("MIDI"), [this]() -> QWidget * {
+            return new lyra::midi::MidiPage(midi_, this);
+        });
     }
     addLazyTab(tr("Apps"), [this]() { return buildAppsTab(); });
 
@@ -513,14 +521,55 @@ QWidget *SettingsDialog::buildAudioTab() {
                     outCombo->setCurrentIndex(i);
                     outCombo->blockSignals(false);
                 }
+                if (outCombo->count() > 1)      // named after the open radio
+                    outCombo->setItemText(
+                        0, engine_->audioOutputDevices().constFirst());
             });
-    form->addRow(tr("Output"), outCombo);
+    form->addRow(tr("Receive output"), outCombo);
+
+    // The TX monitor can play somewhere else.
+    auto *monCombo = new QComboBox(page);
+    auto loadMon = [this, monCombo]() {
+        if (!engine_) return;
+        QSignalBlocker b(monCombo);
+        monCombo->clear();
+        monCombo->addItems(engine_->monitorOutputs());
+        monCombo->setCurrentIndex(engine_->monitorOutputIndex());
+    };
+    QTimer::singleShot(0, page, loadMon);
+    connect(monCombo, &QComboBox::activated, engine_,
+            [this](int idx) { engine_->setMonitorOutput(idx); });
+    connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged, monCombo, loadMon);
+    form->addRow(tr("TX monitor output"), monCombo);
+
+    // What the TX monitor listens to.
+    auto *monSrc = new QComboBox(page);
+    monSrc->addItem(tr("Transmitted audio (short delay)"), true);
+    monSrc->addItem(tr("Mic after the DSP rack (no delay)"), false);
+    monSrc->setToolTip(tr(
+        "Transmitted audio is what Lyra sends to the radio: after mic gain, "
+        "leveler, TX filter and ALC.  You hear yourself about a tenth of a "
+        "second late.  Mic after the DSP rack has no such delay but leaves "
+        "those stages out, so it is quieter.\n\nTransmitted audio works on "
+        "SSB and digital; other modes use the mic."));
+    auto loadSrc = [this, monSrc]() {
+        if (!engine_) return;
+        QSignalBlocker b(monSrc);
+        monSrc->setCurrentIndex(monSrc->findData(engine_->monitorFinished()));
+    };
+    loadSrc();
+    connect(monSrc, &QComboBox::activated, engine_, [this, monSrc](int idx) {
+        engine_->setMonitorFinished(monSrc->itemData(idx).toBool());
+    });
+    connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged, monSrc, loadSrc);
+    form->addRow(tr("TX monitor hears"), monSrc);
 
     auto *note = new QLabel(
-        tr("“HL2 audio jack (AK4951)” plays out the radio's "
-           "headphone jack (single-crystal, lowest latency).  Choose a PC "
-           "device to use the computer's sound card instead.  Volume and "
-           "mute stay on the Audio panel."), page);
+        tr("The first entry plays out the radio's own headphone / speaker "
+           "jack.  Choose a PC device to use the computer's sound card "
+           "instead.  TX monitor output is where MON TX plays; it follows "
+           "the receive output unless you change it.  Volume and mute stay "
+           "on the Audio panel."), page);
     note->setWordWrap(true);
     note->setStyleSheet(QStringLiteral("color:#8fa6ba;"));
     form->addRow(note);
@@ -2213,6 +2262,12 @@ QWidget *SettingsDialog::buildNetworkTab() {
             }
         });
         form->addRow(tr("RX-out gain:"), rxGainSpin);
+        auto *rxGainNote = new QLabel(
+            tr("Saved in your TX profile. Click Save on the Profile panel to "
+               "keep a change."), grp);
+        rxGainNote->setWordWrap(true);
+        rxGainNote->setStyleSheet(QStringLiteral("color:#8fa6ba;"));
+        form->addRow(QString(), rxGainNote);
         // No TX-in counterpart: the #108 inbound gain stage was dropped
         // in the TX-rip refactor (c4a6324) and never re-plumbed, so the
         // level of TCI TX audio is set by the client app, Lyra's digital
@@ -4474,7 +4529,7 @@ QWidget *SettingsDialog::buildHardwareTab() {
                     });
             connect(audCombo,
                     QOverload<int>::of(&QComboBox::currentIndexChanged),
-                    radioBox, [audCombo, status, list](int) {
+                    radioBox, [this, audCombo, status, list](int) {
                         auto *it = list->currentItem();
                         if (!it || it->data(Qt::UserRole + 7).toInt() != 2) {
                             status->setText(tr("Select a Protocol 2 radio "
@@ -4488,10 +4543,31 @@ QWidget *SettingsDialog::buildHardwareTab() {
                             p.audioRoute =
                                 audCombo->currentData().toString();
                             lyra::rig::registry::upsertRig(p);
-                            status->setText(tr("Audio route saved — applied "
-                                               "at the next Open."));
+                            const bool live = p2_ && p2_->isRunning()
+                                && p2_->rigId() == p.rigId;
+                            if (live) p2_->applyAudioRoute(p.audioRoute);
+                            status->setText(live
+                                ? tr("Audio route changed.")
+                                : tr("Audio route saved — applied "
+                                     "at the next Open."));
                         }
                     });
+            // Show the selected radio's own setting, also after it is
+            // changed on the Audio panel.
+            auto loadRoute = [audCombo, list]() {
+                auto *it = list->currentItem();
+                if (!it || it->data(Qt::UserRole + 7).toInt() != 2) return;
+                const auto p = lyra::rig::registry::rig(
+                    lyra::rig::registry::rigIdForMac(
+                        it->data(Qt::UserRole + 1).toString()));
+                const int i = p.isValid() ? audCombo->findData(p.audioRoute) : -1;
+                QSignalBlocker b(audCombo);
+                audCombo->setCurrentIndex(i < 0 ? 0 : i);
+            };
+            connect(list, &QListWidget::currentItemChanged, audCombo, loadRoute);
+            if (engine_)
+                connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged,
+                        audCombo, loadRoute);
             hwRow->addWidget(audCombo);
 
             // "Open at startup" was retired 2026-09-06: it wrote a separate
@@ -10268,6 +10344,7 @@ bool SettingsDialog::selectTopic(const QString &topic) {
         {QStringLiteral("recorder"),   QStringLiteral("Recording")},
         {QStringLiteral("profiles"),   QStringLiteral("Profiles")},
         {QStringLiteral("apps"),       QStringLiteral("Apps")},
+        {QStringLiteral("midi"),       QStringLiteral("MIDI")},
         {QStringLiteral("meter"),      QStringLiteral("Meter")},
         {QStringLiteral("band"),       QStringLiteral("Bands")},
         {QStringLiteral("memory"),     QStringLiteral("Bands")},
@@ -12517,10 +12594,8 @@ QWidget *SettingsDialog::buildAppsTab() {
            "<a href=\"https://wsjtx.github.io/wsjtx/index.html\">WSJT-X</a></li>"
            "<li><b>VARA chat</b> — "
            "<a href=\"https://www.varac-hamradio.com/\">VarAC</a></li>"
-           "<li><b>MIDI controller</b> — not native; needs a MIDI→TCI helper "
-           "program pointed at Lyra TCI (default port <b>40001</b>). A helper "
-           "tested with Lyra is being prepared; see Help → MIDI "
-           "controllers.</li>"
+           "<li><b>MIDI controller</b> — built in, no extra program "
+           "needed. See <b>Settings → MIDI</b>.</li>"
            "</ul>"), recGrp);
     recLinks->setWordWrap(true);
     recLinks->setTextFormat(Qt::RichText);

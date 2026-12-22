@@ -109,6 +109,11 @@ open ASIO audio interfaces — see [NOTICE.md](NOTICE.md).
 
 ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
+- **Anthony (KG4WQP)** — author of TciMidi (GPL v3), the MIDI
+  bridge that Lyra's built-in MIDI controller support is based
+  on: its control actions, mapping file format and knob / wheel /
+  button behaviour. The CTR2-Max layout is also his.
+
 ---
 
 ## Reference projects (cross-checked, not source-incorporated)
@@ -148,7 +153,7 @@ trail but **no code is incorporated from them**:
 - **Brent Crier (N9BC)** — co-contributor and tester (Python
   predecessor through the C++ rebuild).
 - **Anthony (KG4WQP)** — contributor and tester: MIDI controller
-  support (from his TciMidi, in beta) and Anvelina-Pro3 PureSignal.
+  support (from his TciMidi) and Anvelina-Pro3 PureSignal.
 - **Timmy Davis (KC8TYK)** — tester (v0.1 tester flight).
 - **W5UDX** — DSP2024P Plate Reverb presets and verification.
 

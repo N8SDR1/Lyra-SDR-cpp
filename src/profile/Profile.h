@@ -23,6 +23,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QJsonObject>
 
 namespace lyra::profile {
@@ -155,6 +156,11 @@ struct Profile {
     // compares the captured live state against the stored profile's
     // *values*, regardless of which name is active).
     bool sameValues(const Profile &other) const;
+
+    // One plain-language line per setting that differs, "name: saved → now".
+    // *this is the saved profile, live is the current state.  Covers every
+    // field sameValues() compares, so it is empty only when they match.
+    QStringList changesTo(const Profile &live) const;
 };
 
 }  // namespace lyra::profile

@@ -54,6 +54,18 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                        lyra::dsp::WdspEngine *engine, QObject *parent)
     : QObject(parent), stream_(stream), engine_(engine),
       divExt_(std::make_unique<lyra::dsp::DivExt>()) {
+    // The operator picked an output on the Audio panel: remember it for
+    // this radio.
+    if (engine_)
+        connect(engine_, &lyra::dsp::WdspEngine::radioOutputPicked, this,
+                [this](bool radio) {
+                    if (rigId_.isEmpty()) return;
+                    auto p = lyra::rig::registry::rig(rigId_);
+                    if (!p.isValid()) return;
+                    p.audioRoute = radio ? QStringLiteral("radio")
+                                         : QStringLiteral("pc");
+                    lyra::rig::registry::upsertRig(p);
+                });
     session_ = new P2Session();          // parentless — moves to thread_
     session_->moveToThread(&thread_);
     connect(&thread_, &QThread::finished, session_, &QObject::deleteLater);
@@ -1402,30 +1414,13 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
     // globals on the HL2 jack → warn (that path rides the P1 EP2
     // writer, which isn't running).
     if (engine_) {
-        engine_->setRadioAudioSink({});   // clear any stale sink
-        const QString route = prof.isValid() ? prof.audioRoute : QString();
-        if (route == QLatin1String("radio")) {
-            // RX audio out the RADIO's speaker (G2 on-board amp): the
-            // engine's post-DSP int16 tee feeds the session's speaker
-            // stream (fires on the session thread — see P2Session
-            // sendSpeakerAudio).  The PC path is silenced via the
-            // transient hl2 route so audio isn't doubled.  (That route
-            // also applies the AK4951 jack attenuation to the gain —
-            // ride the Volume slider; a dedicated gain trim can come
-            // with the profile UI.)
-            engine_->applyAudioRouteTransient(true, QString());
-            auto *sess = session_;
-            engine_->setRadioAudioSink([sess](const qint16 *lr, int n) {
-                sess->sendSpeakerAudio(lr, n);
-            });
-        } else if (route == QLatin1String("pc"))
-            engine_->applyAudioRouteTransient(false, QString());
-        else if (route == QLatin1String("hl2"))
-            engine_->applyAudioRouteTransient(true, QString());
-        else if (engine_->audioDeviceIndex() == 0)
-            emit logLine(QStringLiteral(
-                "P2: RX audio output is set to the HL2 jack — pick a PC "
-                "output device in Settings → Audio to hear this radio"));
+        // The radio's own headphone / speaker output is available for the
+        // whole session; the route decides what plays there.
+        auto *sess = session_;
+        engine_->setRadioAudioSink([sess](const qint16 *lr, int n) {
+            sess->sendSpeakerAudio(lr, n);
+        });
+        applyAudioRoute(prof.isValid() ? prof.audioRoute : QString());
     }
 
     // Hardware model (Layer-1 catalog; Thetis comboRadioModel
@@ -1647,6 +1642,16 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
     // (connected in the constructor).  See the open_/running_ split
     // in the header.
     pushDialToSession();   // refresh with RIT applied
+}
+
+void P2RxBridge::applyAudioRoute(const QString &route) {
+    if (!engine_) return;
+    if (route == QLatin1String("radio") || route == QLatin1String("hl2"))
+        engine_->applyAudioRouteTransient(true, QString());
+    else if (route == QLatin1String("pc"))
+        engine_->applyAudioRouteTransient(false, QString());
+    else                                   // follow the global choice
+        engine_->restoreAudioRouteFromSettings();
 }
 
 void P2RxBridge::close() {

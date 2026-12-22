@@ -21,6 +21,7 @@
 // rebuilt from empty files per docs/TX_ARCHITECTURAL_MAPPING.md §10.3.
 #include "tci_server.h"
 #include "tci/TciTxBridge.h"
+#include "midi/MidiController.h"
 #include "desk_link.h"
 #include "desk_session.h"
 #include "cat/SerialPtt.h"
@@ -2285,6 +2286,34 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     // closed the HL2 session and TCI never recovered.
     if (tci_->enabled()) tci_->start();
 
+    // MIDI control surface (Settings → MIDI).  Off until the operator
+    // turns it on.
+    {
+        lyra::midi::MidiTargets t;
+        t.stream = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        t.engine = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+        t.prefs  = prefs_;
+        t.tci    = tci_;
+        t.desk   = desk_;
+        t.bands  = bandMemory_;
+        t.gen    = gen_;
+        t.p2     = p2Bridge_;
+        t.cwMacros   = cwMacros_;
+        t.memory     = memory_;
+        t.txEq       = eqModel_;
+        t.combinator = combinatorModel_;
+        t.plate      = plateModel_;
+        t.voice      = voiceKeyer_;
+        t.recorder   = recorder_;
+        t.profiles   = profiles_;
+        t.togglePanel = [this](const QString &n) { togglePanel(n); };
+        if (t.stream && t.engine && t.prefs && t.bands) {
+            midi_ = new lyra::midi::MidiController(t, this);
+            connect(midi_, &lyra::midi::MidiController::notice, this,
+                    [this](const QString &m) { statusBar()->showMessage(m, 6000); });
+        }
+    }
+
     // Solar / HF-propagation service — fetches HamQSL, derives per-band
     // ratings for the operator's day/night.  Drives the PROP dock.  It
     // re-arms itself on a Prefs location change internally.
@@ -3595,7 +3624,7 @@ void MainWindow::ensureSettingsDialog() {
             wx_, memory_, eibi_, tci_, spots_, spotHole_, dxCluster_, meter_, tuner_,
             voiceKeyer_, recorder_, converter_,
             profiles_, companion_, serialPtt_, serialCwKey_, catServers_,
-            p2Bridge_, desk_, qrv_, this);
+            p2Bridge_, desk_, qrv_, midi_, this);
         connect(settingsDlg_, &SettingsDialog::openQrvPanelRequested,
                 this, &MainWindow::showQrvPanel);
         // Opening a radio whose per-rig profile differs from the active rig
@@ -3615,6 +3644,35 @@ void MainWindow::showQrvPanel() {
     d->show();
     d->raise();
     d->activateWindow();
+}
+
+void MainWindow::togglePanel(const QString &name) {
+    QDockWidget *d = docks_.value(name);
+    if (!d) return;
+    if (name == QLatin1String("freqcal")) {          // float-only: use its button
+        if (freqCalBtn_ && !freqCalBtn_->isHidden()) freqCalBtn_->click();
+        return;
+    }
+    if (name == QLatin1String("qrv")) {
+        if (d->isVisible()) d->hide();
+        else                showQrvPanel();
+        return;
+    }
+    if (name == QLatin1String("diversity")) {
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        if (!st || !st->diversityCapable()) return;
+    }
+    // Grouped panels live in a window of their own: open that first.
+    using Rack = QPair<lyra::ui::PanelRack *, QToolButton *>;
+    for (const Rack &r : {Rack(dspRack_, dspRackChip_),
+                          Rack(optionsRack_, optionsRackChip_)}) {
+        if (r.first && r.second && r.first->isAncestorOf(d) && !r.first->isVisible()) {
+            if (d->isHidden()) d->toggleViewAction()->trigger();
+            r.second->click();
+            return;
+        }
+    }
+    d->toggleViewAction()->trigger();
 }
 
 void MainWindow::tuneQrvSpot(qint64 hz, const QString &mode) {
@@ -4285,6 +4343,8 @@ void MainWindow::switchRig(const QString &rigId) {
     QAbstractButton *clicked = box.clickedButton();
     if (clicked != restartBtn && clicked != laterBtn)
         return;   // Cancel / closed — leave the active rig unchanged
+    // Ask before the new instance starts; it waits for this one to exit.
+    if (clicked == restartBtn && !confirmProfileExit()) return;
 
     lyra::rig::registry::setActiveRigId(rigId);
     if (clicked == restartBtn) {
@@ -6667,7 +6727,31 @@ void MainWindow::refreshLayoutUndoAction() {
 // removed; declarations dropped in mainwindow.h.  TX wiring rebuilt per
 // docs/TX_ARCHITECTURAL_MAPPING.md §10.3.
 
+bool MainWindow::confirmProfileExit() {
+    if (exitConfirmed_ || !profileUi_) return true;
+    // Never hold these up with a question: Windows ending the session (or
+    // the installer closing Lyra), and a radio that is transmitting.
+    if (qApp->isSavingSession()) return true;
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (st && st->moxActive()) return true;
+    // A connected desk has borrowed the live settings; they are not the
+    // operator's own changes.
+    if (deskUndoFilters_ || deskUndoRack_ || deskUndoTuneDrive_ || deskUndoRx_)
+        return true;
+    exitAsking_ = true;
+    const bool leave = profileUi_->confirmExit();
+    exitAsking_ = false;
+    exitConfirmed_ = leave;
+    return leave;
+}
+
 void MainWindow::closeEvent(QCloseEvent *event) {
+    // First, while everything still runs, so Cancel leaves Lyra untouched.
+    if (exitAsking_ || !confirmProfileExit()) {
+        event->ignore();
+        return;
+    }
+    if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
     if (qrv_)
         qrv_->flushQrtBlocking(2500);
     saveLayout();
