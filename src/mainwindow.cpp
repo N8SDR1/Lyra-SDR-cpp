@@ -4343,6 +4343,8 @@ void MainWindow::switchRig(const QString &rigId) {
     QAbstractButton *clicked = box.clickedButton();
     if (clicked != restartBtn && clicked != laterBtn)
         return;   // Cancel / closed — leave the active rig unchanged
+    // Ask before the new instance starts; it waits for this one to exit.
+    if (clicked == restartBtn && !confirmProfileExit()) return;
 
     lyra::rig::registry::setActiveRigId(rigId);
     if (clicked == restartBtn) {
@@ -6725,7 +6727,30 @@ void MainWindow::refreshLayoutUndoAction() {
 // removed; declarations dropped in mainwindow.h.  TX wiring rebuilt per
 // docs/TX_ARCHITECTURAL_MAPPING.md §10.3.
 
+bool MainWindow::confirmProfileExit() {
+    if (exitConfirmed_ || !profileUi_) return true;
+    // Never hold these up with a question: Windows ending the session (or
+    // the installer closing Lyra), and a radio that is transmitting.
+    if (qApp->isSavingSession()) return true;
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (st && st->moxActive()) return true;
+    // A connected desk has borrowed the live settings; they are not the
+    // operator's own changes.
+    if (deskUndoFilters_ || deskUndoRack_ || deskUndoTuneDrive_ || deskUndoRx_)
+        return true;
+    exitAsking_ = true;
+    const bool leave = profileUi_->confirmExit();
+    exitAsking_ = false;
+    exitConfirmed_ = leave;
+    return leave;
+}
+
 void MainWindow::closeEvent(QCloseEvent *event) {
+    // First, while everything still runs, so Cancel leaves Lyra untouched.
+    if (exitAsking_ || !confirmProfileExit()) {
+        event->ignore();
+        return;
+    }
     if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
     if (qrv_)
         qrv_->flushQrtBlocking(2500);

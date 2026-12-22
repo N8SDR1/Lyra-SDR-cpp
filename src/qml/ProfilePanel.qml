@@ -83,9 +83,17 @@ Rectangle {
             MouseArea { id: dotMa; anchors.fill: parent; hoverEnabled: true }
             LyraHoverHelp {
                 title: qsTr("Profile")
+                // Re-read on each hover, so the list is current.
+                function changeList() {
+                    var c = Profiles.changes()
+                    var s = c.slice(0, 8).join("\n")
+                    return c.length > 8
+                        ? s + "\n" + qsTr("…and %1 more").arg(c.length - 8) : s
+                }
                 text: Profiles.modified
                     ? qsTr("Modified — live settings differ from “%1”. Save to keep them.")
                         .arg(Profiles.activeName)
+                      + (dotMa.containsMouse ? "\n\n" + changeList() : "")
                     : qsTr("Saved — live settings match the active profile.")
                 hovered: dotMa.containsMouse
             }

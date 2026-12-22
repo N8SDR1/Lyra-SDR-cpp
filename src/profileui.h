@@ -31,8 +31,14 @@ public:
               QWidget *parent = nullptr);
 
     // Native "Save Profile" dialog (overwrite active / new name + family
-    // auto-recall).  No-op if there's no ProfileManager.
-    Q_INVOKABLE void openSaveDialog();
+    // auto-recall).  No-op if there's no ProfileManager.  Returns true if
+    // a profile was saved.  startNew preselects "Save as a new profile".
+    Q_INVOKABLE bool openSaveDialog(bool startNew = false);
+
+    // Asked when Lyra closes with unsaved profile changes: lists them and
+    // offers Save / Save as new / Don't save / Cancel.  Returns false only
+    // when the operator wants to stay in Lyra.
+    bool confirmExit();
 
 private:
     lyra::profile::ProfileManager *mgr_   = nullptr;

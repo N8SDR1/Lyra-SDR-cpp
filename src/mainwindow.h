@@ -153,6 +153,10 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    // Ask about unsaved profile changes.  False = stay in Lyra.
+    bool confirmProfileExit();
+    bool exitConfirmed_ = false;   // already asked on this way out
+    bool exitAsking_ = false;      // the question is on screen
     void showEvent(QShowEvent *event) override;
     // While panels are locked, swallow dock-separator resize presses so the
     // layout can't be re-proportioned by accident (the point of Lock).  Done

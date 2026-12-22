@@ -4451,12 +4451,29 @@ three things:
 - **Profile dropdown** — pick a saved profile to recall it instantly.
 - **● modified dot** — lights **orange** when your live chain differs from
   the active profile (i.e. you've changed something worth saving); grey
-  when they match. Hover it for which profile it's comparing against.
+  when they match. Hover it to see which profile it compares against and
+  **what changed**, with the saved value and the value now.
 - **Save** — opens the **Save Profile** dialog: either *overwrite the
   active profile* with your current settings, or *give it a new name* —
   and (optionally) tick which **mode family** should auto-recall it. That
   last part means you can set up a chain for the mode you're on and save
   it as a brand-new bound profile without ever opening Settings.
+
+### Closing Lyra with unsaved changes
+
+If the dot is orange when you close Lyra, it asks before it exits. It
+lists what changed, for example `TCI RX-out gain: -40.0 dB → -25.0 dB`.
+
+- **Save** — update the active profile.
+- **Save as new…** — keep the active profile as it was and store the
+  current settings under a new name. Use this when you changed mode and the
+  settings belong to a different kind of operating.
+- **Don't save** — exit. The saved values come back the next time the
+  profile loads.
+- **Cancel** — stay in Lyra.
+
+Lyra does not ask while you are transmitting, when Windows is shutting
+down, or when no profile is active.
 
 ### Settings → Profiles (the full editor)
 

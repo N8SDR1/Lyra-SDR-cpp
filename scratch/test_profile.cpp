@@ -26,6 +26,51 @@ static int g_fail = 0;
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
 
+    // --- 0. changesTo() names every setting that sameValues() compares ---
+    {
+        Profile saved;
+        QJsonObject stage; stage["bypass"] = true; stage["mix"] = 0.1;
+        saved.eq = saved.speech = saved.combinator = saved.plate = stage;
+        CHECK(saved.changesTo(saved).isEmpty());
+        const QJsonObject base = saved.toJson();
+        int compared = 0;
+        QStringList seen;
+        for (auto it = base.begin(); it != base.end(); ++it) {
+            QJsonObject o = base;
+            const QJsonValue v = it.value();
+            if (v.isBool())        o[it.key()] = !v.toBool();
+            else if (v.isDouble()) o[it.key()] = v.toDouble() + 1.0;
+            else if (v.isObject()) { QJsonObject s = v.toObject(); s["mix"] = 0.2; o[it.key()] = s; }
+            else                   o[it.key()] = v.toString() + "x";
+            const Profile live = Profile::fromJson("L", o);
+            const QStringList c = saved.changesTo(live);
+            if (saved.sameValues(live)) { CHECK(c.isEmpty()); continue; }
+            ++compared;
+            CHECK(c.size() == 1);
+            if (c.size() != 1 || c.first().startsWith("Other")) {
+                std::printf("  not named: %s\n", qPrintable(it.key()));
+                ++g_fail;
+            }
+            seen << c.value(0).section(':', 0, 0);
+        }
+        CHECK(compared >= 40);
+        seen.removeDuplicates();
+        CHECK(seen.size() == compared);          // no two share a name
+        std::printf("changesTo: %d settings named\n", compared);
+
+        Profile live = saved;
+        saved.tciRxGainDb = -40.0; live.tciRxGainDb = -25.0;
+        CHECK(saved.changesTo(live)
+              == QStringList{QString::fromUtf8("TCI RX-out gain: -40.0 dB → -25.0 dB")});
+        live = saved;
+        QJsonObject on = stage; on["bypass"] = false;
+        live.eq = on;                            // switched in, nothing else
+        CHECK(saved.changesTo(live)
+              == QStringList{QString::fromUtf8("Equalizer: off → on")});
+        on["mix"] = 0.5; live.eq = on;           // switched in and adjusted
+        CHECK(saved.changesTo(live).size() == 2);
+    }
+
     // --- 1. Profile JSON round-trip ---
     {
         Profile p;
