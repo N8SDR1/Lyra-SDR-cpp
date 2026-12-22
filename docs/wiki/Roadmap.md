@@ -4,7 +4,7 @@ Where Lyra is headed. This is a **direction, not a dated schedule** — items la
 when they're solid. Everything shipped today is on the [Feature Status](Feature-Status)
 page.
 
-**Now (v0.25.54 Ring Nebula):** HL2 / HL2+
+**Now (v0.25.55 M56):** HL2 / HL2+
 P1, BrickSDR2 / Brick3SDR P2, SUB + SPLIT, PureSignal, TX rack. Bundled
 DSP is **WDSP 2.11**. **QRV board** is opt-in (default off); **double-click**
 a Lyra+Hz row to tune the focused VFO. **ASIO for VAC is in test** (opt-in, default off;
@@ -13,8 +13,8 @@ not CMASIO). Brick3 / ANAN-100D get a second SUB panadapter. **Diversity**
 **RF1 / Alt RX** on the Xvtr row. Protocol 2 DUC-IQ on its own TX pump.
 **Eight Xvtr slots**, **SWL broadcast rows** in OC Control and an automatic
 digital-mode ALC / Leveler hold-off landed in v0.25.36.
-**v0.25.53 Ring Nebula** is the previous public build (MON TX on Protocol 2 radios, Radio speaker on every Protocol 2 radio).
-**v0.25.54** adds the Ext2 PureSignal feedback input for the Anvelina-Pro3 and receive DSP control over TCI.
+**v0.25.54 Ring Nebula** is the previous public build (Ext2 PureSignal feedback input for the Anvelina-Pro3, receive DSP control over TCI).
+**v0.25.55** adds built-in MIDI controller support, a TX monitor that plays the finished transmit audio, and separate outputs for receive and the monitor.
 **v0.25.22** remains the return point.
 **Next:** G2 on-air validation, then Linux.
 **macOS stays a separate branch** (`macos-port`);

@@ -153,7 +153,7 @@ trail but **no code is incorporated from them**:
 - **Brent Crier (N9BC)** — co-contributor and tester (Python
   predecessor through the C++ rebuild).
 - **Anthony (KG4WQP)** — contributor and tester: MIDI controller
-  support (from his TciMidi, in beta) and Anvelina-Pro3 PureSignal.
+  support (from his TciMidi) and Anvelina-Pro3 PureSignal.
 - **Timmy Davis (KC8TYK)** — tester (v0.1 tester flight).
 - **W5UDX** — DSP2024P Plate Reverb presets and verification.
 

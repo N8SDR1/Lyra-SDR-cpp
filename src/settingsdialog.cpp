@@ -2262,6 +2262,12 @@ QWidget *SettingsDialog::buildNetworkTab() {
             }
         });
         form->addRow(tr("RX-out gain:"), rxGainSpin);
+        auto *rxGainNote = new QLabel(
+            tr("Saved in your TX profile. Click Save on the Profile panel to "
+               "keep a change."), grp);
+        rxGainNote->setWordWrap(true);
+        rxGainNote->setStyleSheet(QStringLiteral("color:#8fa6ba;"));
+        form->addRow(QString(), rxGainNote);
         // No TX-in counterpart: the #108 inbound gain stage was dropped
         // in the TX-rip refactor (c4a6324) and never re-plumbed, so the
         // level of TCI TX audio is set by the client app, Lyra's digital

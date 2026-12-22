@@ -25,8 +25,9 @@ on a **PC sound device** and talk on the radio mic.
 
 1. Plug your headphones or speaker into the radio's **PHONES** jack.
 2. Plug your microphone into the radio's **MIC** jack.
-3. **Settings → Audio → Out** = **"HL2 audio jack (AK4951)"** on an HL2+,
-   or your **PC speakers** on Brick / ANAN / a plain HL2.
+3. Click **RX Out** on the Audio panel: **HL2 audio jack** on an HL2+,
+   **Radio headphones / speaker** on a Brick or ANAN, or your **PC
+   speakers**.
 4. **Settings → TX → Mic source = "Mic In"** (radio mic). If people say
    you're quiet, tick **Mic Boost (+20 dB)** where the radio has it.
 5. **Settings → TX → Advanced → Enable PA** if that box is there (Brick /

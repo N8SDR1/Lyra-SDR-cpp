@@ -34,6 +34,6 @@ These hosts are cross-checked when Lyra needs ground truth on the wire.
 - **Rick Langford (N8SDR)** — project author, architecture, bench operator.
 - **Brent Crier (N9BC)** — co-contributor and tester; DeepFist neural CW.
 - **Anthony (KG4WQP)** — contributor and tester; MIDI controller support
-  (from his TciMidi, in beta) and Anvelina-Pro3 PureSignal.
+  (from his TciMidi) and Anvelina-Pro3 PureSignal.
 - **Timmy Davis (KC8TYK)** — tester (v0.1 tester flight).
 - **W5UDX** — DSP2024P Plate Reverb presets and verification.

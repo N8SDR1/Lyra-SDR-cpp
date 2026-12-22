@@ -4,6 +4,18 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-22 — v0.25.55 M56 RELEASED (built-in MIDI, finished-audio TX monitor)
+
+Native MIDI from KG4WQP's TciMidi (`3097f5a`, `22805b6`, `aa5ba82`);
+CTR2-Max and Hercules DJControl Compact both passed unplug-while-keyed.
+MON TX was only hooked up when a VAC was built, so it was silent without
+one: now hooked up in openRx1, and taps after fexchange0 (`60a0964`).
+WR6G confirmed it on an ANAN-200D. RX Out / Mon Out (`d078172`), P2 jack
+level (`ff42369`), save question on exit (`59aa2c6`). Installer excludes
+logs and test leftovers (`5554125`). Open: blip after unkey (WR6G, PS
+off), HL2 check of the new audio paths, w9ick HL2+ drops. WDSP 2.2.0
+reviewed, on hold. Tag `v0.25.55`. QRV-service tree left unstaged.
+
 ## 2026-12-19 — v0.25.54 Ring Nebula RELEASED (PS Ext2 for Anvelina-Pro3, receive DSP over TCI)
 
 Anvelina-Pro3 PureSignal read FB 75 against 151-161 in Thetis. Captures

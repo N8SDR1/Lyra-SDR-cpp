@@ -30,13 +30,43 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.54 Ring Nebula** — PureSignal works on the **Anvelina-Pro3**
-with an external sampler (new **Ext2** feedback input), and receive DSP
-buttons on MIDI / TCI controllers now act on Lyra. Plus everything in
-v0.25.53. Star name **Ring Nebula** (M57, the ring of glowing gas in
-Lyra). Full installer over 0.25.53: **Lyra-cpp** settings stay.
-**v0.25.53** is the previous public build. See
-[What's new in 0.25.54](#whats-new-in-02554).
+**v0.25.55 M56** — **MIDI controllers** work directly with Lyra, the
+**TX monitor** plays your finished transmit audio, receive audio and the
+monitor each have their own output, and Lyra asks about unsaved profile
+changes when you close it. Plus everything in v0.25.54. Star name **M56**
+(the globular star cluster in Lyra). Full installer over 0.25.54:
+**Lyra-cpp** settings stay. **v0.25.54** is the previous public build. See
+[What's new in 0.25.55](#whats-new-in-02555).
+
+## What's new in 0.25.55
+
+**Turn Vol and Monitor down before you start.** On Protocol 2 radios the
+radio's own headphone jack is about 10 dB louder than before, and the TX
+monitor is louder on every radio.
+
+- **MIDI controllers, built in.** Wheels, knobs, faders and buttons can
+  work Lyra with no helper program. **Settings → MIDI** has **Learn**, a
+  live monitor and layouts for the **CTR2-Max** and the **Hercules
+  DJControl Compact**. If the controller is unplugged while one of its
+  buttons has the radio transmitting, Lyra drops transmit. Based on
+  TciMidi by Anthony, KG4WQP. See [MIDI controllers](#midi-controllers).
+- **MON TX works without a VAC.** It was silent unless a VAC had been
+  running since Lyra was opened.
+- **MON TX plays your finished transmit audio,** after mic gain, leveler,
+  TX filter and ALC. You hear yourself about a tenth of a second late.
+  **Settings → Audio → TX monitor hears** goes back to the mic with no
+  delay. See [Hearing your own transmit](#hearing-your-own-transmit).
+- **RX Out and Mon Out** on the Audio panel. On Protocol 2 radios **RX
+  Out** switches to the radio's own headphone jack at once, and Lyra
+  remembers it for each radio. **Mon Out** sends only the TX monitor to
+  its own output.
+- **Closing Lyra with unsaved profile changes** asks whether to save them
+  and lists each change. The orange light on the Profile panel shows the
+  same list when you point at it.
+- **RX-out gain** (**Settings → Network**) now says that it is saved in
+  your TX profile.
+- **TCI safety:** if a program keys the radio and then closes or crashes,
+  Lyra drops transmit.
 
 ## What's new in 0.25.54
 
@@ -1310,8 +1340,8 @@ Flash **P2** (Brick FPGA help: **Anton (linoobs)** on Discord). Details below.
    address). *First launch spends a few minutes tuning DSP to your CPU — a
    one-time step; let it finish.*
 3. **Start the radio ▶️** — click **▶ Start** in the top header.
-4. **Hear a signal 🔊** — **Settings → Audio → Out**: pick **"HL2 audio jack
-   (AK4951)"** (headphones in the radio) or your **PC speakers/headset**, turn
+4. **Hear a signal 🔊** — click **RX Out** on the Audio panel: pick
+   **HL2 audio jack** or **Radio headphones / speaker** (headphones in the radio) or your **PC speakers/headset**, turn
    the **Volume** up, then **click the panadapter/waterfall** to tune and set
    the mode (USB above 10 MHz, LSB below, or AM/FM).
 5. **Talk 🎙️** — see [First voice setup (SSB / AM / FM)](#first-voice-setup-ssb--am--fm).
@@ -2852,8 +2882,8 @@ get right.
 ### Where the controls are
 
 On the **Audio panel**, top "LEVELS" row: **RX Out** is the output-device
-quick-switch — click it for a drop-down of every output (the HL2 jack is
-always first; the active one is marked). **Vol** is listening volume,
+quick-switch — click it for a drop-down of every output (the radio's own
+jack is always first; the active one is marked). **Vol** is listening volume,
 **AF** is pre-volume makeup gain (0…+40 dB, for when everything is too
 quiet even at full Vol), **MUTE** silences without touching Vol, and
 **Bal** is left/right balance. **Settings → Audio** has the same chooser
@@ -2964,9 +2994,12 @@ pick only one path, or you will hear an echo.
 
 ### Hearing your own transmit
 
-On the Audio panel, **MON TX** monitors your own processed TX audio (set
-the level with the **Monitor** slider) so you can hear exactly what you're
-sending. It plays wherever your receive audio goes, plus VAC and TCI when
+On the Audio panel, **MON TX** lets you hear yourself while you transmit.
+Start with the **Monitor** slider low, key up and raise it slowly. On SSB
+and digital modes you hear the finished audio Lyra sends to the radio,
+about a tenth of a second late. If the delay puts you off, set **Settings →
+Audio → TX monitor hears** to **Mic after the DSP rack (no delay)**. AM and
+FM always use the mic. It plays wherever your receive audio goes, plus VAC and TCI when
 those are on. To hear yourself somewhere else, for example receive on the
 speakers and yourself in headphones, click **Mon Out** and pick the radio's
 jack or a PC device. For CW, **CW MON** sets the gateware
@@ -3144,7 +3177,8 @@ Nothing touches Windows sound settings.
 
 1. Plug your headphones or speaker into the radio's **PHONES** jack.
 2. Plug your microphone into the radio's **MIC** jack.
-3. **Settings → Audio → Out = "HL2 audio jack (AK4951)"**.
+3. Click **RX Out** on the Audio panel and pick the radio's own jack: **HL2
+   audio jack**, or **Radio headphones / speaker** on a Brick or ANAN.
 4. **Settings → TX → Mic source = "Mic In"**. If people say you're quiet,
    tick **Mic Boost (+20 dB)**.
 5. Pick your mode and frequency — SSB (**USB** above 10 MHz, **LSB** below),
@@ -7353,8 +7387,7 @@ settings and stay as they are. The normal
 **Layouts:**
 
 - **CTR2-Max**: by Anthony, KG4WQP.
-- **Hercules DJControl Compact (starter)**: a first layout that has not
-  been tried on the controller yet. The left **Play** button transmits
+- **Hercules DJControl Compact (starter)**: a first layout to build on. The left **Play** button transmits
   while held and the right one tunes while held, so check the **Monitor**
   box before connecting an antenna or amplifier.
 - **Import** and **Export** share layouts as files. Lyra also reads
@@ -7723,9 +7756,8 @@ the GPL-licensed components it depends on:
   specification from **Expert Electronics** (EESDR). Lyra
   implements a TCI server compatible with the v1.9 / v2.0 spec so
   external logging / cluster / digital-modes software (SDRLogger+,
-  any TCI-aware client) can drive Lyra. Optional **MIDI→TCI** programs
-  are **not** bundled; see
-  [MIDI controllers](#midi-controllers).
+  any TCI-aware client) can drive Lyra. MIDI controllers do not need a
+  TCI program; see [MIDI controllers](#midi-controllers).
 - **WDSP FFTW** (Fastest Fourier Transform in the West) — GPL.
   Used by WDSP internally; bundled as `libfftw3-3.dll` /
   `libfftw3f-3.dll`. Lyra's first-launch FFTW WISDOM build optimises
@@ -7738,7 +7770,7 @@ the GPL-licensed components it depends on:
 - **Brent Crier (N9BC)** — co-contributor (joined during v0.0.9.1
   testing on the Python predecessor; continues into the C++ rebuild).
 - **Anthony (KG4WQP)** — contributor and tester: MIDI controller support
-  (from his TciMidi, in beta) and Anvelina-Pro3 PureSignal.
+  (from his TciMidi) and Anvelina-Pro3 PureSignal.
 - **Timmy Davis (KC8TYK)** — tester (v0.1 tester flight).
 - **W5UDX** — DSP2024P Plate Reverb presets and verification (lands
   with the Plate Reverb in v0.2.1).

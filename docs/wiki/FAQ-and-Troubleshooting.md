@@ -44,16 +44,13 @@ Flash **Protocol 2**; Brick FPGA help: **Anton (linoobs)** on Discord.
 arm. See **[Supported Radios](Supported-Radios)**.
 
 **Does Lyra support MIDI controllers?**
-Not inside the radio. A USB knob that Windows treats as a **mouse wheel**
-goes on **Settings → Hardware → Navigation**. A real MIDI surface needs a
-**MIDI→TCI helper** program, then **Settings → Apps → Browse** to that
-`.exe`, with TCI on (default port **40001**). midi2tci, listed here
-before, is no longer recommended (testers found it did not work well
-with Lyra); a helper tested with Lyra is being prepared. Lyra acts on
-VFO, mode, filter, volume, split, MOX / Tune, drive and the receive DSP
-buttons (NR, NB, ANF, ANC, APF, BIN, notches, squelch, AGC, balance).
-RIT / XIT and VFO lock are not applied yet. Details: in-app **Help →
-MIDI controllers (sidecar)**.
+Yes, from **v0.25.55**, with no helper program. **Settings → MIDI**: pick
+the controller, tick **Use a MIDI controller**, then load a layout or use
+**Learn** to set up each wheel, knob, fader and button. Layouts are
+included for the **CTR2-Max** and the **Hercules DJControl Compact**
+(starter). Controller lights are not driven yet. A USB knob that Windows
+treats as a **mouse wheel** goes on **Settings → Hardware → Navigation**
+instead. Details: in-app **Help → MIDI controllers**.
 
 **Which digital / SSTV programs are recommended?**
 Lyra does not ship them. **Settings → Apps** lists programs we have tested
@@ -163,8 +160,8 @@ at a time. The connected one is shown green/bold in the list.
 **No receive audio.**
 - Press **▶ Start**, raise **AF Gain / Volume**, and check the squelch
   isn't holding it closed.
-- Confirm the **output path** (Audio panel): **HL2 audio jack** = plug into
-  the radio; **PC sound device** = pick the right Windows output + host API.
+- Confirm the **output path** (Audio panel): **HL2 audio jack** or
+  **Radio headphones / speaker** = plug into the radio; **PC sound device** = pick the right Windows output + host API.
 - On the HL2 jack, some firmware swaps L/R — there's a swap option if one ear
   is silent.
 
@@ -211,16 +208,18 @@ Yes, from **v0.25.52**: **Settings → TX → Mic source = Mic In**, then
 appears only while a radio with a line input is connected.
 
 **I hear nothing with MON TX while keyed on my Brick / ANAN.**
-Install **v0.25.53**. Protocol 2 radios stop sending receive audio while
-transmitting, and earlier builds only played the monitor when receive
+Install **v0.25.55** or later. Before that, the monitor was silent unless a
+VAC had been running. Also, Protocol 2 radios stop sending receive audio while
+transmitting, and builds before **v0.25.53** only played the monitor when receive
 audio arrived, so you heard at most a short blip after unkey. The monitor
 now plays on the radio speaker, the PC sound card and TCI. A VAC device
 does not get the monitor while keyed on Protocol 2 yet.
 
 **Can I hear receive audio from my ANAN's PHONES / speaker jack?**
-Yes, from **v0.25.53** on every Protocol 2 radio: **Settings → Hardware →
-Radio**, select the radio, **Audio = Radio speaker**, then **Stop** and
-**Start**. Do not also send the same audio to a VAC or PC output feeding
+Yes, on every Protocol 2 radio. With the radio running, click **RX Out** on
+the Audio panel and pick **Radio headphones / speaker**. It switches at
+once and Lyra remembers it for that radio. **Mon Out** can send only the TX
+monitor there. Do not also send the same audio to a VAC or PC output feeding
 the same mixer, or you will hear an echo.
 
 **Can I use CMASIO or a Behringer WING / X32 with Lyra?**
