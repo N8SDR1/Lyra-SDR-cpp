@@ -1,8 +1,11 @@
 # Feature Status
 
 Where Lyra stands today. Everything marked ✅ is shipped and working in
-**v0.25.55 M56** on the **Hermes Lite 2 / 2+** (Protocol 1) and
+**v0.25.56 M56** on the **Hermes Lite 2 / 2+** (Protocol 1) and
 **BrickSDR2 / Brick3SDR** (Protocol 2), unless a row says otherwise.
+**v0.25.56** fixes a crash when changing the Rate, shows finer panadapter
+and waterfall detail as you zoom, and stops the mouse wheel from changing
+settings by accident.
 **v0.25.55** adds built-in **MIDI controller** support, a **TX monitor** that
 plays your finished transmit audio and works without a VAC, and separate
 outputs for receive audio and the monitor.
@@ -50,11 +53,12 @@ long return point.
 
 > **Legend:** ✅ working now · 🚧 in progress · 🗺️ planned (see [Roadmap](Roadmap))
 
-### Last several builds (0.25.16 → 0.25.55)
+### Last several builds (0.25.16 → 0.25.56)
 
 | Build | What landed |
 |---|---|
-| **0.25.55** | **MIDI controllers built in** (Settings → MIDI): wheels, knobs, faders and buttons, Learn, live monitor, CTR2-Max layout and a Hercules DJControl Compact starter; unplugging a controller that has the radio keyed drops transmit (tested on both). **MON TX** works without a VAC and plays the finished transmit audio (or the mic with no delay). **RX Out / Mon Out**; the radio jack is about 10 dB louder on Protocol 2. **Save question on exit** for unsaved profile changes. **TCI:** transmit drops if the program that keyed it goes away. **v0.25.54** is the previous public build |
+| **0.25.56** | **Crash when changing the Rate fixed**: switching the sample rate could close Lyra without warning on any radio; rare, and present in earlier builds. **Finer detail as you zoom** on the receive panadapter and waterfall, down to about 6 Hz per point (main receiver; RX2 and the Lyra-to-Lyra laptop view are unchanged). **Mouse wheel in Settings** scrolls the page and no longer changes a setting under the pointer. **v0.25.55** is the previous public build |
+| **0.25.55** | **MIDI controllers built in** (Settings → MIDI): wheels, knobs, faders and buttons, Learn, live monitor, CTR2-Max layout and a Hercules DJControl Compact starter; unplugging a controller that has the radio keyed drops transmit (tested on both). **MON TX** works without a VAC and plays the finished transmit audio (or the mic with no delay). **RX Out / Mon Out**; the radio jack is about 10 dB louder on Protocol 2. **Save question on exit** for unsaved profile changes. **TCI:** transmit drops if the program that keyed it goes away. |
 | **0.25.54** | **PureSignal feedback input Ext2** (Settings → Hardware → Transmit) for the **Anvelina-Pro3** with an external sampler; confirmed by a tester, feedback 161. Other choices unchanged. **Receive DSP over TCI:** NR, NB, ANF, LMS (ANC), APF, BIN, notches, squelch, AGC mode and gain, and balance now act when a controller or other TCI program sends them, and Lyra sends its changes back. **midi2tci** no longer recommended |
 | **0.25.53** | **MON TX on Protocol 2:** Brick and ANAN radios stop sending receive audio while transmitting, and the monitor depended on it, so MON TX was silent while keyed (a short blip of your own audio after unkey). Lyra now plays the monitor from the transmit side when receive audio has stopped: radio speaker, PC sound card and TCI (not yet VAC while keyed). HL2 unchanged. **Radio speaker on every Protocol 2 radio** (Settings → Hardware → Radio → Audio), not just G2-class; confirmed on an ANAN-200D. **Line In** confirmed on an ANAN-200D. Star name **Ring Nebula** (M57). **v0.25.52** is the previous public build |
 | **0.25.52** | **Clean key-down (Protocol 2):** the transmit chain no longer sends the mic audio captured just before the key, so the first moment of an over no longer carries receive audio the mic picked up from the speakers. **Mic Hold** (Settings → TX → Mic + ALC, default Off) silences the mic for a set time after each voice key-down, for speakers that keep playing after the mute. **Line In** for ANAN / Orion: Radio input Mic In / Line In and Line In Gain (−34.5 to +12 dB); new, awaiting on-air confirmation. **Mic Boost** now reaches the radio on Protocol 1 and 2 (it was saved but never sent; off by default). |

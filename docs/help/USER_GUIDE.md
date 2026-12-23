@@ -30,13 +30,25 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.55 M56** — **MIDI controllers** work directly with Lyra, the
-**TX monitor** plays your finished transmit audio, receive audio and the
-monitor each have their own output, and Lyra asks about unsaved profile
-changes when you close it. Plus everything in v0.25.54. Star name **M56**
-(the globular star cluster in Lyra). Full installer over 0.25.54:
-**Lyra-cpp** settings stay. **v0.25.54** is the previous public build. See
-[What's new in 0.25.55](#whats-new-in-02555).
+**v0.25.56 M56** — fixes a **crash when changing the Rate**, shows **finer
+detail as you zoom** the panadapter, and stops the **mouse wheel** from
+changing settings by accident. Plus everything in v0.25.55. Star name
+**M56** (the globular star cluster in Lyra). Full installer over 0.25.55:
+**Lyra-cpp** settings stay. **v0.25.55** is the previous public build. See
+[What's new in 0.25.56](#whats-new-in-02556).
+
+## What's new in 0.25.56
+
+- **Crash when changing the Rate fixed.** Switching the sample rate on the
+  Filters panel could close Lyra without warning, on any radio. It was rare
+  and depended on timing.
+- **More detail when you zoom.** The receive panadapter and waterfall get
+  finer as you zoom in, instead of stretching the same picture. At 8× and
+  192k, two carriers 30 Hz apart now show as two. The noise floor drops as
+  you zoom in while signals keep their level, which is normal. See
+  [Display panel](#display-panel).
+- **Mouse wheel in Settings** scrolls the page. It no longer changes a
+  drop-down, number box or slider that the pointer happens to be over.
 
 ## What's new in 0.25.55
 
@@ -3241,6 +3253,16 @@ is laid out in old Lyra's three-row arrangement:
   (**1× / 2× / 4× / 8× / 16×**) plus a fine slider and a live "N.Nx"
   readout. Zooming in narrows the displayed span so you can pull a single
   signal apart.
+  - **Detail grows as you zoom.** On receive, the panadapter and waterfall
+    get finer at **2×**, **4×** and **8×** (and **16×** at 384k), down to
+    about 6 Hz per point. At 96k the finest step is 4×. There is nothing
+    to set.
+  - The noise floor drops as detail grows, while signals keep their level.
+    This is normal, and weak signals stand out better. If you use fixed
+    display levels, the trace and waterfall may look darker.
+  - Fully zoomed in, the picture reacts a little slower (about 0.17
+    seconds). At 1× nothing changes. While you transmit, on the RX2
+    panadapter, and on a Lyra-to-Lyra laptop, the picture is as before.
 - **Panafall** — the step the mouse wheel tunes by when you scroll over
   the panadapter/waterfall (**1 Hz … 100 kHz**). This is your coarse
   band-skim step, separate from the fine VFO step on the Tuning panel.
@@ -5163,7 +5185,8 @@ you touch between QSOs.
   transmit tail still working through the receiver's DSP pipeline drains
   out as silence and the T/R relay settles before you hear RX again.
   Removes the "thud" and the quick echo of your own voice on unkey.
-  Raise it if you still hear a bump or echo; lower it for snappier
+  Raise it if you still hear a bump or echo (**100 ms** cured it on an
+  ANAN-200D); lower it for snappier
   break-in. **0** resumes RX instantly (the old behaviour). Works with
   the **Auto-mute RX while transmitting** option above — the auto-mute
   holds RX silent *during* TX, this delays the *return* to RX after.
@@ -5186,6 +5209,10 @@ live on their own tab — see [Settings → Filters / BCD](#settings--filters--b
 **Your normal mouse wheel needs no setting.** It tunes the VFO, zooms and
 scrolls everywhere in Lyra out of the box. The two groups on **Settings →
 Hardware** only adjust it, or add a separate knob.
+
+**In the Settings window** the wheel scrolls the page. It never changes a
+closed drop-down, and it changes a number box or slider only after you
+click in it.
 
 **Mouse wheel** group:
 
@@ -7489,7 +7516,8 @@ by default.
 
 Smooths the trace over time so it's less jittery. **0 = Off** (rawest,
 most responsive); higher values (up to **10**) give a calmer trace. This
-is time-based smoothing — it does **not** flatten or hide real peaks.
+is time-based smoothing — it does **not** flatten or hide real peaks, and
+it does not change how much detail you see. For more detail, zoom in.
 
 ### Peak glow
 
