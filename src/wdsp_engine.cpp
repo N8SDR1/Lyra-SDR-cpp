@@ -192,6 +192,7 @@ constexpr double kAgcFixedGainDb   = 20.0;
 // the bench.
 constexpr int    kAnDisp        = 0;       // analyzer id (RX1; borrowed while transmitting)
 constexpr int    kAnDispRx2     = 2;       // second receiver. Id 1 is the transmit display.
+constexpr int    kAnDispZoom    = 3;       // finer view of the band centre while zoomed
 constexpr int    kAnMaxFft      = 32768;   // max fft (must be >= max_w)
 constexpr int    kAnFftSize     = 4096;
 // Full FFT resolution out of the analyzer (1 pixel per bin) so the
@@ -199,6 +200,7 @@ constexpr int    kAnFftSize     = 4096;
 // 4096-bin FFT had — cropping the centre 1/zoom of THIS stays smooth
 // (a 2048 pre-binned output cropped + stretched looked "chunky").
 constexpr int    kAnPixels      = 4096;    // dB output points
+constexpr int    kAnZoomMax     = 16;      // finest zoom FFT = 16 x kAnFftSize (384 kHz)
 constexpr int    kAnWindow      = 4;       // soft-knee window (ref default)
 constexpr double kAnKaiserPi    = 14.0;
 constexpr int    kAnFrameRate   = 60;      // display fps — drives overlap,
@@ -954,6 +956,113 @@ void WdspEngine::configureRx2Analyzer_locked() noexcept
     }
 }
 
+// ── Zoom analyzer ───────────────────────────────────────────────────
+// The main analyzer covers the full span at a fixed resolution, so
+// zooming alone only stretches it.  While the operator is zoomed in on
+// receive, a second analyzer runs an FFT <factor> times longer and
+// returns just the centre 1/factor of the span: the same number of
+// points, <factor> times finer.  The factor steps in powers of two;
+// copyZoomSpectrum crops the remaining 1..2x, so dragging the slider
+// only reconfigures at 2x, 4x, 8x (and 16x at 384 kHz).
+//
+// The main analyzer is untouched: 1x, transmit, the noise-floor
+// measurement and the desk link all keep using it.
+
+int WdspEngine::zoomFftFactor(double zoom, int rate) noexcept
+{
+    // A longer FFT also reacts more slowly.  Stop at ~171 ms of signal
+    // (5.9 Hz per bin), whatever the sample rate.
+    const int limit = std::clamp(rate / 24000, 1, kAnZoomMax);
+    int f = 1;
+    while (f * 2 <= limit && f * 2 <= zoom)
+        f *= 2;
+    return f;
+}
+
+void WdspEngine::restartZoomFill() noexcept
+{
+    const int f = zoomFactor_.load(std::memory_order_relaxed);
+    zoomFresh_.store(false, std::memory_order_relaxed);
+    const qint64 fillMs = f > 0 && cfg_.inRate > 0
+        ? qint64(kAnFftSize) * f * 1000 / cfg_.inRate + 1000 / kAnFrameRate
+        : 0;
+    zoomReadyMs_.store(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count()
+            + fillMs,
+        std::memory_order_relaxed);
+}
+
+void WdspEngine::configureZoomAnalyzer_locked() noexcept
+{
+    // PRECONDITION: channelMtx_ (stops the feed) and analyzerMtx_ held.
+    if (!wdsp_) return;
+    const WdspApi &api = wdsp_->api();
+    const int want = analyzerOpen_
+        ? zoomFftFactor(zoom_.load(std::memory_order_relaxed), cfg_.inRate)
+        : 1;
+    if (want == zoomFactor_.load(std::memory_order_relaxed)) return;
+    zoomFactor_.store(0, std::memory_order_release);
+    zoomFresh_.store(false, std::memory_order_relaxed);
+    if (want <= 1 || !api.XCreateAnalyzer || !api.SetAnalyzer) return;
+
+    if (!zoomAnalyzerOpen_) {
+        int success = -1;
+        char appDataPath[] = "";
+        api.XCreateAnalyzer(kAnDispZoom, &success, kAnFftSize * kAnZoomMax,
+                            1, 1, appDataPath);
+        if (success != 0) {
+            qWarning("[wdsp] zoom analyzer create failed (%d)", success);
+            return;
+        }
+        zoomAnalyzerOpen_ = true;
+    }
+    const int fft = kAnFftSize * want;
+    const int overlap = std::max(0, fft - cfg_.inRate / kAnFrameRate);
+    const int maxW = fft + std::min(cfg_.inRate / 10, fft * kAnFrameRate / 10);
+    const double clip = (fft - kAnPixels) / 2.0;   // keep the centre, 1 bin per point
+    int flp[1] = {0};
+    api.SetAnalyzer(kAnDispZoom, 1, 1, 1, flp, fft, cfg_.inSize,
+                    kAnWindow, kAnKaiserPi, overlap, 0, clip, clip,
+                    kAnPixels, 1, 0, 0.0, 0.0, maxW);
+    if (api.SetDisplaySampleRate)
+        api.SetDisplaySampleRate(kAnDispZoom, cfg_.inRate);
+    if (api.SetDisplayDetectorMode)
+        api.SetDisplayDetectorMode(kAnDispZoom, 0, kAnDetector);
+    if (api.SetDisplayAverageMode)
+        api.SetDisplayAverageMode(kAnDispZoom, 0, kAnAvgMode);
+    zoomFactor_.store(want, std::memory_order_release);
+    restartZoomFill();
+    qInfo("[wdsp] zoom detail: fft %d (%.1f Hz per bin)",
+          fft, double(cfg_.inRate) / fft);
+}
+
+bool WdspEngine::copyZoomSpectrum(float *dst, int n, double zoom)
+{
+    // False = not ready; the caller then serves the main spectrum, so a
+    // zoom step or an unkey never leaves the trace blank or frozen.
+    const int f = zoomFactor_.load(std::memory_order_acquire);
+    if (f < 2 || zoom < f) return false;
+    if (static_cast<int>(zoomCache_.size()) != kAnPixels)
+        zoomCache_.assign(kAnPixels, -200.0f);
+    {
+        std::unique_lock<std::mutex> lk(analyzerMtx_, std::try_to_lock);
+        if (lk.owns_lock()) {
+            if (!zoomAnalyzerOpen_) return false;
+            int flag = 0;
+            double ref = 0.0;
+            wdsp_->api().GetPixels(kAnDispZoom, 0, zoomCache_.data(), &flag, &ref);
+            const qint64 now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (flag && now >= zoomReadyMs_.load(std::memory_order_relaxed))
+                zoomFresh_.store(true, std::memory_order_relaxed);
+        }
+    }
+    if (!zoomFresh_.load(std::memory_order_relaxed)) return false;
+    cropSpectrum(zoomCache_.data(), dst, n, 0.0, zoom / f);
+    return true;
+}
+
 void WdspEngine::openRx2Analyzer()
 {
     if (rx2AnalyzerOpen_.load(std::memory_order_acquire))
@@ -1153,6 +1262,7 @@ void WdspEngine::setTxOwnsAnalyzer(bool on)
             configureAnalyzerForTx();
         } else {
             configureAnalyzerForRx();
+            restartZoomFill();   // its buffer still holds pre-TX signal
         }
     }
     // Reference-faithful TX panadapter feed mechanism (cmaster.cs:
@@ -1305,6 +1415,7 @@ bool WdspEngine::openRx1()
         if (success == 0) {
             analyzerOpen_ = true;
             configureAnalyzerForRx_locked();
+            configureZoomAnalyzer_locked();
             emitLog(QStringLiteral(
                 "[wdsp] analyzer: %1 pixels, fft %2, window %3 "
                 "(panadapter source)")
@@ -1508,6 +1619,22 @@ void WdspEngine::closeRx1()
             api.DestroyAnalyzer(kAnDisp);
         }
         analyzerOpen_ = false;
+        zoomFactor_.store(0, std::memory_order_release);
+        zoomFresh_.store(false, std::memory_order_relaxed);
+        if (zoomAnalyzerOpen_ && api.DestroyAnalyzer) {
+            // DestroyAnalyzer does not wait for an FFT still running on a
+            // pool thread; SetAnalyzer does.  The feed is stopped here
+            // (channelMtx_), so nothing can start another in between.
+            if (api.SetAnalyzer) {
+                int flp[1] = {0};
+                api.SetAnalyzer(kAnDispZoom, 1, 1, 1, flp, kAnFftSize,
+                                cfg_.inSize, kAnWindow, kAnKaiserPi, 0, 0,
+                                0.0, 0.0, kAnPixels, 1, 0, 0.0, 0.0,
+                                kAnFftSize * 2);
+            }
+            api.DestroyAnalyzer(kAnDispZoom);
+        }
+        zoomAnalyzerOpen_ = false;
     }
     audioDbFs_.store(-200.0, std::memory_order_relaxed);
     accum_.clear();
@@ -2427,8 +2554,15 @@ void WdspEngine::setZoom(double z)
         return;
     }
     zoom_.store(z, std::memory_order_relaxed);
-    // No analyzer reconfiguration — the next copySpectrum() crops to the
-    // new zoom.  spanChanged() refreshes the QML frequency scale.
+    // The next copySpectrum() crops to the new zoom.  Only the separate
+    // zoom analyzer is reconfigured, and only when its factor changes.
+    if (std::max(1, zoomFactor_.load(std::memory_order_relaxed))
+        != zoomFftFactor(z, inRateAtomic_.load(std::memory_order_relaxed))) {
+        std::lock_guard<std::mutex> ch(channelMtx_);
+        std::lock_guard<std::mutex> lk(analyzerMtx_);
+        configureZoomAnalyzer_locked();
+    }
+    // spanChanged() refreshes the QML frequency scale.
     emit zoomChanged();
     emit spanChanged();
 }
@@ -3123,7 +3257,7 @@ void WdspEngine::feedRemoteCwAudio(const qint16 *pcm, int nframes)
     }
 }
 
-int WdspEngine::copySpectrum(float *dst, int maxN)
+int WdspEngine::copySpectrum(float *dst, int maxN, bool fine)
 {
     if (dst == nullptr) {
         return 0;
@@ -3187,6 +3321,13 @@ int WdspEngine::copySpectrum(float *dst, int maxN)
     if (z <= 1.0 && offBins == 0.0) {
         // Full span, no TUN shift — hand the cached spectrum straight back.
         std::memcpy(dst, full, static_cast<size_t>(n) * sizeof(float));
+        if (cal != 0.0f)
+            for (int i = 0; i < n; ++i) dst[i] += cal;
+        return n;
+    }
+
+    if (fine && !txOwnsAnalyzer_.load(std::memory_order_acquire)
+        && copyZoomSpectrum(dst, n, z)) {
         if (cal != 0.0f)
             for (int i = 0; i < n; ++i) dst[i] += cal;
         return n;
@@ -3972,7 +4113,7 @@ double WdspEngine::spectrumFloorRawDbFs()
     const int n = spectrumPixelCount();
     if (n < 4) return std::numeric_limits<double>::quiet_NaN();
     specFloorScratch_.resize(static_cast<size_t>(n));
-    const int got = copySpectrum(specFloorScratch_.data(), n);
+    const int got = copySpectrum(specFloorScratch_.data(), n, /*fine=*/false);
     if (got < 4) return std::numeric_limits<double>::quiet_NaN();
     const int k = std::clamp(static_cast<int>(got * 0.20), 1, got - 1);
     std::nth_element(specFloorScratch_.begin(), specFloorScratch_.begin() + k,
@@ -5977,6 +6118,8 @@ void WdspEngine::feedIq(const double *iq, int nframes)
         if (analyzerOpen_ && api.Spectrum0
                 && !txOwnsAnalyzer_.load(std::memory_order_acquire)) {
             api.Spectrum0(1, kAnDisp, 0, 0, blockPtr);
+            if (zoomFactor_.load(std::memory_order_acquire) > 0)
+                api.Spectrum0(1, kAnDispZoom, 0, 0, blockPtr);
         }
 
         // Zero-beat carrier tracker (RX-only tuning aid): same IQ the

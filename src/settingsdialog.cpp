@@ -20,6 +20,7 @@
 #include "prefs.h"
 #include "win_perf.h"   // Performance group — network-throttle read/set
 #include "hid_vfo_wheel.h"
+#include "settings_wheel_guard.h"
 #include "time_stations.h"
 #include "logdialog.h"
 
@@ -325,6 +326,8 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
       serialCwKey_(serialCwKey),
       serialPtt_(serialPtt), catServers_(catServers) {
     setWindowTitle(tr("Lyra — Settings"));
+    // Scrolling a page must not change the settings under the pointer.
+    qApp->installEventFilter(new SettingsWheelGuard(this));
     // Open big enough to show a full tab — the widest tabs are 2-column
     // (Visuals / TX) and were forcing both scrollbars at the old 700×640.
     // Target a roomy size, capped to ~92% of the screen so it never opens

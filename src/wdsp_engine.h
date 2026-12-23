@@ -504,7 +504,10 @@ public:
     double rxDisplayCalibrationDb() const {
         return rxDisplayCalibrationDb_.load(std::memory_order_relaxed);
     }
-    int  copySpectrum(float *dst, int maxN);
+    // <fine>: when zoomed in on receive, serve the finer zoom analyzer.
+    // Level measurements pass false: its noise per bin reads lower, so
+    // they must stay on the fixed-resolution spectrum.
+    int  copySpectrum(float *dst, int maxN, bool fine = true);
     // Full uncropped cache, no GetPixels. The panadapter already
     // refreshed specCache_. Used by the Lyra-to-Lyra spectrum sender.
     int  copySpectrumCache(float *dst, int maxN);
@@ -1293,6 +1296,12 @@ private:
     void configureAnalyzerForRx_locked() noexcept;   // analyzerMtx_ held
     void configureAnalyzerForTx_locked() noexcept;   // analyzerMtx_ held
     void configureRx2Analyzer_locked() noexcept;     // analyzerMtx_ held
+    // Zoom analyzer: a second, finer FFT of the band centre, fed only
+    // while the operator is zoomed in.  See the block in wdsp_engine.cpp.
+    static int zoomFftFactor(double zoom, int rate) noexcept;
+    void configureZoomAnalyzer_locked() noexcept;    // channelMtx_ + analyzerMtx_ held
+    void restartZoomFill() noexcept;
+    bool copyZoomSpectrum(float *dst, int n, double zoom);
     void openRx2Analyzer();
     void closeRx2Analyzer();
     void feedRx2Spectrum(double *block) noexcept;
@@ -1333,6 +1342,11 @@ private:
     bool        analyzerOpen_ = false;   // Step 5 panadapter analyzer
     std::atomic<bool> rx2SpectrumWanted_{false};
     std::atomic<bool> rx2AnalyzerOpen_{false};
+    bool                zoomAnalyzerOpen_ = false;  // analyzerMtx_
+    std::atomic<int>    zoomFactor_{0};       // 0 = off, else 2/4/8/16
+    std::atomic<qint64> zoomReadyMs_{0};      // frames before this mix old data
+    std::atomic<bool>   zoomFresh_{false};    // zoomCache_ holds a good frame
+    std::vector<float>  zoomCache_;           // GUI thread
     // ── Task #44 Phase 2 atomics ──────────────────────────────────
     // txOwnsAnalyzer_ : true while the MOX-edge swap has retuned
     //   kAnDisp for the TX sip1 feed (per setTxOwnsAnalyzer()).
