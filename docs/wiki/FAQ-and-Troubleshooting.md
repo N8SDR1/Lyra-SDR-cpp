@@ -215,6 +215,19 @@ audio arrived, so you heard at most a short blip after unkey. The monitor
 now plays on the radio speaker, the PC sound card and TCI. A VAC device
 does not get the monitor while keyed on Protocol 2 yet.
 
+**Lyra closed by itself when I changed the Rate.**
+Install **v0.25.56** or later. Earlier builds could crash at that moment,
+on any radio. It was rare and depended on timing.
+
+**How do I see more detail on the panadapter?**
+Zoom in. From **v0.25.56** the receive panadapter and waterfall get finer at
+2×, 4× and 8× (and 16× at 384k). **Trace smoothing** only averages over time;
+it does not add detail.
+
+**I hear a blip of my own audio right after I unkey.**
+Raise **Settings → Hardware → Transmit → RX resume delay after unkey** from
+50 ms to **100 ms**.
+
 **Can I hear receive audio from my ANAN's PHONES / speaker jack?**
 Yes, on every Protocol 2 radio. With the radio running, click **RX Out** on
 the Audio panel and pick **Radio headphones / speaker**. It switches at

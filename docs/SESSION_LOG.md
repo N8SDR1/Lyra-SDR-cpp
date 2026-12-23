@@ -4,6 +4,19 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-23 — v0.25.56 M56 RELEASED (Rate-change crash, finer zoom)
+
+N8SDR's Lyra crashed on Rate 384k -> 192k. Dump: access violation in
+xMixAudio called from xcmaster on the TX pump, reading mixer 0 while
+closeRx1 destroyed it. Present since `afc7950` (2026-06-12). The call was
+a no-op (mixer 0 has only the receive input), so it is removed. Second
+RX analyzer (disp 3) runs a 2-16x longer FFT of the centre while zoomed,
+capped at 5.9 Hz per bin; 1x, TX, RX2, desk link and the Auto AGC-T floor
+stay on the old one. SettingsWheelGuard stops wheel changes in Settings.
+WR6G: RX resume delay 100 ms cures the unkey blip; he hears no TX filter
+change in the monitor, probably the mic setting, not confirmed.
+Tag `v0.25.56`. QRV-service tree left unstaged.
+
 ## 2026-12-22 — v0.25.55 M56 RELEASED (built-in MIDI, finished-audio TX monitor)
 
 Native MIDI from KG4WQP's TciMidi (`3097f5a`, `22805b6`, `aa5ba82`);
