@@ -494,7 +494,11 @@ void xcmaster (int stream)
 		// DEFERRED [pipe unported — diagnostic tap]:
 		//   xpipe (stream, 1, pcm->xmtr[tx].out);
 		// Spectrum0 (1, stream, 0, 0, pcm->xmtr[tx].out[0]);									// panadapter
-		xMixAudio (0, 0, chid (stream, 0), pcm->xmtr[tx].out[2]);								// mix monitor audio
+		// NOT CALLED in Lyra: xMixAudio (0, 0, chid (stream, 0), pcm->xmtr[tx].out[2]);
+		// Lyra's mixer 0 has the receive input only, so this never mixed
+		// anything (the monitor is fed by the taps above).  But it still read
+		// the mixer from this thread on every block, and a sample-rate change
+		// destroys and recreates that mixer: a crash when the two met.
 		xtxgain (pcm->xmtr[tx].pgain);															// Gain for Penelope & amp_protect
 		xeer (pcm->xmtr[tx].peer);																// EER transmission
 		xilv(pcm->xmtr[tx].pilv, pcm->xmtr[tx].out);											// interleave EER, call Outbound()
