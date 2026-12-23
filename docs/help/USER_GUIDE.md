@@ -6358,6 +6358,13 @@ match your external meter, **and** it fills that band's **Full Output (W)**
 bands you use. (Calibrate below full drive and only the meter trim is set;
 the status line tells you.)
 
+**ANAN-7000DLE, ANAN-8000DLE, Orion MkII, Anvelina-Pro3 and Red Pitaya:**
+versions up to 0.25.56 read far too few watts on these radios. The first
+time you connect one with a newer version, Lyra clears its old meter
+calibration and learned cap levels, because they no longer fit. Calibrate
+each band again, then TUN each band again if you use the Max cap. On every
+Protocol 2 radio, the PWR meter now follows this calibration.
+
 **Ready-to-calibrate indicator.** A live box sits right beside the
 **Calibrate this band** button so you don't have to remember the two setup
 traps — it's **green "READY ✓"** when you're set, and warns otherwise:

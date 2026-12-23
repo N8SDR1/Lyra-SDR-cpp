@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.56
+    VERSION 0.25.56.1
     DESCRIPTION "Lyra Ring Nebula — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -894,6 +894,16 @@ target_include_directories(test_puresignal_ddc_map PRIVATE src)
 target_link_libraries(test_puresignal_ddc_map PRIVATE Qt6::Core)
 if(MSVC)
     target_compile_options(test_puresignal_ddc_map PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_power_coupler EXCLUDE_FROM_ALL
+    scratch/test_power_coupler.cpp
+    src/hardware/HardwareCatalog.cpp
+)
+target_include_directories(test_power_coupler PRIVATE src)
+target_link_libraries(test_power_coupler PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_power_coupler PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 add_executable(test_p2_ctune EXCLUDE_FROM_ALL

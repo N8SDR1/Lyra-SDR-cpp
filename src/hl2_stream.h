@@ -952,6 +952,8 @@ public:
     // watts-cap servo, so "5 W cap" == "5 W on the meter".  (fwdPowerW stays
     // RAW for the SWR ratio + CW-keying detect, where a trim would be wrong.)
     double  fwdPowerCalW() const;
+    // The same per-band trim for a reading the caller already holds.
+    double  calibrateFwdW(double rawW) const { return applyPwrTrim(rawW); }
     // Calibrated watts of the highest forward-power count since the
     // previous take, then the maximum is cleared.  PWR needle only —
     // fwdPowerW() / fwdPowerCalW() stay the live word.
