@@ -104,6 +104,29 @@ Rectangle {
                 font.family: "Consolas, Menlo, monospace"
             }
             Item { Layout.fillWidth: true }
+            Button {
+                id: playBtn
+                implicitHeight: 28
+                padding: 6
+                text: "▶ Play…"
+                enabled: Recorder !== null
+                onClicked: if (Recorder) Recorder.requestPlayer()
+                ToolTip.visible: hovered
+                ToolTip.text: "Play a recording on a PC sound device"
+                contentItem: Text {
+                    text: playBtn.text; color: root.cText
+                    font.pixelSize: 13
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    implicitWidth: 66
+                    radius: 6
+                    color: "#18232d"
+                    border.color: "#2a4a5a"
+                    opacity: playBtn.down ? 0.7 : 1.0
+                }
+            }
         }
 
         // ── Recorded level: peak bar + CLIP light ──

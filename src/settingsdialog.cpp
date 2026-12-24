@@ -11857,6 +11857,8 @@ QWidget *SettingsDialog::buildRecordingTab() {
     list->setItemDelegate(new PickDelegate(list));
     QLabel *summary = new QLabel;
     QHBoxLayout *btnRow = new QHBoxLayout;
+    QPushButton *playBtn    = new QPushButton(tr("▶ Play"));
+    playBtn->setToolTip(tr("Play this recording in Lyra, on a PC sound device."));
     QPushButton *convertBtn = new QPushButton(tr("Convert to MP4"));
     QPushButton *openBtn    = new QPushButton(tr("Open folder"));
     QPushButton *renameBtn  = new QPushButton(tr("Rename"));
@@ -11865,6 +11867,7 @@ QWidget *SettingsDialog::buildRecordingTab() {
     QCheckBox   *multiSel   = new QCheckBox(tr("Select multiple"));
     multiSel->setToolTip(tr("Tick to select several sessions (click each one), "
                             "then Delete removes them all at once."));
+    btnRow->addWidget(playBtn);
     btnRow->addWidget(convertBtn);
     btnRow->addWidget(openBtn);
     btnRow->addWidget(renameBtn);
@@ -11998,6 +12001,11 @@ QWidget *SettingsDialog::buildRecordingTab() {
     });
 
     connect(refreshBtn, &QPushButton::clicked, this, [refresh]() { refresh(); });
+    connect(playBtn, &QPushButton::clicked, this, [this, list]() {
+        QListWidgetItem *it = list->currentItem();
+        recorder_->requestPlayer(it ? it->data(Qt::UserRole).toString()
+                                    : QString());
+    });
     connect(openBtn, &QPushButton::clicked, this, [this, list]() {
         QListWidgetItem *it = list->currentItem();
         const QString dir = it ? it->data(Qt::UserRole).toString()
@@ -12028,12 +12036,14 @@ QWidget *SettingsDialog::buildRecordingTab() {
                 tr("A session named “%1” already exists.").arg(newName));
             return;
         }
+        recorder_->releaseSession(oldPath);
         if (!QDir().rename(oldPath, newPath)) {
             QMessageBox::warning(this, tr("Rename session"),
                 tr("Couldn't rename the folder — is it open in another window?"));
             return;
         }
         refresh();
+        recorder_->notifySessionsChanged();
     });
     // Delete the selected session(s).  selectedItems() covers both modes: one
     // row in single-select, or every ticked row once "Select multiple" is on.
@@ -12059,20 +12069,24 @@ QWidget *SettingsDialog::buildRecordingTab() {
             return;
         for (QListWidgetItem *it : items) {
             const QString dir = it->data(Qt::UserRole).toString();
-            if (!dir.isEmpty()) QDir(dir).removeRecursively();
+            if (dir.isEmpty()) continue;
+            recorder_->releaseSession(dir);
+            QDir(dir).removeRecursively();
         }
         refresh();
+        recorder_->notifySessionsChanged();
     });
 
     // Batch delete: "Select multiple" switches the list to click-to-toggle
     // multi-selection (no Ctrl needed).  Convert / Open / Rename act on a
     // single session, so they're disabled while it's on.
     connect(multiSel, &QCheckBox::toggled, this,
-            [this, list, delBtn, convertBtn, openBtn, renameBtn](bool on) {
+            [this, list, delBtn, playBtn, convertBtn, openBtn, renameBtn](bool on) {
         list->setSelectionMode(on ? QAbstractItemView::MultiSelection
                                   : QAbstractItemView::SingleSelection);
         list->clearSelection();
         delBtn->setText(on ? tr("Delete selected") : tr("Delete"));
+        playBtn->setEnabled(!on);
         openBtn->setEnabled(!on);
         renameBtn->setEnabled(!on);
         convertBtn->setEnabled(!on && converter_->ffmpegAvailable()

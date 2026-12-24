@@ -112,6 +112,15 @@ public:
     // open Settings → Recording.  Keeps the panel decoupled from the dialog.
     Q_INVOKABLE void requestSettings() { emit settingsRequested(); }
 
+    // Ask MainWindow to open the player ("" = the newest session).
+    Q_INVOKABLE void requestPlayer(const QString &dir = QString()) {
+        emit playerRequested(dir);
+    }
+    // The sessions list calls these around a rename / delete, so the player
+    // lets go of the folder first and re-reads its list afterwards.
+    void releaseSession(const QString &dir) { emit sessionReleaseRequested(dir); }
+    void notifySessionsChanged()            { emit sessionsChanged(); }
+
     // QML control: start (reading freq/mode from the context provider) if idle,
     // else stop.  The panel REC/⏹ button and the status chip both call this.
     Q_INVOKABLE void toggle();
@@ -148,8 +157,12 @@ public:
     // create the file).  The UI grabber saves its QImage there, then calls
     // noteSnapshot() to record the manifest entry.  Safe from any thread.
     QString reserveSnapshotFile();
+    // audioSec = audioPositionSec() when the picture was taken.
     void    noteSnapshot(const QString &absPngPath, qint64 freqHz,
-                         const QString &mode);
+                         const QString &mode, double audioSec = -1.0);
+    // Seconds of audio recorded so far.  Can run behind elapsedMs(): some
+    // radios send no receive audio while transmitting.
+    double  audioPositionSec() const;
 
 signals:
     void recordingChanged(bool on);
@@ -159,6 +172,9 @@ signals:
     void snapshotsPerMinChanged(int perMin);
     void recordTrimDbChanged(double db);
     void levelChanged();
+    void playerRequested(const QString &dir);
+    void sessionReleaseRequested(const QString &dir);
+    void sessionsChanged();
     void settingsRequested();         // panel gear → MainWindow opens Settings
     void error(const QString &msg);
     void sessionFinished(const QString &dir);
@@ -184,6 +200,7 @@ private:
     std::atomic<bool> recording_{false};
     std::atomic<bool> running_{false};      // writer thread run flag
     std::atomic<bool> writeError_{false};
+    std::atomic<qint64> fedFrames_{0};      // audio thread adds, GUI reads
 
     QString sessionDir_;
     qint64  startFreqHz_ = 0;

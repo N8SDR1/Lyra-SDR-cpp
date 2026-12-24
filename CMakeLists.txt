@@ -395,6 +395,10 @@ qt_add_executable(lyra
     src/recorder/RecorderEngine.cpp
     src/recorder/SessionConverter.h
     src/recorder/SessionConverter.cpp
+    src/recorder/SessionReader.h
+    src/recorder/SessionReader.cpp
+    src/playerdialog.h
+    src/playerdialog.cpp
     # TX-rip Phase 1 step 1c-e — tci/ empty skeletons (4 NEW
     # components; TciServer.{h,cpp} stays at top level and is
     # rewritten in-place in Phase 2 per §10.2 / §7).  Populated
@@ -1168,6 +1172,25 @@ if(MSVC)
     target_compile_options(test_wav_io PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# Recording player test (needs a sound device; plays silent).
+# Build + run:  cmake --build build --target test_player
+add_executable(test_player EXCLUDE_FROM_ALL
+    scratch/test_player.cpp
+    src/playerdialog.h
+    src/playerdialog.cpp
+    src/recorder/SessionReader.h
+    src/recorder/SessionReader.cpp
+    src/recorder/WavStreamWriter.cpp
+    src/recorder/RecorderEngine.h
+    src/recorder/RecorderEngine.cpp
+)
+target_include_directories(test_player PRIVATE src)
+target_link_libraries(test_player PRIVATE Qt6::Widgets Qt6::Multimedia)
+set_target_properties(test_player PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_player PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # Session Recorder (#201) Stage 1 — engine + streaming WAV writer unit test.
 # Qt Core only (QSettings isolated to a temp INI); EXCLUDE_FROM_ALL.
 # Build + run:  cmake --build build --target test_recorder
@@ -1177,6 +1200,8 @@ add_executable(test_recorder EXCLUDE_FROM_ALL
     src/recorder/WavStreamWriter.cpp
     src/recorder/RecorderEngine.h
     src/recorder/RecorderEngine.cpp
+    src/recorder/SessionReader.h
+    src/recorder/SessionReader.cpp
 )
 target_include_directories(test_recorder PRIVATE src)
 target_link_libraries(test_recorder PRIVATE Qt6::Core)

@@ -1252,6 +1252,7 @@ Dummy load first.
 - [Session recorder (RX audio + snapshots + MP4)](#session-recorder-rx-audio--snapshots--mp4)
   - [Settings → Recording](#settings--recording)
   - [Making an MP4 (the Convert button)](#making-an-mp4-the-convert-button)
+  - [Playing a recording](#playing-a-recording)
   - [Is it legal to record?](#is-it-legal-to-record)
 - [CW operating (paddle, keyboard, TCI)](#cw-operating-paddle-keyboard-tci)
   - [Reading CW — the RX decoder](#reading-cw--the-rx-decoder)
@@ -4028,6 +4029,7 @@ click it to reopen the panel, where **Stop** lives.
 
 - **● Rec / ■ Stop** — start or stop a session.
 - The **timer** shows elapsed time.
+- **▶ Play…** — opens the [recording player](#playing-a-recording).
 - **Snapshots** — a checkbox plus a **/min** rate (1–60). Off =
   audio-only (no images). The rate also lives in Settings and stays in
   sync.
@@ -4067,7 +4069,7 @@ click it to reopen the panel, where **Stop** lives.
   rather than silently deleting anything; tick **Auto-delete oldest** if you'd
   prefer a rolling "keep the newest" behaviour instead.
 - **Recorded sessions** — a radio-button list of what you've saved (name +
-  size), with **Convert to MP4**, **Open folder**, **Rename**, and
+  size), with **▶ Play**, **Convert to MP4**, **Open folder**, **Rename**, and
   **Delete**. The line underneath shows how many sessions you have and how
   much of the cap they use (it turns red when you're over).
 
@@ -4075,6 +4077,28 @@ click it to reopen the panel, where **Stop** lives.
 (and `_002…` if it split), `snap_0001.png`, `snap_0002.png`… and a small
 `session.json` that records when each snapshot was taken. The MP4 (if you make
 one) lands here too as `session.mp4`.
+
+### Playing a recording
+
+Press **▶ Play…** on the Recorder panel, or pick a session in
+**Settings → Recording** and press **▶ Play**. The player opens with your
+newest recording; choose another from the list at the top. No ffmpeg and
+no conversion are needed.
+
+- **▶ Play / ❚❚ Pause**, and **10 s** back or forward. **Space** also plays
+  and pauses while a button has the focus; in this window it never keys the
+  radio.
+- **The slider** — click or drag to jump to any point. The panadapter
+  picture, frequency and mode follow along.
+- **Volume** — the playback level only. Lyra's own Volume stays as it is.
+- **Play on** — the PC sound device to use. *Windows default* is the normal
+  choice.
+
+The radio keeps playing at the same time, so press **Mute** if you want to
+hear only the recording. Recordings play on the PC only: they are never sent
+over the air, and **playback stops as soon as you transmit**. Closing the
+window also stops it. The session being recorded right now is not in the
+list until you stop it.
 
 ### Making an MP4 (the Convert button)
 

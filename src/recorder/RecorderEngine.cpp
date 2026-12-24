@@ -306,6 +306,7 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
 
     fifo_->clear();
     writeError_.store(false);
+    fedFrames_.store(0, std::memory_order_relaxed);
     running_.store(true, std::memory_order_release);
     clock_.start();
     recording_.store(true, std::memory_order_release);
@@ -348,6 +349,7 @@ void RecorderEngine::stop() {
 // ── audio in (RT-safe) ──────────────────────────────────────────────────────
 void RecorderEngine::feedAudio(const float *in, int frames, int channels) {
     if (!recording_.load(std::memory_order_acquire) || !in || frames <= 0) return;
+    fedFrames_.fetch_add(frames, std::memory_order_relaxed);
     if (channels == fileChannels_) {
         fifo_->push(in, size_t(frames) * size_t(channels));
         return;
@@ -542,12 +544,17 @@ QString RecorderEngine::reserveSnapshotFile() {
         QStringLiteral("snap_%1.png").arg(snapIndex_, 4, 10, QLatin1Char('0')));
 }
 
+double RecorderEngine::audioPositionSec() const {
+    return double(fedFrames_.load(std::memory_order_relaxed)) / cfg_.audioRateHz;
+}
+
 void RecorderEngine::noteSnapshot(const QString &absPngPath, qint64 freqHz,
-                                  const QString &mode) {
+                                  const QString &mode, double audioSec) {
     const qint64 offsetSec = recording_.load() ? clock_.elapsed() / 1000 : 0;
     QJsonObject o;
     o["file"]      = QFileInfo(absPngPath).fileName();
     o["offsetSec"] = double(offsetSec);
+    o["audioSec"]  = audioSec >= 0.0 ? audioSec : audioPositionSec();
     o["freqHz"]    = double(freqHz);
     o["mode"]      = mode;
     QMutexLocker lk(&snapMutex_);

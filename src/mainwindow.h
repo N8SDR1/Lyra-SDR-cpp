@@ -59,6 +59,7 @@ class HelpHint;
 class HelpCard;
 class HelpDialog;
 class LogDialog;
+class PlayerDialog;
 class Bands;
 class BandPlan;
 class StatusBus;
@@ -372,6 +373,8 @@ private:
     // Session recorder (#201): engine + the always-visible status-bar "● REC"
     // chip (shown only while recording; click-to-stop).
     lyra::recorder::RecorderEngine *recorder_ = nullptr;
+    PlayerDialog *playerDlg_ = nullptr;                       // recording player
+    void openPlayer(const QString &dir);
     lyra::recorder::SessionConverter *converter_ = nullptr;   // #201 offline MP4
     QToolButton                    *recChip_  = nullptr;
     QObject *wdsp_       = nullptr;

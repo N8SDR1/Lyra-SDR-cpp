@@ -54,6 +54,7 @@
 #include "tx/ClipRecorder.h"         // #89 C1 — recorder() mic-record tap feed
 #include "tx/ClipRecorderPlayer.h"   // #89 B1 — player() seams (KeyFn/BlockedFn/fillBlock)
 #include "recorder/RecorderEngine.h" // #201 — session recorder engine
+#include "playerdialog.h"              // recording player
 #include "recorder/SessionConverter.h" // #201 — offline MP4 converter
 #include <QImage>                    // #201 — panadapter snapshot grab
 #include "tx/VoiceKeyer.h"
@@ -770,6 +771,8 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     // Panel ⚙ shortcut → open Settings → Recording.
     connect(recorder_, &lyra::recorder::RecorderEngine::settingsRequested, this,
             [this] { openSettingsTopic(QStringLiteral("recorder")); });
+    connect(recorder_, &lyra::recorder::RecorderEngine::playerRequested, this,
+            &MainWindow::openPlayer);
     // Supply the engine the CURRENT (freqHz, mode) at start time so the session
     // folder + manifest are stamped without the engine reaching into the radio.
     recorder_->setContextProvider([this]() -> QPair<qint64, QString> {
@@ -2847,6 +2850,40 @@ namespace {
 std::atomic<bool> g_snapWriteBusy{false};
 } // namespace
 
+void MainWindow::openPlayer(const QString &dir)
+{
+    using lyra::recorder::RecorderEngine;
+    if (!playerDlg_) {
+        playerDlg_ = new PlayerDialog(this);
+        PlayerDialog *p = playerDlg_;
+        p->setRootProvider([this] { return recorder_->recordRoot(); });
+        p->setRecordingProvider([this] {
+            return recorder_->isRecording() ? recorder_->sessionDir() : QString();
+        });
+        if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+            p->setTxActiveProbe([this, st] {
+                return st->moxActive() || (desk_ && desk_->moxLit());
+            });
+            connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, p,
+                    [p](bool on) { if (on) p->stopForTransmit(); });
+        }
+        // Remote desk: the radio that transmits is at the other end.
+        if (desk_)
+            connect(desk_, &DeskLink::changed, p,
+                    [this, p] { if (desk_->moxLit()) p->stopForTransmit(); });
+        connect(recorder_, &RecorderEngine::sessionReleaseRequested, p,
+                &PlayerDialog::releaseSession);
+        connect(recorder_, &RecorderEngine::sessionsChanged, p,
+                &PlayerDialog::refreshList);
+        connect(recorder_, &RecorderEngine::sessionFinished, p,
+                &PlayerDialog::refreshList);
+    }
+    playerDlg_->openSession(dir);
+    playerDlg_->show();
+    playerDlg_->raise();
+    playerDlg_->activateWindow();
+}
+
 void MainWindow::saveRecorderSnapshotImage(const QImage &img)
 {
     if (!recorder_ || !recorder_->isRecording()) return;
@@ -2855,19 +2892,20 @@ void MainWindow::saveRecorderSnapshotImage(const QImage &img)
     const QString dir  = recorder_->sessionDir();
     const qint64 freq = stream_ ? stream_->property("rx1FreqHz").toLongLong() : 0;
     const QString mode = prefs_ ? prefs_->mode() : QString();
+    const double audioSec = recorder_->audioPositionSec();
     // PNG compression of a full panadapter frame takes long enough on the
     // main thread to hitch the display and audio every snapshot. Encode and
     // write on a pool thread; record the manifest entry back on this thread
     // once the file exists, and only if the same session is still running.
     QPointer<MainWindow> self(this);
     g_snapWriteBusy.store(true, std::memory_order_release);
-    QThreadPool::globalInstance()->start([self, img, path, dir, freq, mode]() {
+    QThreadPool::globalInstance()->start([self, img, path, dir, freq, mode, audioSec]() {
         QElapsedTimer t;
         t.start();
         const bool ok = img.save(path, "PNG");
         const qint64 ms = t.elapsed();
         g_snapWriteBusy.store(false, std::memory_order_release);
-        QMetaObject::invokeMethod(qApp, [self, ok, ms, path, dir, freq, mode]() {
+        QMetaObject::invokeMethod(qApp, [self, ok, ms, path, dir, freq, mode, audioSec]() {
             if (!self || !self->recorder_) return;
             qInfo("[rec] snapshot write %lld ms (%s)", static_cast<long long>(ms),
                   ok ? "ok" : "failed");
@@ -2879,7 +2917,7 @@ void MainWindow::saveRecorderSnapshotImage(const QImage &img)
             if (!self->recorder_->isRecording()
                 || self->recorder_->sessionDir() != dir)
                 return;
-            self->recorder_->noteSnapshot(path, freq, mode);
+            self->recorder_->noteSnapshot(path, freq, mode, audioSec);
         });
     });
 }
@@ -6771,6 +6809,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     }
     if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
     if (recorder_) recorder_->stop();   // finishes the WAV and session.json
+    if (playerDlg_) playerDlg_->hide(); // stops playback
     if (qrv_)
         qrv_->flushQrtBlocking(2500);
     saveLayout();
