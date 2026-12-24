@@ -1,5 +1,14 @@
 // Lyra — DX-cluster telnet spot feeder.  See dxcluster_feeder.h.
 
+#ifdef _WIN32
+#  define WIN32_LEAN_AND_MEAN
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <winsock2.h>
+#  include <mstcpip.h>
+#endif
+
 #include "dxcluster_feeder.h"
 
 #include "prefs.h"
@@ -23,6 +32,34 @@ constexpr auto kKeyCmds    = "spots/telnet/login_commands";
 constexpr auto kSourceTag  = "telnet";
 constexpr int  kRetryMs    = 20000;   // reconnect backoff while enabled
 constexpr int  kLoginToMs  = 3000;    // send the call this long after connect if no prompt
+constexpr int  kLinkCheckMs = 30000;  // look for a link the OS has given up on
+
+// A link that dies silently (router restart, PC asleep) never closes, so
+// have Windows probe it once it has been idle for a minute.  A dead one
+// fails after about ten unanswered probes.  Nothing reaches the cluster as
+// text, and a quiet band does not count as dead.
+void enableLinkProbe(QTcpSocket *s) {
+#ifdef _WIN32
+    tcp_keepalive ka{1, 60000, 10000};   // on, idle ms, probe interval ms
+    DWORD got = 0;
+    if (::WSAIoctl(SOCKET(s->socketDescriptor()), SIO_KEEPALIVE_VALS,
+                   &ka, sizeof ka, nullptr, 0, &got, nullptr, nullptr) == 0)
+        return;
+#endif
+    s->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
+}
+
+// True when the OS reports the link closed or failed.  Peeks, takes no data.
+bool linkIsDead(const QTcpSocket *s) {
+#ifdef _WIN32
+    char c = 0;
+    const int n = ::recv(SOCKET(s->socketDescriptor()), &c, 1, MSG_PEEK);
+    return n == 0 || (n < 0 && ::WSAGetLastError() != WSAEWOULDBLOCK);
+#else
+    Q_UNUSED(s);
+    return false;
+#endif
+}
 
 // Known mode keywords a cluster comment may carry (so the mode filter works).
 QString modeFromComment(const QString &comment) {
@@ -56,6 +93,9 @@ DxClusterFeeder::DxClusterFeeder(SpotStore *store, Prefs *prefs, QObject *parent
     loginTo_ = new QTimer(this);
     loginTo_->setSingleShot(true);
     connect(loginTo_, &QTimer::timeout, this, &DxClusterFeeder::sendLogin);
+    linkCheck_ = new QTimer(this);
+    linkCheck_->setInterval(kLinkCheckMs);
+    connect(linkCheck_, &QTimer::timeout, this, &DxClusterFeeder::checkLink);
 
     if (enabled_ && !host_.trimmed().isEmpty()) openConnection();
 }
@@ -85,8 +125,16 @@ void DxClusterFeeder::openConnection() {
     sock_->connectToHost(host_.trimmed(), quint16(port_));
 }
 
+void DxClusterFeeder::checkLink() {
+    if (!sock_ || sock_->state() != QAbstractSocket::ConnectedState) return;
+    if (!linkIsDead(sock_)) return;
+    closeConnection();
+    onClosed();                    // status + retry
+}
+
 void DxClusterFeeder::closeConnection() {
     loginTo_->stop();
+    linkCheck_->stop();
     if (sock_) {
         sock_->disconnect(this);   // no onClosed re-entry
         sock_->abort();
@@ -96,6 +144,8 @@ void DxClusterFeeder::closeConnection() {
 }
 
 void DxClusterFeeder::onConnected() {
+    enableLinkProbe(sock_);
+    linkCheck_->start();
     emit statusChanged(tr("Connected — logging in…"));
     // Most nodes prompt for the call; if we don't recognise a prompt, send it
     // anyway after a short delay.
@@ -194,6 +244,7 @@ void DxClusterFeeder::parseLine(const QString &line) {
 void DxClusterFeeder::onClosed() {
     if (sock_) { sock_->deleteLater(); sock_ = nullptr; }
     loginTo_->stop();
+    linkCheck_->stop();
     if (enabled_) {
         emit statusChanged(tr("Disconnected — retrying…"));
         retry_->start(kRetryMs);

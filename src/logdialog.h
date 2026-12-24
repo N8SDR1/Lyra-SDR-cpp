@@ -21,6 +21,7 @@ class LogDialog : public QDialog {
     Q_OBJECT
 public:
     explicit LogDialog(Prefs *prefs, QWidget *parent = nullptr);
+    ~LogDialog() override;
 
 protected:
     void showEvent(QShowEvent *e) override;

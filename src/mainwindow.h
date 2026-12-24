@@ -335,6 +335,8 @@ private:
     // (graphics backend) are deliberately NOT carried.
     void exportSettings();
     void importSettings();
+    void restoreBackup(const QString &path);
+    void relaunch();
     void ensureSettingsDialog();   // construct settingsDlg_ if needed (lazy tabs; no startup warmup)
     void openSettings();
     void showQrvPanel();

@@ -199,6 +199,7 @@ Rectangle {
             // Unvalidated P2 clamps analog drive to the bench ceiling
             // (Settings → TX; default 50%): show that, not the slider,
             // when the slider is above the cap.
+            id: drivePct
             readonly property int sliderPct: root.rawToPct(Stream.txDriveLevel)
             readonly property bool p2Capped: P2Bridge.running
                 && !P2Bridge.txOnAirValidated
@@ -213,8 +214,8 @@ Rectangle {
             LyraHoverHelp {
                 title: qsTr("Drive")
                 text: qsTr("Slider %1% — P2 bench ceiling %2% (Settings → TX).")
-                    .arg(sliderPct).arg(P2Bridge.txDriveLimitPercent)
-                hovered: drivePctHov.hovered && p2Capped
+                    .arg(drivePct.sliderPct).arg(P2Bridge.txDriveLimitPercent)
+                hovered: drivePctHov.hovered && drivePct.p2Capped
             }
         }
 

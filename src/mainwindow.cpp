@@ -3633,6 +3633,9 @@ void MainWindow::ensureSettingsDialog() {
         // has fully unwound — never nested inside it.
         connect(settingsDlg_, &SettingsDialog::requestRigSwitch,
                 this, &MainWindow::switchRig, Qt::QueuedConnection);
+        // Queued for the same reason: it can end in a restart.
+        connect(settingsDlg_, &SettingsDialog::restoreBackupRequested,
+                this, &MainWindow::restoreBackup, Qt::QueuedConnection);
     }
 }
 
@@ -4348,20 +4351,9 @@ void MainWindow::switchRig(const QString &rigId) {
 
     lyra::rig::registry::setActiveRigId(rigId);
     if (clicked == restartBtn) {
-        // Relaunch a fresh instance, then close cleanly.  The new instance
-        // seeds/loads the now-active rig and auto-connects to its lastIp.
-        //
-        // --await-primary is mandatory here: this (outgoing) instance still
-        // holds the single-instance lock while it tears down, so a plain
-        // relaunch would hit the guard, ping this dying window, and exit —
-        // the restart would silently never happen (operator-observed
-        // 2026-09-06).  The flag makes the new process wait for us to exit,
-        // then take over as the sole primary on the now-active rig.
-        QStringList args = QCoreApplication::arguments().mid(1);
-        if (!args.contains(QStringLiteral("--await-primary")))
-            args << QStringLiteral("--await-primary");
-        QProcess::startDetached(QCoreApplication::applicationFilePath(), args);
-        close();
+        // The new instance seeds/loads the now-active rig and auto-connects
+        // to its lastIp.
+        relaunch();
     }
     // "Later" — active rig recorded; loads on the next manual restart.
 }
@@ -5908,6 +5900,7 @@ void MainWindow::setLayoutUseFactory(bool on) {
 void MainWindow::saveLayout() {
     if (testWindowSize().isValid()) return;   // diagnostic run — see testWindowSize()
     if (safeBootLayout()) return;             // safe boot is READ-ONLY — see safeBootLayout()
+    if (lyra::backup::layoutRestoredThisRun()) return;   // keep the restored one
     // While SUB is showing the second pan, keep the session slot as the
     // pre-SUB arrangement so launch / SUB-off do not inherit the SUB docks.
     if (auto *rx2 = docks_.value(QStringLiteral("panadapter2"));
@@ -6133,7 +6126,32 @@ void MainWindow::importSettings() {
         this, tr("Import Lyra settings"), docs,
         tr("Lyra profile (*.lyra);;All files (*)"));
     if (path.isEmpty()) return;
-    lyra::ui::restoreBackupInteractive(this, path);
+    restoreBackup(path);
+}
+
+void MainWindow::restoreBackup(const QString &path) {
+    QWidget *over = settingsDlg_ && settingsDlg_->isVisible()
+        ? static_cast<QWidget *>(settingsDlg_) : this;
+    // Unsaved profile changes are asked about before anything is written, so
+    // "Save" can never land on top of a profile the backup just restored.
+    const RestoreOutcome done = restoreBackupInteractive(
+        over, path, [this]() { return confirmProfileExit(); });
+    if (done == RestoreOutcome::RestartNow)
+        relaunch();
+    else
+        exitConfirmed_ = false;      // still running: ask again on the way out
+}
+
+// Start a fresh Lyra, then close this one.  --await-primary is mandatory:
+// this instance still holds the single-instance lock while it tears down, so
+// a plain relaunch would ping this dying window and exit (operator-observed
+// 2026-09-06).  With the flag the new process waits for this one to exit.
+void MainWindow::relaunch() {
+    QStringList args = QCoreApplication::arguments().mid(1);
+    if (!args.contains(QStringLiteral("--await-primary")))
+        args << QStringLiteral("--await-primary");
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), args);
+    close();
 }
 
 // ── Share a single layout as a small .lyralayout file ──────────────────────
@@ -6752,6 +6770,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return;
     }
     if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
+    if (recorder_) recorder_->stop();   // finishes the WAV and session.json
     if (qrv_)
         qrv_->flushQrtBlocking(2500);
     saveLayout();

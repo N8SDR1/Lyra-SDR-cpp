@@ -52,6 +52,7 @@ private:
     void onConnected();
     void onReadyRead();
     void onClosed();
+    void checkLink();
     void sendLogin();
     void sendCommands();
     void parseLine(const QString &line);
@@ -62,6 +63,7 @@ private:
     QTcpSocket  *sock_   = nullptr;
     QTimer      *retry_  = nullptr;   // auto-reconnect while enabled
     QTimer      *loginTo_ = nullptr;  // fallback: send call if no prompt seen
+    QTimer      *linkCheck_ = nullptr; // spots a link that died silently
     QByteArray   buf_;
     bool         loginSent_ = false;
     bool         cmdsSent_  = false;

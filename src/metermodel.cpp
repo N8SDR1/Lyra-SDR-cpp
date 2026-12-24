@@ -216,7 +216,7 @@ MeterModel::MeterModel(lyra::ipc::HL2Stream *stream,
     source_ = (stream_ && (stream_->moxActive() || stream_->cwKeyingActive()))
                   ? txSource_ : rxSource_;
     pwrRatedMaxW_ = std::clamp(
-        s.value(pwrKeyScoped(), 5.0).toDouble(), 0.5, 200.0);
+        s.value(pwrKeyScoped(), 5.0).toDouble(), 0.5, kMaxWatts);
     pwrScaleMaxW_ = pwrRatedMaxW_ * 2.0;
     // TX secondary digital readout default = -1 (none).  Clamp to the
     // valid Source enum range (or -1) so a stale value can't surface
@@ -626,10 +626,8 @@ void MeterModel::setTxSource(int s) {
 }
 
 void MeterModel::setPwrRatedMaxW(double w) {
-    // 0.5 W floor catches the QRP regime; 200 W ceiling covers
-    // operators on legal-limit amps comfortably with the
-    // scale-max = 2 * rated convention (~400 W full scale).
-    w = std::clamp(w, 0.5, 200.0);
+    // 0.5 W floor catches the QRP regime.  Scale max = 2 * rated.
+    w = std::clamp(w, 0.5, kMaxWatts);
     if (std::abs(w - pwrRatedMaxW_) < 1e-6) return;
     pwrRatedMaxW_ = w;
     pwrScaleMaxW_ = w * 2.0;

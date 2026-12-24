@@ -98,7 +98,9 @@ Rectangle {
         Timer {
             interval: 50
             repeat: true
-            running: sky.window !== null && sky.window.visible
+            // The panel's own window is never "visible" here; this follows
+            // the panel being shown or hidden.
+            running: sky.Window.visibility !== Window.Hidden
             onTriggered: {
                 sky.t = (sky.t + 0.00115) % 1
                 sky.requestPaint()

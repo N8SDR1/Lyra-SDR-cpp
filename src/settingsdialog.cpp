@@ -56,7 +56,6 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QProcess>
 #include <QUrl>
 #include <QStandardPaths>
 #include <QVBoxLayout>
@@ -6913,11 +6912,11 @@ QWidget *SettingsDialog::buildMeterTab() {
         //   * "Rated max W" controls where the red zone starts on the
         //     meter face — set it to your expected max forward power
         //     (e.g. ~5 W for a bare HL2+ on-board PA; 100 W with a
-        //     typical amp; up to 200 W for legal-limit).
+        //     typical amp; more for a bigger radio).
         // Matching the displayed watts to an external watt-meter is done
         // per-band on the PA Gain tab ("PWR meter calibration").
         auto *ratedMax = new QDoubleSpinBox(page);
-        ratedMax->setRange(0.5, 200.0);
+        ratedMax->setRange(0.5, MeterModel::kMaxWatts);
         ratedMax->setDecimals(1);
         ratedMax->setSingleStep(0.5);
         ratedMax->setSuffix(tr(" W"));
@@ -6925,8 +6924,8 @@ QWidget *SettingsDialog::buildMeterTab() {
         ratedMax->setToolTip(tr(
             "Forward power at which the PWR meter's red zone starts. "
             "Set this to your expected max output — bare HL2+ on-board "
-            "PA is around 5 W, typical amps are 100 W, legal-limit is "
-            "up to 200 W.  The meter scale runs 0..2× this value, so "
+            "PA is around 5 W, typical amps are 100 W, bigger radios "
+            "200 W or more.  The meter scale runs 0..2× this value, so "
             "rated max lands at half-scale (matching the cyan/green/"
             "amber/red palette the renderers use)."));
         connect(ratedMax, &QDoubleSpinBox::valueChanged, this,
@@ -8052,7 +8051,7 @@ QWidget *SettingsDialog::buildPaGainTab() {
     grid->addWidget(new QLabel(tr("Full Output (W)"), grp), 0, 2);
     grid->addWidget(new QLabel(tr("Cap tuned"),       grp), 0, 3);
 
-    constexpr int kPaSpinW = 96;   // plenty for "100.0" + the up/down arrows
+    constexpr int kPaSpinW = 104;  // plenty for "1500.0" + the up/down arrows
     const int nPa = lyra::kPaPowerBandCount;
     const auto paOrder = lyra::paPowerBandDisplayOrder();
     auto *tunedLabels = new QVector<QLabel *>(nPa, nullptr);
@@ -8078,7 +8077,7 @@ QWidget *SettingsDialog::buildPaGainTab() {
         // Stage 3b — measured full output (W) at full drive; feeds the
         // conservative fallback ceiling + the TUN auto-learn servo.
         auto *fullSpin = new QDoubleSpinBox(grp);
-        fullSpin->setRange(0.0, 200.0);
+        fullSpin->setRange(0.0, MeterModel::kMaxWatts);
         fullSpin->setDecimals(1);
         fullSpin->setSingleStep(0.1);
         fullSpin->setFixedWidth(kPaSpinW);
@@ -8123,11 +8122,11 @@ QWidget *SettingsDialog::buildPaGainTab() {
     auto *capRow  = new QHBoxLayout();
     auto *capChk  = new QCheckBox(tr("Limit TX output to"), capGrp);
     auto *capSpin = new QDoubleSpinBox(capGrp);
-    capSpin->setRange(0.1, 200.0);
+    capSpin->setRange(0.1, MeterModel::kMaxWatts);
     capSpin->setDecimals(1);
     capSpin->setSingleStep(0.5);
     capSpin->setSuffix(tr(" W"));
-    capSpin->setFixedWidth(110);
+    capSpin->setFixedWidth(120);
     const double curCap = stream_ ? stream_->maxOutputW() : 0.0;
     capChk->setChecked(curCap > 0.0);
     capSpin->setValue(curCap > 0.0 ? curCap : 2.5);
@@ -8337,11 +8336,11 @@ QWidget *SettingsDialog::buildPaGainTab() {
         auto *mcRow  = new QHBoxLayout();
         mcRow->addWidget(new QLabel(tr("Your watt-meter reads:"), mcGrp));
         auto *mcSpin = new QDoubleSpinBox(mcGrp);
-        mcSpin->setRange(0.1, 200.0);
+        mcSpin->setRange(0.1, MeterModel::kMaxWatts);
         mcSpin->setDecimals(1);
         mcSpin->setSingleStep(0.1);
         mcSpin->setSuffix(tr(" W"));
-        mcSpin->setFixedWidth(110);
+        mcSpin->setFixedWidth(120);
         mcSpin->setValue(5.0);
         mcRow->addWidget(mcSpin);
         auto *mcBtn = new QPushButton(tr("Calibrate this band"), mcGrp);
@@ -13249,12 +13248,13 @@ QWidget *SettingsDialog::buildProfilesTab() {
 
 // ── Backup & Restore ────────────────────────────────────────────────────────
 
-void restoreBackupInteractive(QWidget *parent, const QString &filePath) {
+RestoreOutcome restoreBackupInteractive(QWidget *parent, const QString &filePath,
+                                        const std::function<bool()> &beforeWrite) {
     const QSet<QString> present = lyra::backup::sectionsPresentInFile(filePath);
     if (present.isEmpty()) {
         QMessageBox::warning(parent, QObject::tr("Restore"),
             QObject::tr("That file doesn't look like a Lyra backup."));
-        return;
+        return RestoreOutcome::NotRestored;
     }
 
     QDialog dlg(parent);
@@ -13321,15 +13321,15 @@ void restoreBackupInteractive(QWidget *parent, const QString &filePath) {
     QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
-    if (dlg.exec() != QDialog::Accepted) return;
+    if (dlg.exec() != QDialog::Accepted) return RestoreOutcome::NotRestored;
 
     QSet<QString> chosen;
     for (auto it = boxes.constBegin(); it != boxes.constEnd(); ++it)
         if (it.value()->isChecked()) chosen.insert(it.key());
-    if (chosen.isEmpty()) return;
+    if (chosen.isEmpty()) return RestoreOutcome::NotRestored;
+    if (beforeWrite && !beforeWrite()) return RestoreOutcome::NotRestored;
 
-    bool touchedLayout = false;
-    const int n = lyra::backup::restoreFromFile(filePath, chosen, &touchedLayout);
+    const int n = lyra::backup::restoreFromFile(filePath, chosen);
 
     const auto btn = QMessageBox::question(parent,
         QObject::tr("Settings restored"),
@@ -13337,11 +13337,8 @@ void restoreBackupInteractive(QWidget *parent, const QString &filePath) {
                     "Restart Lyra now so every change takes effect cleanly?")
             .arg(n),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
-    if (btn == QMessageBox::Yes) {
-        QProcess::startDetached(QCoreApplication::applicationFilePath(),
-                                QStringList());
-        QCoreApplication::quit();
-    }
+    return btn == QMessageBox::Yes ? RestoreOutcome::RestartNow
+                                   : RestoreOutcome::Restored;
 }
 
 void SettingsDialog::refreshSnapshotList() {
@@ -13646,7 +13643,7 @@ QWidget *SettingsDialog::buildBackupRestoreTab() {
                 tr("Select a snapshot in the list first."));
             return;
         }
-        restoreBackupInteractive(this, path);
+        emit restoreBackupRequested(path);
     });
     connect(exportSel, &QPushButton::clicked, this, [this]() {
         auto *item = snapList_->currentItem();
@@ -13703,7 +13700,7 @@ QWidget *SettingsDialog::buildBackupRestoreTab() {
         const QString path = QFileDialog::getOpenFileName(
             this, tr("Restore from a backup file"), docs,
             tr("Lyra backup (*.lyra);;All files (*)"));
-        if (!path.isEmpty()) restoreBackupInteractive(this, path);
+        if (!path.isEmpty()) emit restoreBackupRequested(path);
     });
 
     return page;

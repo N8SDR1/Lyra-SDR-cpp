@@ -35,6 +35,9 @@ namespace lyra::ui {
 class MeterModel : public QObject {
     Q_OBJECT
 public:
+    // Highest wattage the power settings accept (1 kW class radios fit).
+    static constexpr double kMaxWatts = 1500.0;
+
     // Meter source — what physical quantity the model reads + renders.
     // RX_SMETER is the original / default (WDSP RXA_S_PK in-passband
     // dBm).  PWR/SWR feed from HL2Stream EP6 telemetry (fwd_power /

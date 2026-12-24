@@ -1,6 +1,7 @@
 // Lyra — fixed-membership tool-panel rack window.  See panelrack.h.
 #include "panelrack.h"
 
+#include "backup.h"
 #include "dockdragcontroller.h"
 
 #include <QAction>
@@ -124,6 +125,7 @@ void PanelRack::store() const {
     // arrangement and must NOT overwrite the operator's real rack layout on
     // close (this runs from closeEvent + the rack-chip toggle, both automatic).
     if (qEnvironmentVariableIsSet("LYRA_SAFE")) return;
+    if (lyra::backup::layoutRestoredThisRun()) return;   // keep the restored one
     QSettings s;
     const QString b = keyBase(objName_);
     s.setValue(b + QStringLiteral("geometry"), saveGeometry());
