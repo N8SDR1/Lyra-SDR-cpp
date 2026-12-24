@@ -1,6 +1,6 @@
 // Lyra-cpp — Session Recorder (#201), Stage 1: headless recording engine.
 //
-// Captures RX (and, when recordTx, TX-monitor) audio to a streaming WAV,
+// Captures RX (and, when recordTx, the operator's own TX) audio to a streaming WAV,
 // auto-splits at X minutes / X MB, enforces a hard time limit, and writes a
 // timestamped session folder + session.json manifest.  Snapshot cadence +
 // manifest snapshot entries are driven here too (the actual framebuffer grab
@@ -38,7 +38,8 @@ class WavStreamWriter;
 
 struct RecorderConfig {
     QString path;                 // record root ("" = ~/Lyra/Recordings)
-    bool    recordTx     = false; // false = RX only; true = RX(L)+TX(R) stereo
+    bool    recordTx     = false; // true = the operator's overs go in
+                                  // line with the RX audio, in one mono file
     bool    snapshotsOn  = true;  // capture pan/waterfall snapshots
     double  snapshotsPerMin = 5.0;
     int     splitMinutes = 0;     // 0 = off
@@ -66,6 +67,9 @@ class RecorderEngine : public QObject {
     // Snapshot rate (per minute) — the panel stepper + Settings both bind here.
     Q_PROPERTY(int snapshotsPerMin READ snapshotsPerMin WRITE setSnapshotsPerMin
                NOTIFY snapshotsPerMinChanged)
+    // Also record the operator's own TX audio (in place of RX while keyed).
+    Q_PROPERTY(bool recordTxOn READ recordTxOn WRITE setRecordTxOn
+               NOTIFY recordTxOnChanged)
     // Record level trim (dB).  The panel and Settings both bind here.
     Q_PROPERTY(double recordTrimDb READ recordTrimDb WRITE setRecordTrimDb
                NOTIFY recordTrimDbChanged)
@@ -97,6 +101,9 @@ public:
     // snapshot timer if a session is active).
     void    setSnapshotsOn(bool on);
     void    setSnapshotsPerMin(int perMin);
+
+    bool    recordTxOn() const { return cfg_.recordTx; }
+    void    setRecordTxOn(bool on);        // works mid-recording too
 
     double  recordTrimDb() const { return cfg_.recordTrimDb; }
     void    setRecordTrimDb(double db);
@@ -152,6 +159,10 @@ public:
     // fixed stack chunk (no allocation) and feeds feedAudio().
     void feedAudioDoubles(const double *interleaved, int frames, int channels);
 
+    // RT-safe (transmit thread).  Finished TX audio, mono, full scale = 1.
+    // The host feeds this INSTEAD of the RX audio while transmitting.
+    void feedTxMono(const double *mono, int frames);
+
     // ── Snapshots (Stage 2 hooks) ───────────────────────────────────────
     // Reserve the next numbered PNG path in the session folder (does not
     // create the file).  The UI grabber saves its QImage there, then calls
@@ -171,6 +182,7 @@ signals:
     void snapshotsOnChanged(bool on);
     void snapshotsPerMinChanged(int perMin);
     void recordTrimDbChanged(double db);
+    void recordTxOnChanged(bool on);
     void levelChanged();
     void playerRequested(const QString &dir);
     void sessionReleaseRequested(const QString &dir);
@@ -225,6 +237,13 @@ private:
 
     QTimer *tick_     = nullptr;      // ~1 Hz: elapsed + hard-limit + error poll
     QTimer *snapTimer_ = nullptr;     // snapshot cadence
+
+    // Two threads can feed around a key-down / unkey (receive and transmit),
+    // and the FIFO takes one at a time.  Neither may ever wait: whoever finds
+    // it taken skips that block.
+    std::atomic_flag feedBusy_ = ATOMIC_FLAG_INIT;
+    std::atomic<float> txScale_{1.0f};      // trim only, no AF to take out
+    void feedDoubles(const double *in, int frames, int ch, float gain);
 
     // Record gain = 1/AF gain x trim, read on the audio thread.
     void    updateRecordScale();

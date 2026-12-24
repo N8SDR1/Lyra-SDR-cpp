@@ -994,10 +994,30 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         auto *clipRec = voiceKeyer_ ? voiceKeyer_->recorder() : nullptr;
         auto *sessionRec = recorder_;
         we->setRxRecordTap(
-            [clipRec, sessionRec](const double *audio, int n) {
+            [clipRec, sessionRec, we](const double *audio, int n) {
                 if (clipRec) clipRec->feedRxStereoDup(audio, n);
-                if (sessionRec) sessionRec->feedAudioDoubles(audio, n, 2);
+                // While the operator's own overs are being recorded they take
+                // the place of whatever the receiver hears during transmit.
+                if (sessionRec && !we->txRecordKeyed())
+                    sessionRec->feedAudioDoubles(audio, n, 2);
             });
+        if (sessionRec) {
+            using lyra::recorder::RecorderEngine;
+            we->setTxRecordTap([sessionRec](const double *mono, int n) {
+                sessionRec->feedTxMono(mono, n);
+            });
+            auto sync = [we, sessionRec]() {
+                we->setTxRecordOn(sessionRec->isRecording()
+                                  && sessionRec->recordTxOn());
+            };
+            connect(sessionRec, &RecorderEngine::recordingChanged, we, sync);
+            connect(sessionRec, &RecorderEngine::recordTxOnChanged, we, sync);
+            if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+                we->setTxRecordMicGainDb(st->micGainDb());
+                connect(st, &lyra::ipc::HL2Stream::micGainDbChanged, we,
+                        &lyra::dsp::WdspEngine::setTxRecordMicGainDb);
+            }
+        }
         // The tap is after the AF gain; the session recorder takes it back
         // out so the recorded level follows its own trim, not the AF slider.
         if (sessionRec) {

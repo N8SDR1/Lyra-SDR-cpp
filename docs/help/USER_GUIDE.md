@@ -4040,6 +4040,14 @@ click it to reopen the panel, where **Stop** lives.
   **AF gain** and **Volume** sliders are not in the recording, so this
   is the only control that sets its level. If CLIP comes on, lower it a
   couple of dB.
+- **My TX audio** — also records your own overs (default **off**), so a
+  contact plays back with both sides, each over where it happened. It is a
+  copy of your finished transmit audio, after your mic gain, EQ, filter and
+  ALC; what goes out over the air is not changed, and MON TX does not have
+  to be on. On AM and FM it is your mic audio after the EQ and mic gain.
+  **Tune**, two-tone and **CW** are recorded as silence. You can turn it on
+  or off during a recording. With it off, your overs are missing on Protocol 2
+  radios, and on the Hermes Lite 2 you hear whatever the receiver picks up.
 - **⚙** — jumps to **Settings → Recording** for the folder, limits, and the
   saved-sessions list.
 
@@ -4058,7 +4066,8 @@ click it to reopen the panel, where **Stop** lives.
   minute). Each snapshot is about 1.5 MB, so 60 a minute is about 87 MB
   of pictures per minute; keep an eye on the storage cap. If a snapshot
   is still saving when the next one is due, that one is skipped.
-- **Record level** — the record gain (same control as on the panel).
+- **Record level** — the record gain and **Record my TX audio** (same
+  controls as on the panel).
 - **Auto-split** — start a fresh audio file every **N minutes** and/or every
   **N MB** (both default **off**). Useful for very long sessions.
 - **Hard stop after** — an automatic stop (default **10 min**). This is the

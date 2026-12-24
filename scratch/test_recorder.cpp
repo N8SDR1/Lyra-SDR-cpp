@@ -4,7 +4,7 @@
 // runs on the writer thread + finalize on stop()).  Verifies:
 //   * streaming WAV headers are valid (RIFF/WAVE/data sizes patched),
 //   * mono record → 1-channel WAV, exact frame count,
-//   * stereo (recordTx) record from a mono feed → 2-channel WAV (dup),
+//   * stereo (recordTx) record from a mono feed → 1-channel WAV,
 //   * size-based auto-split → multiple numbered files, frames sum correct,
 //   * session.json manifest (audio[] + snapshot metadata) is written & parses.
 //
@@ -22,7 +22,9 @@
 #include <QThread>
 
 #include <cstdio>
+#include <cmath>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "recorder/RecorderEngine.h"
@@ -137,7 +139,7 @@ int main(int argc, char **argv) {
         CHECK(snaps[0].toObject()["file"].toString() == QStringLiteral("snap_0001.png"));
     }
 
-    // ── Test 2: stereo (recordTx) from a MONO feed → 2ch WAV, frames match ──
+    // ── Test 2: recordTx still writes one mono file, frames match ──
     {
         RecorderEngine e;
         RecorderConfig c = e.config();
@@ -148,13 +150,78 @@ int main(int argc, char **argv) {
         CHECK(e.start(7040000, QStringLiteral("LSB")));
         const QString dir = e.sessionDir();
         const int frames = 60000;
-        feedMono(e, frames);                    // mono in → engine dups to stereo
+        feedMono(e, frames);                    // mono in
         e.stop();
 
         WavInfo w = readWav(QDir(dir).filePath(QStringLiteral("audio_001.wav")));
         CHECK(w.ok);
-        CHECK(w.channels == 2);
-        CHECK(w.dataBytes == quint32(frames) * 2u * 4u);
+        CHECK(w.channels == 1);
+        CHECK(w.dataBytes == quint32(frames) * 4u);
+    }
+
+    // ── Test 2b: RX, then the operator's over, then RX → one line, in order ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = true; c.snapshotsOn = false;
+        c.splitMinutes = 0; c.splitMB = 0; c.hardLimitMin = 0; c.capMB = 0;
+        c.recordTrimDb = -6.0;
+        e.setConfig(c);
+        e.setAfGainDb(20.0);                  // must not reach the TX level
+        CHECK(e.start(3630000, QStringLiteral("LSB")));
+        const QString dir = e.sessionDir();
+        std::vector<double> rx(2 * 480, 1.0), tx(480, 0.5);
+        auto run = [&](bool keyed) {
+            for (int i = 0; i < 20; ++i) {
+                if (keyed) e.feedTxMono(tx.data(), 480);
+                else       e.feedAudioDoubles(rx.data(), 480, 2);
+                QThread::usleep(300);
+            }
+        };
+        run(false); run(true); run(false);
+        e.stop();
+        QFile f(QDir(dir).filePath(QStringLiteral("audio_001.wav")));
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray b = f.readAll();
+        CHECK(b.size() == 44 + 3 * 9600 * 4);
+        const auto *v = reinterpret_cast<const float *>(b.constData() + 44);
+        const float g = 0.501187f;            // -6 dB
+        bool ok = b.size() == 44 + 3 * 9600 * 4;
+        for (int i = 0; ok && i < 3 * 9600; ++i) {
+            const float want = i / 9600 == 1 ? 0.5f * g : 0.1f * g;
+            ok = std::abs(v[i] - want) < 1e-4f;
+        }
+        CHECK(ok);
+    }
+
+    // ── Test 2c: both threads feeding at once never tears a block ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = true; c.recordTrimDb = 0.0;
+        c.snapshotsOn = false; c.hardLimitMin = 0; c.capMB = 0;
+        e.setConfig(c); e.setAfGainDb(0.0);
+        CHECK(e.start(3630000, QStringLiteral("LSB")));
+        const QString dir = e.sessionDir();
+        auto feed = [&](double val) {
+            std::vector<double> m(64, val);
+            for (int i = 0; i < 6000; ++i) {
+                e.feedTxMono(m.data(), 64);
+                if (i % 50 == 0) QThread::msleep(1);
+            }
+        };
+        std::thread a(feed, 0.25), b2(feed, 0.75);
+        a.join(); b2.join();
+        e.stop();
+        QFile f(QDir(dir).filePath(QStringLiteral("audio_001.wav")));
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray b = f.readAll();
+        const int n = int((b.size() - 44) / 4);
+        const auto *v = reinterpret_cast<const float *>(b.constData() + 44);
+        bool ok = n > 64 * 6000 && n % 64 == 0;
+        for (int i = 0; ok && i < n; ++i)
+            ok = (v[i] == 0.25f || v[i] == 0.75f) && v[i] == v[i - i % 64];
+        CHECK(ok);
     }
 
     // ── Test 3: size-based auto-split → 2 files, frames sum correct ──

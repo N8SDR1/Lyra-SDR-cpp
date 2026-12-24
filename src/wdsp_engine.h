@@ -1046,6 +1046,20 @@ public:
     // The ClipRecorder feed it points at is a lock-free no-op unless the
     // operator is recording an RX clip, so it costs nothing otherwise.
     void setRxRecordTap(std::function<void(const double *audio, int nframes)> tap);
+    // The operator's own overs for the session recorder: 48 kHz mono, called on
+    // the TX thread only while keyed and setTxRecordOn(true).  A copy; the
+    // signal to the radio is never touched.  Silent on test tones and CW.
+    // Set the tap once, before the TX thread runs.
+    void setTxRecordTap(std::function<void(const double *, int)> tap) {
+        txRecordTap_ = std::move(tap);
+    }
+    void setTxRecordOn(bool on) { txRecordOn_.store(on, std::memory_order_relaxed); }
+    void setTxRecordMicGainDb(double db);
+    // True while those overs replace the receive audio in the recording.
+    bool txRecordKeyed() const {
+        return txRecordOn_.load(std::memory_order_relaxed)
+            && txMuted_.load(std::memory_order_relaxed);
+    }
 
     // Step 3d: feed interleaved baseband IQ — (I,Q,I,Q,…) doubles
     // already normalized to [-1,1) — from the RX worker thread.
@@ -1767,6 +1781,12 @@ private:
     std::atomic<bool>      monFinished_{true};
     std::atomic<int>       monTxMode_{1};        // WDSP TXA mode (1 = USB)
     std::atomic<bool>      monTestTone_{false};  // TUN / two-tone / CW carrier
+    // Session recorder's copy of the finished TX audio (setTxRecordTap).
+    std::function<void(const double *, int)> txRecordTap_;
+    std::atomic<bool>      txRecordOn_{false};
+    std::atomic<double>    txRecordMicGain_{1.0};
+    bool txIsPlainAudio() const;                 // SSB / digital, no test tone
+    void recordTxBlock(const double *mono, int n);
     lyra::dsp::TxAudioTap  txAudioTap_;          // TX pump thread only
     std::vector<qint16>    monSepPcm_;        // audio-thread scratch
     QString                monOutPref_;       // "" / "radio" / "pc:<device>"

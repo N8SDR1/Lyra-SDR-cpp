@@ -291,7 +291,7 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
 
     startFreqHz_  = freqHz;
     startMode_    = mode;
-    fileChannels_ = cfg_.recordTx ? 2 : 1;
+    fileChannels_ = 1;
     fileIndex_    = 1;
     framesInFile_ = 0;
     audioFiles_.clear();
@@ -349,6 +349,11 @@ void RecorderEngine::stop() {
 // ── audio in (RT-safe) ──────────────────────────────────────────────────────
 void RecorderEngine::feedAudio(const float *in, int frames, int channels) {
     if (!recording_.load(std::memory_order_acquire) || !in || frames <= 0) return;
+    if (feedBusy_.test_and_set(std::memory_order_acquire)) return;
+    struct Release {
+        std::atomic_flag &f;
+        ~Release() { f.clear(std::memory_order_release); }
+    } release{feedBusy_};
     fedFrames_.fetch_add(frames, std::memory_order_relaxed);
     if (channels == fileChannels_) {
         fifo_->push(in, size_t(frames) * size_t(channels));
@@ -383,12 +388,22 @@ void RecorderEngine::feedAudio(const float *in, int frames, int channels) {
 
 void RecorderEngine::feedAudioDoubles(const double *in, int frames, int channels) {
     if (!recording_.load(std::memory_order_acquire) || !in || frames <= 0) return;
+    feedDoubles(in, frames, channels,
+                recordScale_.load(std::memory_order_relaxed));
+}
+
+void RecorderEngine::feedTxMono(const double *mono, int frames) {
+    if (!recording_.load(std::memory_order_acquire) || !mono || frames <= 0) return;
+    feedDoubles(mono, frames, 1, txScale_.load(std::memory_order_relaxed));
+}
+
+void RecorderEngine::feedDoubles(const double *in, int frames, int channels,
+                                 float g) {
     // Convert doubles → float in a fixed stack chunk, then hand each chunk to
     // feedAudio (which does the channel-layout mapping).  No allocation.
     constexpr int kChunk = 2048;                 // frames
     float tmp[kChunk * 2];
     const int ch = std::min(channels, 2);
-    const float g = recordScale_.load(std::memory_order_relaxed);
     float pk = 0.0f;
     int done = 0;
     while (done < frames) {
@@ -404,7 +419,7 @@ void RecorderEngine::feedAudioDoubles(const double *in, int frames, int channels
         feedAudio(tmp, n, ch);
         done += n;
     }
-    // Single producer: a plain raise is enough (the GUI only resets to 0).
+    // A plain raise is enough (the GUI only resets to 0).
     if (pk > peakAbs_.load(std::memory_order_relaxed))
         peakAbs_.store(pk, std::memory_order_relaxed);
 }
@@ -413,11 +428,20 @@ void RecorderEngine::updateRecordScale() {
     const double db = cfg_.recordTrimDb - afGainDb_;
     recordScale_.store(float(std::pow(10.0, db / 20.0)),
                        std::memory_order_relaxed);
+    txScale_.store(float(std::pow(10.0, cfg_.recordTrimDb / 20.0)),
+                   std::memory_order_relaxed);
 }
 
 void RecorderEngine::setAfGainDb(double db) {
     afGainDb_ = db;
     updateRecordScale();
+}
+
+void RecorderEngine::setRecordTxOn(bool on) {
+    if (cfg_.recordTx == on) return;
+    cfg_.recordTx = on;
+    saveConfig();
+    emit recordTxOnChanged(on);
 }
 
 void RecorderEngine::setRecordTrimDb(double db) {

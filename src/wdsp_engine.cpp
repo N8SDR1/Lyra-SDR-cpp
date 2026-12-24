@@ -5262,9 +5262,12 @@ void WdspEngine::setMonitorFinished(bool on)
 // headphones.  All of those keep the mic tap.
 bool WdspEngine::monitorFromFinished() const
 {
-    if (!monFinished_.load(std::memory_order_relaxed)
-        || monTestTone_.load(std::memory_order_relaxed))
-        return false;
+    return monFinished_.load(std::memory_order_relaxed) && txIsPlainAudio();
+}
+
+bool WdspEngine::txIsPlainAudio() const
+{
+    if (monTestTone_.load(std::memory_order_relaxed)) return false;
     const int m = monTxMode_.load(std::memory_order_relaxed);
     return m == 0 || m == 1 || m == 7 || m == 9;   // LSB USB DIGU DIGL
 }
@@ -5276,12 +5279,25 @@ void WdspEngine::txOutMonitorTapCb(int nsamples, int rate, const double *buff)
 {
     WdspEngine *self = g_aamixOutboundSelf;
     if (self == nullptr || buff == nullptr || nsamples <= 0) return;
-    if (!self->monEnabled_.load(std::memory_order_relaxed)
-        || !self->monitorFromFinished())
-        return;
+    const bool mon = self->monEnabled_.load(std::memory_order_relaxed)
+                  && self->monitorFromFinished();
+    const bool rec = self->txRecordKeyed() && self->txIsPlainAudio();
+    if (!mon && !rec) return;
     double mono[lyra::dsp::TxAudioTap::kMaxFrames];
     const int n = self->txAudioTap_.process(buff, nsamples, rate, mono);
-    if (n > 0) self->takeMonitorBlock(mono, n);
+    if (n <= 0) return;
+    if (rec) self->recordTxBlock(mono, n);
+    if (mon) self->takeMonitorBlock(mono, n);
+}
+
+void WdspEngine::setTxRecordMicGainDb(double db)
+{
+    txRecordMicGain_.store(std::pow(10.0, db / 20.0), std::memory_order_relaxed);
+}
+
+void WdspEngine::recordTxBlock(const double *mono, int n)
+{
+    if (txRecordTap_) txRecordTap_(mono, n);
 }
 
 // #90 TX-monitor tap — registered via SendpTxMonitorTap.  Runs on the cm_main
@@ -5297,6 +5313,21 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     WdspEngine *self = g_aamixOutboundSelf;
     if (self == nullptr || buff == nullptr || nsamples <= 0) {
         return;
+    }
+    // Session recorder, for the modes the finished-signal tap does not cover:
+    // AM / FM get the mic audio at its transmit level.  Test tones and CW get
+    // silence, because the mic is not what is going out.
+    if (self->txRecordKeyed() && !self->txIsPlainAudio()) {
+        double rec[lyra::dsp::TxAudioTap::kMaxFrames];
+        const int n = std::min(nsamples, lyra::dsp::TxAudioTap::kMaxFrames);
+        const int m = self->monTxMode_.load(std::memory_order_relaxed);
+        const bool silent = m == 3 || m == 4     // CWL CWU
+            || self->monTestTone_.load(std::memory_order_relaxed);
+        const double g = silent ? 0.0
+            : self->txRecordMicGain_.load(std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+            rec[i] = std::clamp(buff[2 * i] * g, -1.0, 1.0);
+        self->recordTxBlock(rec, n);
     }
     // Only fill the ring when MON is on — saves the copy on every TX block
     // when the operator isn't monitoring, and keeps the ring from

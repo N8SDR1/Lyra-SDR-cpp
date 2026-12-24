@@ -206,6 +206,20 @@ Rectangle {
                               + "in the recording, so this sets it on its own."
             }
             Item { Layout.fillWidth: true }
+            CheckBox {
+                id: txChk
+                text: "My TX audio"
+                checked: Recorder ? Recorder.recordTxOn : false
+                onToggled: if (Recorder) Recorder.recordTxOn = checked
+                ToolTip.visible: hovered
+                ToolTip.text: "Also record your own overs, in line with the "
+                              + "receive audio.  Your signal is not changed."
+                contentItem: Text {
+                    text: txChk.text; color: root.cText; font.pixelSize: 12
+                    leftPadding: txChk.indicator.width + 6
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
         }
 
         // ── Snapshots: on/off + rate ──

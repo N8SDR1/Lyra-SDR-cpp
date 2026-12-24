@@ -11792,6 +11792,18 @@ QWidget *SettingsDialog::buildRecordingTab() {
         "Not affected by the AF gain or Volume sliders."));
     levelNote->setStyleSheet("color: palette(mid);");
     rlg->addWidget(levelNote, 1, 0, 1, 3);
+    QCheckBox *txOn = new QCheckBox(tr("Record my TX audio"));
+    txOn->setChecked(recorder_->recordTxOn());
+    txOn->setToolTip(tr(
+        "Puts your own overs in the recording, so you hear both sides of a "
+        "contact.  It records a copy of your finished transmit audio; what "
+        "goes out over the air is not changed.  Tune, two-tone and CW are "
+        "recorded as silence."));
+    rlg->addWidget(txOn, 2, 0, 1, 3);
+    connect(txOn, &QCheckBox::toggled, recorder_,
+            [this](bool on) { recorder_->setRecordTxOn(on); });
+    connect(recorder_, &lyra::recorder::RecorderEngine::recordTxOnChanged,
+            txOn, &QCheckBox::setChecked);
     outer->addWidget(levelBox);
     connect(trimSpin, &QDoubleSpinBox::valueChanged, recorder_,
             [this](double db) { recorder_->setRecordTrimDb(db); });
