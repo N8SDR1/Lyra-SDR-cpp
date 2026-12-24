@@ -33,6 +33,10 @@ public:
     // during a two-tone; in voice it waits for a calibration attempt.
     void setTwoToneActive(bool on) { twoTone_.store(on); }
     void reset();
+    // TX moved to another band: the learned correction no longer fits.
+    void clearForBandChange();
+    // App exit, before the TX channel is freed: stop all engine calls.
+    void detachEngine();
     void setHwPeak(double peak);
     void captureGetPk();
     void setPlotHeld(bool on);
@@ -86,6 +90,9 @@ private:
     void pushDisarm();
     void pollAmpPlot();
     void resumeAfterReset();
+    void doReset(const char *why);
+    void beginClear();
+    void clearStep();
     void wipeOperatorUi();
     void tickAutoAtt(int fb);
     bool writeAttPad(int next);
@@ -100,6 +107,9 @@ private:
     };
 
     QTimer timer_;
+    QTimer clearTimer_;
+    bool clearPending_ = false;  // reset asked for, engine not done yet
+    bool detached_ = false;
     std::function<void(int)> attnWriter_;
     int  attMinDb_ = -28;
     int  attMaxDb_ = 31;
@@ -143,7 +153,6 @@ private:
     int  lastSeenFb_ = -1;
     int  staleFbTicks_ = 0;
     int  autoAttState_ = kAttMonitor;
-    int  resetGen_ = 0;
     int  calBaseline_ = 0;
     int  wipeTicksLeft_ = 0;
     bool waitingNewCal_ = false;

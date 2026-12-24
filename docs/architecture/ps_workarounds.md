@@ -108,6 +108,13 @@ The classic-engine experiment is on branch `feature/ps-classic`
 
 ## Not workarounds (kept deliberately)
 
+- **Reset is pushed through the engine** (`PsFsm::beginClear`,
+  `PsCalcThread::pumpReset`). `pscc()` acts on a reset only while runcal is 1
+  and samples arrive, so Lyra keeps runcal on and feeds silent blocks until
+  state 0. Used for Reset, Off, arming and a TX band change. On HL2 a
+  half-finished calculation waits for the next key-down, then clears in about
+  45 ms. Never write runcal 0 before the reset has been taken.
+
 - **BPF bypass during PS on Orion MkII/Saturn boards** (beta 3) — matches
   Thetis "BPF ByPass on PS". Permanent behaviour.
 - **PS feedback input choice** (betas 2–3) — operator feature, as in

@@ -933,6 +933,9 @@ int main(int argc, char *argv[])
             qWarning("[shutdown] handler-1 step p2: done");
         }
         if (stream) {
+            // Its timer and the receive thread both call into the TX
+            // channel that handler-1.5 is about to free.
+            stream->detachPureSignal();
             qWarning("[shutdown] handler-1 step a: registerTxIqSource({}) - start");
             stream->registerTxIqSource({});
             qWarning("[shutdown] handler-1 step a: done");

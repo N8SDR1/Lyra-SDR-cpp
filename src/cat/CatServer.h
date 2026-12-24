@@ -29,6 +29,8 @@
 #include <QByteArray>
 #include <QHash>
 #include <QObject>
+#include <QPointer>
+#include <QTimer>
 #include <QString>
 
 class QSerialPort;
@@ -112,6 +114,9 @@ private:
     void       handleTcpData(QTcpSocket *sock);  // per-client `;`-line dispatch
     void       broadcast(const QByteArray &resp);// AI → serial port or all TCP clients
     QByteArray dispatch(const QByteArray &cmd);
+    void       keyFromCat(bool on);
+    void       releaseCatKey(const char *why);   // unkey if CAT keyed the radio
+    void       checkSerialKeyLine();
     QByteArray buildIf() const;
     qint64     carrierHz() const;
     char       modeToKenwood(const QString &lyraMode) const;
@@ -140,6 +145,14 @@ private:
     int       aiMode_    = 0;        // Kenwood Auto-Information level (0..4)
     bool      radioRunning_ = false; // either wire path live (MainWindow)
     bool      radioLost_    = false; // radio went silent mid-session
+
+    // TX that a CAT client asked for, so it can be dropped if that client
+    // goes away. Cleared by any unkey.
+    bool                 catKeyed_ = false;
+    QPointer<QTcpSocket> curSock_;               // client being served now
+    QPointer<QTcpSocket> keySock_;               // client that keyed (TCP)
+    bool                 dsrAtKey_ = false;      // serial: line was up at TX
+    QTimer               lineTimer_;
 
     static constexpr int kRxBufCap = 4096;
 };

@@ -16,6 +16,11 @@
 
 namespace lyra::cat {
 
+namespace {
+// Same ceiling as Lyra's own frequency display (room for transverters).
+bool tunableHz(qint64 hz) { return hz > 0 && hz <= 2'147'483'647; }
+}
+
 CatServer::CatServer(const QString &settingsGroup, lyra::ui::Prefs *prefs,
                      lyra::ipc::HL2Stream *stream,
                      lyra::dsp::WdspEngine *engine, QObject *parent)
@@ -44,7 +49,15 @@ CatServer::CatServer(const QString &settingsGroup, lyra::ui::Prefs *prefs,
                 this, &CatServer::onRadioChanged);
         connect(stream_, &lyra::ipc::HL2Stream::moxActiveChanged,
                 this, &CatServer::onRadioChanged);
+        connect(stream_, &lyra::ipc::HL2Stream::moxActiveChanged, this,
+                [this](bool on) {
+                    if (on) return;
+                    catKeyed_ = false;
+                    lineTimer_.stop();
+                });
     }
+    lineTimer_.setInterval(250);
+    connect(&lineTimer_, &QTimer::timeout, this, &CatServer::checkSerialKeyLine);
     if (prefs_)
         connect(prefs_, &lyra::ui::Prefs::modeChanged,
                 this, &CatServer::onRadioChanged);
@@ -198,6 +211,11 @@ bool CatServer::startSerial() {
         return false;
     }
     connect(port_, &QSerialPort::readyRead, this, &CatServer::onReadyRead);
+    connect(port_, &QSerialPort::errorOccurred, this,
+            [this](QSerialPort::SerialPortError e) {
+                if (e == QSerialPort::ResourceError)   // adapter unplugged
+                    releaseCatKey("the port was lost");
+            });
     rxBuf_.clear();
     const QString tag = label_.isEmpty() ? group_ : label_;
     emit statusMessage(QStringLiteral("CAT [%1] on %2 @ %3 (%4)")
@@ -236,6 +254,7 @@ bool CatServer::startTcp() {
 }
 
 void CatServer::stop() {
+    releaseCatKey("the port was closed");
     if (port_) {
         port_->close();
         port_->deleteLater();
@@ -259,6 +278,7 @@ void CatServer::onNewConnection() {
         connect(sock, &QTcpSocket::readyRead, this,
                 [this, sock]() { handleTcpData(sock); });
         connect(sock, &QTcpSocket::disconnected, this, [this, sock]() {
+            if (keySock_ == sock) releaseCatKey("its program disconnected");
             tcpBufs_.remove(sock);
             sock->deleteLater();
         });
@@ -274,7 +294,9 @@ void CatServer::handleTcpData(QTcpSocket *sock) {
         const QByteArray cmd = buf.left(idx);
         buf.remove(0, idx + 1);
         if (cmd.isEmpty()) continue;
+        curSock_ = sock;
         const QByteArray resp = dispatch(cmd);
+        curSock_ = nullptr;
         if (!resp.isEmpty()) sock->write(resp);
     }
     if (buf.size() > kRxBufCap) buf.clear();
@@ -397,9 +419,9 @@ QByteArray CatServer::dispatch(const QByteArray &c) {
                  + QByteArray::number(carrierHz()).rightJustified(11, '0') + ";";
         bool ok = false;
         const qint64 hz = arg.toLongLong(&ok);
-        if (ok && stream_) {
+        if (ok && stream_ && tunableHz(hz)) {
             const qint64 off = engine_ ? engine_->markerOffsetHz() : 0;
-            stream_->setRx1FreqHz(quint32(std::max<qint64>(0, hz - off)));
+            if (tunableHz(hz - off)) stream_->setRx1FreqHz(quint32(hz - off));
         }
         return {};   // set: no reply
     }
@@ -412,9 +434,9 @@ QByteArray CatServer::dispatch(const QByteArray &c) {
                  + QByteArray::number(carrierHz()).rightJustified(11, '0') + ";";
         bool ok = false;
         const qint64 hz = arg.toLongLong(&ok);
-        if (ok && stream_) {
+        if (ok && stream_ && tunableHz(hz)) {
             const qint64 off = engine_ ? engine_->markerOffsetHz() : 0;
-            stream_->setVfoBHz(quint32(std::max<qint64>(0, hz - off)));
+            if (tunableHz(hz - off)) stream_->setVfoBHz(quint32(hz - off));
         }
         return {};
     }
@@ -442,15 +464,53 @@ QByteArray CatServer::dispatch(const QByteArray &c) {
     // PTT — write-only, no reply.  TX (or TX0/TX1/TX2) = transmit, RX =
     // receive.  CAT-sourced PTT records PttSource::Manual (per the enum doc).
     if (id == "TX") {
-        if (stream_) stream_->requestMox(true);
+        keyFromCat(true);
         return {};
     }
     if (id == "RX") {
-        if (stream_) stream_->requestMox(false);
+        keyFromCat(false);
         return {};
     }
 
     return "?;";   // unrecognised — standard Kenwood error reply
+}
+
+void CatServer::keyFromCat(bool on) {
+    if (!stream_) return;
+    if (!on) {
+        catKeyed_ = false;
+        lineTimer_.stop();
+        stream_->requestMox(false);
+        return;
+    }
+    // Already keyed by someone else (mic, foot switch): not ours to drop.
+    const bool others = stream_->keyWanted() && !catKeyed_;
+    stream_->requestMox(true);
+    catKeyed_ = !others && stream_->keyWanted();   // false if refused
+    if (!catKeyed_) return;
+    keySock_ = curSock_;
+    // Serial has no "disconnected". Most programs hold DTR while the port is
+    // open and it shows up here as DSR; if it was up now, watch it go.
+    dsrAtKey_ = port_ && port_->isOpen()
+        && (port_->pinoutSignals() & QSerialPort::DataSetReadySignal);
+    if (dsrAtKey_) lineTimer_.start();
+}
+
+void CatServer::checkSerialKeyLine() {
+    if (!catKeyed_ || !port_ || !port_->isOpen()) {
+        lineTimer_.stop();
+        return;
+    }
+    if (!(port_->pinoutSignals() & QSerialPort::DataSetReadySignal))
+        releaseCatKey("its program closed the port");
+}
+
+void CatServer::releaseCatKey(const char *why) {
+    lineTimer_.stop();
+    if (!catKeyed_) return;
+    catKeyed_ = false;
+    qWarning("[cat] TX released: %s", why);
+    if (stream_) stream_->requestMox(false);
 }
 
 void CatServer::onRadioChanged() {

@@ -45,7 +45,7 @@ void PsCalcThread::feed(int spr, const double *rxDdc0, const double *txDdc1) {
         if (t2 > peakSq1_) peakSq1_ = t2;
     }
     sprAcc_ += spr;
-    if (!lyra::wire::pscc) return;
+    if (!lyra::wire::pscc || detached_.load(std::memory_order_relaxed)) return;
     if (!run_.load(std::memory_order_relaxed)) return;
     tx_.reserve(tx_.size() + static_cast<size_t>(spr) * 2);
     rx_.reserve(rx_.size() + static_cast<size_t>(spr) * 2);
@@ -60,6 +60,30 @@ void PsCalcThread::feed(int spr, const double *rxDdc0, const double *txDdc1) {
         tx_.erase(tx_.begin(), tx_.begin() + kBlock * 2);
         rx_.erase(rx_.begin(), rx_.begin() + kBlock * 2);
     }
+}
+
+bool PsCalcThread::pumpReset() {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (detached_.load(std::memory_order_relaxed)
+        || !lyra::wire::pscc || !lyra::wire::GetPSInfo)
+        return true;
+    tx_.clear();
+    rx_.clear();
+    // info[15] is the state each block starts in; 0 is the reset state, so
+    // reading 0 after a block means that block carried the reset out.
+    std::vector<double> z(static_cast<size_t>(kBlock) * 2, 0.0);
+    for (int i = 0; i < 4; ++i) {
+        lyra::wire::pscc(1, kBlock, z.data(), z.data());
+        int info[16] = {};
+        lyra::wire::GetPSInfo(1, info);
+        if (info[15] == 0) return true;
+    }
+    return false;
+}
+
+void PsCalcThread::detachEngine() {
+    std::lock_guard<std::mutex> lk(mu_);
+    detached_.store(true, std::memory_order_release);
 }
 
 PsCalcThread::FeedDiag PsCalcThread::takeFeedDiag() {
