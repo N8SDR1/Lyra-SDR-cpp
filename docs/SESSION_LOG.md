@@ -4,6 +4,17 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2026-12-26 — v0.25.57 M56 RELEASED (instant replay, recorder playback, power meter)
+
+Public build of everything since v0.25.56, incl. test builds 0.25.56.1 and
+0.25.56.2: P2 power sensor values per model + trim on the PWR meter
+(`e0a6c86`), review fixes (`36b312c`, `e0bcbe0`), recorder playback
+(`a8a2510`), My TX audio (`e97afb7`), 120 snapshots a minute (`e1d32bb`),
+instant replay (`1349b88`, from N9BC's Lyra Glass) and Save 2 min
+(`ee27807`). In-app star name was still Ring Nebula in 0.25.55 / 0.25.56;
+now M56. Tested by N8SDR on a Protocol 2 radio only; HL2 and the 7000DLE
+watts not confirmed. Tag `v0.25.57`. QRV-service tree left unstaged.
+
 ## 2026-12-23 — v0.25.56 M56 RELEASED (Rate-change crash, finer zoom)
 
 N8SDR's Lyra crashed on Rate 384k -> 192k. Dump: access violation in

@@ -30,12 +30,47 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.56 M56** — fixes a **crash when changing the Rate**, shows **finer
-detail as you zoom** the panadapter, and stops the **mouse wheel** from
-changing settings by accident. Plus everything in v0.25.55. Star name
-**M56** (the globular star cluster in Lyra). Full installer over 0.25.55:
-**Lyra-cpp** settings stay. **v0.25.55** is the previous public build. See
-[What's new in 0.25.56](#whats-new-in-02556).
+**v0.25.57 M56** — **instant replay** of what you just heard, **playback**
+of recordings inside Lyra, recording of your **own TX audio**, correct
+**watts** on ANAN-7000DLE / 8000DLE class radios, and many small fixes. Plus
+everything in v0.25.56. Star name **M56** (the globular star cluster in
+Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
+is the previous public build. See
+[What's new in 0.25.57](#whats-new-in-02557).
+
+## What's new in 0.25.57
+
+- **Instant replay.** **↺ Replay** on the top row plays the last 15 seconds
+  of receive audio again; press again to go back further, up to a minute.
+  **⤓ Save 2 min** keeps the last two minutes as a recording. From Lyra
+  Glass by Brent Crier (N9BC). See [Instant replay](#instant-replay).
+- **Play your recordings in Lyra.** **▶ Play…** on the Recorder panel. The
+  panadapter pictures follow along. See
+  [Playing a recording](#playing-a-recording).
+- **Record your own TX audio.** Tick **My TX audio** on the Recorder panel
+  (off by default) and a contact plays back with both sides. Your signal on
+  the air is not changed.
+- **Snapshots up to 120 a minute** (was 60).
+- **Power meter.** The **ANAN-7000DLE, ANAN-8000DLE, Orion MkII,
+  Anvelina-Pro3** and **Red Pitaya** showed far too few watts. That is
+  fixed, and Lyra clears their old corrections once, so **calibrate each
+  band again**. On every Protocol 2 radio the PWR meter now follows
+  **Calibrate this band**. Power settings go up to 1500 W.
+- **PureSignal:** Reset and Off really clear the correction, and so does a
+  TX band change.
+- **TX Inhibit** also blocks CW.
+- **CAT:** if a program keys the radio and then disconnects, Lyra stops
+  transmitting. On a serial port the program must hold DTR while the port
+  is open.
+- **Closing Lyra while recording** finishes the recording first. Restoring
+  a backup restarts Lyra and keeps your panel layout.
+- **Smaller fixes** to memory import, the log window, the DX cluster, the PC
+  clock check and SpotHole.
+
+**The new features have not been tried on a Hermes Lite 2 / 2+ yet.** If
+something does not work on any radio, please report it on
+[GitHub issues](https://github.com/N8SDR1/Lyra-SDR-cpp/issues) or the
+[Lyra Discord](https://discord.gg/BwjsQvjcSc).
 
 ## What's new in 0.25.56
 
@@ -4116,8 +4151,8 @@ click it to reopen the panel, where **Stop** lives.
   really mean to record unattended.
 - **Storage cap** — a ceiling on the whole recordings folder (default
   **5 GB**). When you're over it, Lyra **refuses to start a new recording**
-  rather than silently deleting anything; tick **Auto-delete oldest** if you'd
-  prefer a rolling "keep the newest" behaviour instead.
+  rather than silently deleting anything. **Auto-delete oldest** does not
+  do anything yet; delete old sessions yourself in the list below.
 - **Recorded sessions** — a radio-button list of what you've saved (name +
   size), with **▶ Play**, **Convert to MP4**, **Open folder**, **Rename**, and
   **Delete**. The line underneath shows how many sessions you have and how

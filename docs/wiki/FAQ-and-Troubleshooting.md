@@ -215,6 +215,22 @@ audio arrived, so you heard at most a short blip after unkey. The monitor
 now plays on the radio speaker, the PC sound card and TCI. A VAC device
 does not get the monitor while keyed on Protocol 2 yet.
 
+**Lyra shows far fewer watts than my meter.**
+On an **ANAN-7000DLE, 8000DLE, Orion MkII, Anvelina-Pro3** or **Red
+Pitaya**, install **v0.25.57** or later, then use **Settings → PA Gain →
+Calibrate this band** on each band. Earlier builds used the wrong sensor
+values for those radios. Lyra clears the old corrections once.
+
+**I missed a callsign. Can I hear it again?**
+Yes, from **v0.25.57**. Press **↺ Replay** on the top row for the last 15
+seconds; press again to go back further, up to a minute. **⤓ Save 2 min**
+keeps the last two minutes as a recording.
+
+**Where do I report a problem with a new feature?**
+On [GitHub issues](https://github.com/N8SDR1/Lyra-SDR-cpp/issues) or the
+[Lyra Discord](https://discord.gg/BwjsQvjcSc). Say which radio and version you use
+and what you were doing, and attach the log (**Help → Show Log → Save**).
+
 **Lyra closed by itself when I changed the Rate.**
 Install **v0.25.56** or later. Earlier builds could crash at that moment,
 on any radio. It was rare and depended on timing.
