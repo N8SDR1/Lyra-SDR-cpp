@@ -963,6 +963,7 @@ void Ep6RecvThread::decode_status_header(const uint8_t cc[5]) {
         // 0" (e.g. as a placeholder for the per-HL2 hardware
         // CW input path that is wired elsewhere) sees the same
         // wire behaviour as the reference.
+        noteKeyLines(cc[0]);
         p->ptt_in  = static_cast<int>(cc[0] & 0x01);
         p->dash_in = static_cast<int>((cc[0] << 1) & 0x01);
         p->dot_in  = static_cast<int>((cc[0] << 2) & 0x01);

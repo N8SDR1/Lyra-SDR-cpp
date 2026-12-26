@@ -15,8 +15,8 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
-#include <string>
 
 namespace lyra::recorder {
 
@@ -30,7 +30,7 @@ public:
 
     // Open <path> and write a placeholder header.  channels = 1 or 2.
     // Returns false if the file can't be created.
-    bool open(const std::string &path, int channels, int sampleRate);
+    bool open(const std::filesystem::path &path, int channels, int sampleRate);
 
     // Append <frames> interleaved float frames (frames * channels samples).
     // Returns false on write error.  No-op if not open.

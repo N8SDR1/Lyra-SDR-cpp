@@ -22,6 +22,7 @@
 #include "tci_server.h"
 #include "tci/TciTxBridge.h"
 #include "midi/MidiController.h"
+#include "keys/KeyShortcuts.h"
 #include "desk_link.h"
 #include "desk_session.h"
 #include "cat/SerialPtt.h"
@@ -804,6 +805,16 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         converter_->setTxActiveProbe([st] { return st->moxActive(); });
         converter_->setTxLockout([st](bool on) { st->setConvertLockout(on); });
     }
+    recorder_->setInUseProbe([this](const QString &dir) {
+        return converter_->busy()
+               && QDir(converter_->convertingDir()) == QDir(dir);
+    });
+    connect(recorder_, &lyra::recorder::RecorderEngine::oldSessionsRemoved, this,
+            [this](int n) {
+                statusBar()->showMessage(
+                    tr("Storage limit: %n oldest recording(s) moved to the "
+                       "Recycle Bin.", "", n), 8000);
+            });
     connect(converter_, &lyra::recorder::SessionConverter::finished, this,
             [this](const QString &, const QString &out) {
                 statusBar()->showMessage(tr("Saved %1").arg(out), 8000);
@@ -2343,6 +2354,18 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
             midi_ = new lyra::midi::MidiController(t, this);
             connect(midi_, &lyra::midi::MidiController::notice, this,
                     [this](const QString &m) { statusBar()->showMessage(m, 6000); });
+            // Keyboard shortcuts (Settings → Keyboard) press the same buttons.
+            keys_ = new lyra::keys::KeyShortcuts(
+                lyra::midi::MidiController::makeRig(t, [this](QString m) {
+                    m.replace(QStringLiteral("MIDI: "), QStringLiteral("Shortcut: "));
+                    statusBar()->showMessage(m, 6000);
+                }), this);
+            connect(t.stream, &lyra::ipc::HL2Stream::moxActiveChanged, keys_,
+                    [this](bool on) { if (!on) keys_->noteMoxOff(); });
+            connect(qApp, &QGuiApplication::applicationStateChanged, keys_,
+                    [this](Qt::ApplicationState s) {
+                        if (s != Qt::ApplicationActive) keys_->releaseHeld();
+                    });
         }
     }
 
@@ -3691,7 +3714,7 @@ void MainWindow::ensureSettingsDialog() {
             wx_, memory_, eibi_, tci_, spots_, spotHole_, dxCluster_, meter_, tuner_,
             voiceKeyer_, recorder_, converter_,
             profiles_, companion_, serialPtt_, serialCwKey_, catServers_,
-            p2Bridge_, desk_, qrv_, midi_, this);
+            p2Bridge_, desk_, qrv_, midi_, keys_, this);
         connect(settingsDlg_, &SettingsDialog::openQrvPanelRequested,
                 this, &MainWindow::showQrvPanel);
         // Opening a radio whose per-rig profile differs from the active rig
@@ -6924,6 +6947,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return;
     }
     if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
+    if (keys_) keys_->shutdown();   // and the same for a keyboard shortcut
     if (recorder_) recorder_->stop();   // finishes the WAV and session.json
     if (playerDlg_) playerDlg_->hide(); // stops playback
     if (qrv_)
@@ -7074,6 +7098,30 @@ static bool isEditableFocus(QWidget *fw) {
 // (Pierre HS0ZRT report).  This is the Qt equivalent of Thetis's KeyPreview.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     const QEvent::Type t = event->type();
+    // The operator's own shortcuts come first; Space PTT keeps the space bar.
+    if (keys_ && (t == QEvent::KeyPress || t == QEvent::KeyRelease
+                  || t == QEvent::ShortcutOverride)) {
+        auto *ke = static_cast<QKeyEvent *>(event);
+        if (t == QEvent::KeyRelease) {
+            if (keys_->release(ke)) return true;
+        } else if (!(ke->key() == Qt::Key_Space && prefs_
+                     && prefs_->spaceBarPttEnabled()
+                     && !(ke->modifiers() & ~Qt::KeypadModifier))) {
+            QWidget *fw = QApplication::focusWidget();
+            const bool blocked = (fw && qobject_cast<QDialog *>(fw->window()))
+                || QApplication::activePopupWidget()
+                || QApplication::activeModalWidget();
+            const bool typing = isEditableFocus(fw);
+            if (t == QEvent::ShortcutOverride) {
+                if (keys_->overrides(ke, typing, blocked)) {
+                    ke->accept();       // not a menu shortcut: send the key on
+                    return true;
+                }
+            } else if (keys_->press(ke, typing, blocked)) {
+                return true;
+            }
+        }
+    }
     if ((t == QEvent::KeyPress || t == QEvent::KeyRelease)
         && prefs_ && prefs_->spaceBarPttEnabled()) {
         auto *ke = static_cast<QKeyEvent *>(event);

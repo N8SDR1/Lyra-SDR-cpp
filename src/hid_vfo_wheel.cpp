@@ -294,8 +294,8 @@ void HidVfoWheel::applyTicks(int ticks)
     const int step = rx2 ? prefs_->vfoStepHzRx2(mode) : prefs_->vfoStepHz(mode);
     if (step <= 0)
         return;
-    // VFO B is stored as carrier. RX1 / RX2 DDS need the CW pitch offset
-    // so sticky snaps the number on the LED, not the NCO.
+    // All three are stored one CW pitch off the carrier in CW, so sticky has
+    // to snap the number on the LED.  VFO B transmits in RX1's mode.
     int off = 0;
     quint32 stored = stream_->rx1FreqHz();
     if (rx2) {
@@ -303,6 +303,7 @@ void HidVfoWheel::applyTicks(int ticks)
         off = wdsp_ ? wdsp_->markerOffsetHzRx2() : 0;
     } else if (vfoB) {
         stored = stream_->vfoBHz();
+        off = wdsp_ ? wdsp_->markerOffsetHz() : 0;
     } else if (wdsp_) {
         off = wdsp_->markerOffsetHz();
     }

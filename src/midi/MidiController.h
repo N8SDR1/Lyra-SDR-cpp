@@ -72,6 +72,11 @@ public:
 
     static QStringList devices();
 
+    // The radio side on its own, for other things that press Lyra's buttons
+    // (keyboard shortcuts).
+    static std::unique_ptr<MidiRig> makeRig(
+        const MidiTargets &t, std::function<void(const QString &)> notify);
+
     bool    enabled() const { return enabled_; }
     QString device() const  { return device_; }
     bool    isOpen() const  { return handle_ != nullptr; }
@@ -109,7 +114,7 @@ private:
     void setStatus(const QString &s);
 
     MidiTargets                 t_;
-    std::unique_ptr<Rig>        rig_;
+    std::unique_ptr<MidiRig>    rig_;
     std::unique_ptr<MidiEngine> engine_;
     QTimer                     *poll_ = nullptr;
     void                       *handle_ = nullptr;   // HMIDIIN

@@ -1263,6 +1263,7 @@ Dummy load first.
 - [The panadapter (spectrum display)](#the-panadapter-spectrum-display)
 - [Tuning panel](#tuning-panel)
   - [Keyboard (VFO and PTT)](#keyboard-vfo-and-ptt)
+  - [Your own keyboard shortcuts](#your-own-keyboard-shortcuts)
   - [SUB — second receiver](#sub--second-receiver)
   - [SPLIT — receive A, transmit B](#split--receive-a-transmit-b)
 - [Second receiver (SUB / RX2) — how it works](#second-receiver-sub--rx2--how-it-works)
@@ -2062,6 +2063,33 @@ field, dialog, or combo has focus.
 
 A separate **USB tuning knob** is optional — see
 [Mouse wheel and USB tuning knob](#mouse-wheel-and-usb-tuning-knob).
+
+### Your own keyboard shortcuts
+
+**Settings → Keyboard** lets you give any key a job: bands, modes, volume,
+NR, filters, tuning, Replay, the panels on the top row and more. It is the
+same list of functions as for a MIDI controller. Shortcut pads that send
+keyboard keys work too; **F13 to F24** are a good choice for a pad because
+nothing else uses them.
+
+1. Click in the **Key** box and press the key, on its own or with Ctrl, Alt
+   or Shift.
+2. Choose **What it does**. Some functions need a setting (for example
+   *40m* for **Go to band**), a direction (up or down), or a level to set.
+3. Click **Add as new**.
+
+Good to know:
+
+- Lyra has to be the window in front.
+- While you type in a text box, only F-keys work as shortcuts. Nothing runs
+  while a dialog such as Settings is in front.
+- If the key already does something in Lyra, your shortcut replaces it. The
+  page tells you.
+- **Transmit while held (PTT)** stops when you let go, and also when you
+  switch to another program. MOX, Tune and the 2-tone test switch on and
+  off. Closing Lyra ends anything a shortcut turned on.
+- Space stays transmit while Space PTT is on, so it cannot be used here
+  until you turn that off.
 
 ### SUB — second receiver
 
@@ -4151,8 +4179,11 @@ click it to reopen the panel, where **Stop** lives.
   really mean to record unattended.
 - **Storage cap** — a ceiling on the whole recordings folder (default
   **5 GB**). When you're over it, Lyra **refuses to start a new recording**
-  rather than silently deleting anything. **Auto-delete oldest** does not
-  do anything yet; delete old sessions yourself in the list below.
+  rather than silently deleting anything. Tick **Auto-delete oldest** if
+  you would rather have Lyra make room: when you press Record, it moves the
+  oldest sessions to the **Recycle Bin** until you are under the cap.
+  Sessions you have **renamed** are never touched, so rename the ones you
+  want to keep. The disk space comes back when you empty the Recycle Bin.
 - **Recorded sessions** — a radio-button list of what you've saved (name +
   size), with **▶ Play**, **Convert to MP4**, **Open folder**, **Rename**, and
   **Delete**. The line underneath shows how many sessions you have and how
@@ -6219,9 +6250,14 @@ not.
 A hard safety lockout for when sensitive gear — a second receiver / SDR, a
 scope, a spectrum analyser — shares your antenna or bench and you must be
 sure the radio can't key while it's connected. Tick **Settings → TX →
-External TX Inhibit** and the radio **cannot transmit by any means**: MOX,
-foot switch / hand-mic PTT, CW, Tune, and TCI are all blocked at the source.
-Engaging it while you're transmitting drops you straight to receive.
+External TX Inhibit** and MOX, foot switch / hand-mic PTT, CW, Tune, and TCI
+are all blocked at the source. Engaging it while you're transmitting drops
+you straight to receive.
+
+**A key or paddle plugged into a Hermes Lite 2** works inside the radio, so
+Lyra cannot stop the radio from seeing it. With TX Inhibit on, Lyra switches
+the radio's **power amplifier and drive off** instead. A very small signal may
+still leave the radio, so for sensitive gear unplug the key as well.
 
 - It lives in **Settings → TX** on purpose — not a one-click front-panel
   button — so an accidental click can't release it; you must open the dialog
@@ -6263,6 +6299,12 @@ antenna; it never recovers on its own while keyed.
 | **On high SWR** | Cut TX | **Cut TX** unkeys immediately (safest). **Fold back power** halves TX drive in steps to try to bring the SWR down while staying on the air, escalating to a hard cut if it reaches the fold floor and the SWR is still over the limit. |
 | **Fold floor** | 10 % | Lowest TX drive the Fold action steps down to before it gives up and cuts. Used only with the Fold action. |
 | **Protect during tune (TUN)** | ON | Whether the SWR cut also applies to a deliberate ATU tune carrier. |
+
+**CW on a Hermes Lite 2.** The radio keys CW by itself, so Lyra counts the
+readings taken while the carrier is up; the gaps between dits do not reset
+it. If the SWR stays too high, or the **TX safety timeout** runs out with the
+key down, Lyra switches the power amplifier off until the key has been up for
+a second. Both need at least about half a watt to notice that you are sending.
 
 **Front-panel "PROT" lamp** (TX panel, next to the ATT lamp):
 - **gray `PROT off`** — disabled.

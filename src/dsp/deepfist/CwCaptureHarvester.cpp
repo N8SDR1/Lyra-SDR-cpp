@@ -9,6 +9,7 @@
 #include <filesystem>
 
 #include "dsp/deepfist/CwHarvestIo.h"
+#include "dsp/deepfist/Utf8File.h"
 
 namespace fs = std::filesystem;
 
@@ -28,7 +29,8 @@ void rollAppend(std::string& acc, const std::string& s) {
 // ("hard_negative", "gold_rbn"), so the epoch/seq fields must be parsed from
 // the END of the stem, not assumed to start after the first '_'.
 std::pair<long long, long long> segmentAgeKey(const fs::path& path) {
-    const std::string stem = path.stem().string();   // strip .wav/.json
+    const auto u8 = path.stem().u8string();          // strip .wav/.json
+    const std::string stem(u8.begin(), u8.end());
     const size_t lastUs = stem.find_last_of('_');
     const size_t prevUs = (lastUs == std::string::npos)
                               ? std::string::npos
@@ -154,7 +156,8 @@ void CwCaptureHarvester::writeSegment(const Pending& p, long long nowSec) {
     j += ",\"text_deepfist\":\"" + jsonEscape(tDeep) + "\"";
     j += "}\n";
     if (!writeTextFile(jsonPath, j)) {
-        std::remove(wavPath.c_str());        // no orphan wav without sidecar
+        std::error_code ec;
+        fs::remove(utf8Path(wavPath), ec);   // no orphan wav without sidecar
         return;
     }
 
@@ -170,13 +173,13 @@ void CwCaptureHarvester::enforceCap() {
     // hard_negative segments.  Sort by the (epoch, seq) age key parsed from
     // the trailing filename fields instead.
     std::error_code ec;
-    struct Entry { std::string path; long long size; long long epoch; long long seq; };
+    struct Entry { fs::path path; long long size; long long epoch; long long seq; };
     std::vector<Entry> files;
     long long total = 0;
-    for (const auto& e : fs::directory_iterator(dir_, ec)) {
+    for (const auto& e : fs::directory_iterator(utf8Path(dir_), ec)) {
         const long long sz = static_cast<long long>(fs::file_size(e, ec));
         const auto [epoch, seq] = segmentAgeKey(e.path());
-        files.push_back({e.path().string(), sz, epoch, seq});
+        files.push_back({e.path(), sz, epoch, seq});
         total += sz;
     }
     std::sort(files.begin(), files.end(), [](const Entry& a, const Entry& b) {

@@ -44,6 +44,10 @@ int takeFwdPowerIntervalMax() {
     return fwdPowerIntervalMax.exchange(0, std::memory_order_relaxed);
 }
 
+std::atomic<int> keyLineBits{0};
+void noteKeyLines(int c0) { keyLineBits.store(c0 & 0x07, std::memory_order_relaxed); }
+int  keyLines()           { return keyLineBits.load(std::memory_order_relaxed); }
+
 // §1.12 supplement — `create_rnet()` allocator.  Direct verbatim
 // mirror of the reference's `create_rnet()` at
 // `netInterface.c:1590-1763`.  See RadioNet.h declaration for the

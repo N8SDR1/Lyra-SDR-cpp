@@ -251,12 +251,46 @@ qint64 RecorderEngine::recordingsSizeBytes() const {
     return total;
 }
 
+// Auto-delete: move the oldest sessions to the Recycle Bin until the folder is
+// under the cap.  Only folders Lyra made and still carry Lyra's own name are
+// touched, so a renamed session (one the operator wanted to keep) and any
+// other folder in there are safe.
+qint64 RecorderEngine::removeOldest(qint64 total, qint64 capBytes) {
+    static const QRegularExpression ours(QStringLiteral(
+        "^\\d{4}-\\d{2}-\\d{2}_\\d{6}_\\d+kHz_[A-Za-z0-9]+(_replay\\d*)?$"));
+    int removed = 0;
+    const auto subs = QDir(recordRoot()).entryInfoList(
+        QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::Name);
+    for (const QFileInfo &sub : subs) {          // the name starts with the date
+        if (total < capBytes) break;
+        const QString dir = sub.absoluteFilePath();
+        if (!ours.match(sub.fileName()).hasMatch()
+            || !QFileInfo::exists(QDir(dir).filePath(QStringLiteral("session.json")))
+            || (recording_.load() && QDir(dir) == QDir(sessionDir_))
+            || (inUse_ && inUse_(dir)))
+            continue;
+        qint64 size = 0;
+        QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) { it.next(); size += it.fileInfo().size(); }
+        releaseSession(dir);                     // the player lets go of it
+        if (!(remover_ ? remover_(dir) : QFile::moveToTrash(dir))) continue;
+        total -= size;
+        ++removed;
+    }
+    if (removed > 0) {
+        emit oldSessionsRemoved(removed);
+        emit sessionsChanged();
+    }
+    return total;
+}
+
 bool RecorderEngine::roomForMore() {
-    if (cfg_.capMB <= 0
-        || recordingsSizeBytes() < cfg_.capMB * 1024LL * 1024LL)
-        return true;
-    // Auto-prune-oldest is an opt-in Stage-later hook; for now refuse
-    // rather than silently delete the operator's recordings.
+    if (cfg_.capMB <= 0) return true;
+    const qint64 capBytes = cfg_.capMB * 1024LL * 1024LL;
+    qint64 total = recordingsSizeBytes();
+    if (total >= capBytes && cfg_.autoPrune)
+        total = removeOldest(total, capBytes);
+    if (total < capBytes) return true;
     emit error(tr("Recordings are at the %1 MB storage limit — free "
                   "space or raise the cap in Settings → Recording.")
                    .arg(cfg_.capMB));
@@ -303,7 +337,7 @@ bool RecorderEngine::saveClip(std::vector<float> mono, int rate, qint64 freqHz,
         const QString wavPath =
             QDir(dir).filePath(QStringLiteral("audio_001.wav"));
         WavStreamWriter w;
-        bool ok = w.open(QFile::encodeName(wavPath).toStdString(), 1, rate)
+        bool ok = w.open(QFileInfo(wavPath).filesystemFilePath(), 1, rate)
                   && w.write(mono.data(), int(mono.size()));
         ok = w.close() && ok;
         if (ok) {
@@ -375,7 +409,7 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
     { QMutexLocker lk(&snapMutex_); snapIndex_ = 0; snapshots_ = QJsonArray(); }
 
     wav_ = std::make_unique<WavStreamWriter>();
-    if (!wav_->open(audioPath(1).toStdString(), fileChannels_, cfg_.audioRateHz)) {
+    if (!wav_->open(QFileInfo(audioPath(1)).filesystemFilePath(), fileChannels_, cfg_.audioRateHz)) {
         emit error(tr("Couldn't open the recording file in:\n%1").arg(sessionDir_));
         wav_.reset();
         return false;
@@ -631,7 +665,7 @@ void RecorderEngine::rollFile() {
     wav_->close();
     ++fileIndex_;
     framesInFile_ = 0;
-    if (!wav_->open(audioPath(fileIndex_).toStdString(), fileChannels_,
+    if (!wav_->open(QFileInfo(audioPath(fileIndex_)).filesystemFilePath(), fileChannels_,
                     cfg_.audioRateHz)) {
         writeError_.store(true, std::memory_order_release);
     }

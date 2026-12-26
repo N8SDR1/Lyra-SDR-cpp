@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -119,7 +120,7 @@ QString ClipBank::addFromSamples(const QString &label, int kind,
     e.durationMs   = static_cast<int>(samples.size() * 1000ll / 48000);
     e.createdEpoch = 0;   // stamped by caller if wanted; not load-bearing
 
-    if (!writeWavMonoFloat(absPath(e.file).toStdString(), samples, 48000))
+    if (!writeWavMonoFloat(QFileInfo(absPath(e.file)).filesystemFilePath(), samples, 48000))
         return {};
     return addEntry(std::move(e));
 }
@@ -127,7 +128,7 @@ QString ClipBank::addFromSamples(const QString &label, int kind,
 QString ClipBank::importWav(const QString &label, int kind, const QString &srcPath) {
     WavData d;
     std::string err;
-    if (!readWavMono(srcPath.toStdString(), d, err) || d.mono.empty())
+    if (!readWavMono(QFileInfo(srcPath).filesystemFilePath(), d, err) || d.mono.empty())
         return {};
     return addFromSamples(label, kind, d.mono, d.sampleRate);
 }
@@ -184,7 +185,7 @@ ClipBank::loadSamples(const QString &id) const {
     if (!e) return {};
     WavData d;
     std::string err;
-    if (!readWavMono(absPath(e->file).toStdString(), d, err) || d.mono.empty())
+    if (!readWavMono(QFileInfo(absPath(e->file)).filesystemFilePath(), d, err) || d.mono.empty())
         return {};
     if (d.sampleRate != 48000)
         d.mono = resampleLinear(d.mono, d.sampleRate, 48000);

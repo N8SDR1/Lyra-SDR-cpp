@@ -56,6 +56,17 @@ int main() {
         CHECK(same, "float samples round-trip exactly");
     }
 
+    // ── 1b. A path with letters outside the PC's code page ──
+    {
+        const std::filesystem::path p(u"clip_Jos\u00e9_\u0416.wav");
+        const std::vector<float> src(64, 0.5f);
+        WavData d; std::string err;
+        CHECK(writeWavMonoFloat(p, src, 48000), "write to an accented path");
+        CHECK(readWavMono(p, d, err) && d.mono.size() == 64, "read it back too");
+        std::error_code ec;
+        std::filesystem::remove(p, ec);
+    }
+
     // ── 2. PCM 16-bit stereo → mono downmix ──
     {
         // 3 frames: (0.5,0.5)->0.5, (0.5,-0.5)->0.0, (0.25,0.25)->0.25

@@ -21,7 +21,7 @@ Item {
     property bool splitOn: Stream.splitEnabled
     readonly property int spanHz: Math.max(1, WdspEngine.iqRateHz)
     readonly property int carrierHz: splitOn
-                                      ? vfoBHz
+                                      ? (vfoBHz + WdspEngine.markerOffsetHz)
                                       : (ddcHz + WdspEngine.markerOffsetHzRx2)
     property real effMin: -130
     property real effMax: -20
@@ -80,14 +80,14 @@ Item {
             return
         var c = Math.round(snapCarrier(hzAtX(x, w)))
         if (Stream.splitEnabled)
-            Stream.setVfoBHz(c)
+            Stream.setVfoBHz(c - WdspEngine.markerOffsetHz)
         else
             Stream.setRx2FreqHz(c - WdspEngine.markerOffsetHzRx2)
     }
     function setCarrierHz(freqHz) {
         var c = Math.round(freqHz)
         if (Stream.splitEnabled)
-            Stream.setVfoBHz(c)
+            Stream.setVfoBHz(c - WdspEngine.markerOffsetHz)
         else
             Stream.setRx2FreqHz(c - WdspEngine.markerOffsetHzRx2)
     }

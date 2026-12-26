@@ -50,8 +50,7 @@ These are on the roadmap, not broken:
 * **MP4 pictures can run late** when the recording was made on a Protocol 2
   radio with **My TX audio** off and you transmitted during it. The player
   inside Lyra stays in step.
-* **Auto-delete oldest** (**Settings → Recording**) does not delete anything
-  yet. At the storage limit Lyra stops new recordings and tells you.
+* **Keyboard shortcuts** only work while Lyra is the window in front.
 
 ## Being looked at
 

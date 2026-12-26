@@ -59,7 +59,8 @@ struct MidiController::CallbackCtx {
 
 class MidiController::Rig : public MidiRig {
 public:
-    Rig(const MidiTargets &t, MidiController *c) : t_(t), c_(c) {}
+    Rig(const MidiTargets &t, std::function<void(const QString &)> notify)
+        : t_(t), notify_(std::move(notify)) {}
 
     void command(const QString &cmd) override {
         const QString c = cmd.trimmed();
@@ -76,7 +77,7 @@ public:
         else if (head == QLatin1String("mon_enable")) t_.engine->setMonEnabled(on);
         else if (lyra::ui::TciServer::localCommandAllowed(c)) t_.tci->localCommand(c);
         else
-            emit c_->notice(MidiController::tr("MIDI: Lyra does not act on \"%1\".").arg(head));
+            say(MidiController::tr("MIDI: Lyra does not act on \"%1\".").arg(head));
     }
 
     QString state(const QString &prefix) override {
@@ -104,7 +105,7 @@ public:
     bool txAllowed() const {
         if (desk() || !t_.p2 || !t_.p2->isRunning()) return true;
         if (t_.p2->txBenchArmed() && !t_.p2->txFaultLatched()) return true;
-        emit c_->notice(MidiController::tr("MIDI: transmit is not enabled for this radio."));
+        say(MidiController::tr("MIDI: transmit is not enabled for this radio."));
         return false;
     }
 
@@ -197,7 +198,7 @@ public:
         if (step <= 0) return;
         const qint64 stored = rx2 ? st->rx2FreqHz() : vfoB ? st->vfoBHz() : st->rx1FreqHz();
         const qint64 off = rx2 ? t_.engine->markerOffsetHzRx2()
-                         : vfoB ? 0 : t_.engine->markerOffsetHz();
+                         : t_.engine->markerOffsetHz();
         const int dial = int(std::clamp(stored + off, qint64(0), qint64(2147483647)));
         const qint64 next = qint64(lyra::ui::nextWheelHz(
             dial, step, clicks, t_.prefs->vfoStickyWheel())) - off;
@@ -237,6 +238,12 @@ public:
         else                                    t_.engine->setMonVolume(pos);
     }
 
+    double level(const QString &which) override {
+        if (which == QLatin1String("rx1")) return t_.engine->volume();
+        if (which == QLatin1String("rx2")) return t_.engine->volumeRx2();
+        return t_.engine->monVolume();
+    }
+
     // Same behaviour as clicking a band button: the focused VFO, with its
     // stored frequency for that band.
     void band(const QString &name) override {
@@ -256,7 +263,7 @@ public:
             for (int i = 0; i < int(list.size()); ++i)
                 if (name == QLatin1String(list[size_t(i)].name)) idx = i;
             if (idx < 0)
-                emit c_->notice(MidiController::tr("MIDI: unknown band \"%1\".").arg(name));
+                say(MidiController::tr("MIDI: unknown band \"%1\".").arg(name));
         }
         if (idx < 0) return;
         const lyra::Band &b = list[size_t(idx)];
@@ -275,7 +282,7 @@ public:
     }
 
 private:
-    void say(const QString &text) { emit c_->notice(text); }
+    void say(const QString &text) const { if (notify_) notify_(text); }
 
     // The WF-ID chip's own conditions, with the reason when it refuses.
     void startWfId(const QString &mode) {
@@ -472,14 +479,19 @@ private:
             say(MidiController::tr("TX profile: %1").arg(names[i]));
     }
 
-    MidiTargets     t_;
-    MidiController *c_;
+    MidiTargets t_;
+    std::function<void(const QString &)> notify_;
 };
+
+std::unique_ptr<MidiRig> MidiController::makeRig(
+    const MidiTargets &t, std::function<void(const QString &)> notify) {
+    return std::make_unique<Rig>(t, std::move(notify));
+}
 
 // ── Windows MIDI input ───────────────────────────────────────────────
 
 MidiController::MidiController(const MidiTargets &t, QObject *parent)
-    : QObject(parent), t_(t), rig_(std::make_unique<Rig>(t, this)),
+    : QObject(parent), t_(t), rig_(makeRig(t, [this](const QString &m) { emit notice(m); })),
       engine_(std::make_unique<MidiEngine>(rig_.get()))
 {
     QSettings s;

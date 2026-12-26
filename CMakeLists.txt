@@ -507,6 +507,10 @@ qt_add_executable(lyra
     src/midi/MidiController.cpp
     src/midi/MidiPage.h
     src/midi/MidiPage.cpp
+    src/keys/KeyShortcuts.h
+    src/keys/KeyShortcuts.cpp
+    src/keys/KeysPage.h
+    src/keys/KeysPage.cpp
     src/desk_link.h
     src/desk_link.cpp
     src/spotstore.h
@@ -1041,6 +1045,21 @@ if(MSVC)
     target_compile_options(test_oc_control PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# Keyboard shortcuts — no radio.  EXCLUDE_FROM_ALL.
+add_executable(test_key_shortcuts EXCLUDE_FROM_ALL
+    scratch/test_key_shortcuts.cpp
+    src/keys/KeyShortcuts.h
+    src/keys/KeyShortcuts.cpp
+    src/midi/MidiEngine.h
+    src/midi/MidiEngine.cpp
+)
+target_include_directories(test_key_shortcuts PRIVATE src)
+target_link_libraries(test_key_shortcuts PRIVATE Qt6::Core Qt6::Gui)
+set_target_properties(test_key_shortcuts PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_key_shortcuts PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # MIDI controller engine — no hardware, no radio.  Pass mapping files as
 # arguments to check those too.
 add_executable(test_midi_engine EXCLUDE_FROM_ALL
@@ -1170,6 +1189,16 @@ add_executable(test_wav_io EXCLUDE_FROM_ALL
 target_include_directories(test_wav_io PRIVATE src)
 if(MSVC)
     target_compile_options(test_wav_io PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# SWR check for radio-keyed CW (CwSwrDwell.h).  Qt-free; EXCLUDE_FROM_ALL.
+add_executable(test_cw_swr EXCLUDE_FROM_ALL
+    scratch/test_cw_swr.cpp
+    src/tx/CwSwrDwell.h
+)
+target_include_directories(test_cw_swr PRIVATE src)
+if(MSVC)
+    target_compile_options(test_cw_swr PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Instant replay test (InstantReplay.h).  Qt-free; EXCLUDE_FROM_ALL.

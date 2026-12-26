@@ -796,7 +796,11 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     connect(this, &HL2Stream::moxActiveChanged, this, [this](bool on) {
         if (on)  armSwrProtect();
         else     disarmSwrProtect();
+        // MOX is off but a key in the radio's jack may still be down.
+        if (!on && radioKeysCw()) onCwAirChanged(true);
     });
+    connect(this, &HL2Stream::cwKeyingActiveChanged,
+            this, &HL2Stream::onCwAirChanged);
     // #105 — keep the UI display-state (txDisplayActive_) in sync with both
     // the wire MOX bit and the CW keyed state.  Registered here (before the
     // main.cpp display-consumer connects) so the cached value is current
@@ -1607,6 +1611,7 @@ void HL2Stream::close() {
     // element-pump thread stops touching tx[0].cwx/cwx_ptt (the setters
     // guard prn-null, but abort() ends any in-flight message first).
     if (cwKeyer_) cwKeyer_->abort();
+    cwCut_ = false;
     // #105 — clear the UI CW keyed state directly (the keyer's onState
     // marshals via a queued invoke that may not run during teardown), so
     // the meter never sticks in TX after a Stop mid-CW-message.
@@ -3018,7 +3023,7 @@ void HL2Stream::applyTxPower_(int requestedRaw) {
     // gain=1.0.  kCwCapHeadroom (0.85) is defined there.
     const lyra::tx::TxDriveSplit split =
         lyra::tx::splitTxDrive(rv, p2Path, cwFold);
-    const int emitted = split.driveByte;
+    const int emitted = (!p2Path && radioTxBlocked()) ? 0 : split.driveByte;
     txEmittedDriveByte_.store(emitted, std::memory_order_relaxed);
     if (lyra::wire::prn != nullptr)
         lyra::wire::set_drive_level(emitted);
@@ -3672,7 +3677,14 @@ void HL2Stream::applyPaWire() {
         return;
     const bool overlay =
         xvtr_ && xvtr_->disablePaForRf(txFreqHz_.load(std::memory_order_relaxed));
-    lyra::wire::set_pa_on(paOn_.load(std::memory_order_relaxed) && !overlay);
+    // TX Inhibit and friends must also stop a key plugged into the radio
+    // (see radioTxBlocked); an RX-only slot likewise.
+    const bool blocked = !p2DrivePath_.load(std::memory_order_relaxed)
+        && (radioTxBlocked()
+            || (xvtr_ && xvtr_->rxOnlyForRf(
+                    txFreqHz_.load(std::memory_order_relaxed))));
+    lyra::wire::set_pa_on(paOn_.load(std::memory_order_relaxed)
+                          && !overlay && !blocked);
 }
 
 void HL2Stream::setMicBoost(bool on) {
@@ -4286,7 +4298,20 @@ void HL2Stream::onHwPttPoll() {
         const int  tmCw    = txMode_.load(std::memory_order_relaxed);
         const bool cwMode  = (tmCw == 3 || tmCw == 4);
         const bool cwxBusy = cwKeyer_ && cwKeyer_->busy();
-        if (cwMode && !cwxBusy) {
+        // Some radios report one of these lines as "on" with nothing plugged
+        // in, so learn what this one looks like at rest (steady for a second).
+        const int lines = lyra::wire::keyLines() & 0x05;
+        if (!cwCut_ && !txDisplayActive_ && lines == keyLinesSeen_) {
+            if (++keyLinesTicks_ >= 20) keyLinesRest_ = lines;
+        } else {
+            keyLinesTicks_ = 0;
+        }
+        keyLinesSeen_ = lines;
+        if (cwCut_) {
+            // Give the PA back once the radio has seen no key for a second.
+            if (lines & ~keyLinesRest_)        cwCutQuiet_ = 0;
+            else if (++cwCutQuiet_ >= 20)      endCwCut("key released");
+        } else if (cwMode && !cwxBusy) {
             const bool rf = (fwdPowerW() >= kCwKeyDetectW);
             if (rf) {
                 cwKeyHangTicks_ = kCwKeyHangTicks;          // (re)arm the hang
@@ -4529,6 +4554,7 @@ void HL2Stream::requestCwKeyFromSerial(bool down) {
         return;
     }
     if (down && keyingBlocked("CW key")) return;
+    if (down) endCwCut("operator keyed again");
     if (down) {
         if (serialCwHangTimer_) serialCwHangTimer_->stop();   // cancel pending drop
         setCwxPtt(true);          // hold TX (message level)
@@ -4607,11 +4633,89 @@ void HL2Stream::dropCwNow() {
     setCwKeyingActive(false);
 }
 
+bool HL2Stream::radioTxBlocked() const {
+    return txInhibit_ || convertLockout_ || cwCut_;
+}
+
+void HL2Stream::refreshRadioTxBlock() {
+    applyCwKeyerEnable();
+    applyPaWire();
+    applyTxPower_(txDriveLevel_.load(std::memory_order_relaxed));
+}
+
+bool HL2Stream::radioKeysCw() const {
+    return cwKeyingActive_ && !moxActive_
+        && !p2DrivePath_.load(std::memory_order_relaxed)
+        && lyra::wire::prn != nullptr;
+}
+
+void HL2Stream::cutCw() {
+    cwCut_ = true;
+    cwCutQuiet_ = 0;
+    dropCwNow();                 // Lyra's own keyer, serial key, laptop key
+    refreshRadioTxBlock();       // and a key in the radio's jack
+    safetyLog(QStringLiteral(
+        "TX: CW cut — PA held off until the key has been up for a second"));
+}
+
+void HL2Stream::endCwCut(const char *why) {
+    if (!cwCut_) return;
+    cwCut_ = false;
+    refreshRadioTxBlock();
+    safetyLog(QStringLiteral("TX: CW cut over — %1").arg(QString::fromLatin1(why)));
+}
+
+void HL2Stream::cutTx() {
+    if (cwKeyingActive_ && !p2DrivePath_.load(std::memory_order_relaxed)
+        && lyra::wire::prn != nullptr)
+        cutCw();
+    requestMox(false);
+}
+
+// CW that a Hermes Lite 2 keys itself never raises MOX, so the TX timeout and
+// SWR protection are started from here.  The state holds across the gaps
+// between letters and drops about half a second after the last element.
+void HL2Stream::onCwAirChanged(bool on) {
+    if (p2DrivePath_.load(std::memory_order_relaxed)) return;
+    if (moxActive_) {                            // MOX runs both already
+        if (!on) cwAirEnded_.start();
+        return;
+    }
+    if (on) {
+        if (!txTimeoutBypass_ && txSafetyTimer_)
+            txSafetyTimer_->start(txTimeoutSec_ * 1000);
+        // A pause between words is not a new transmission: keep a fold and
+        // the PROT lamp until CW has been quiet for a few seconds.
+        if (!cwAirEnded_.isValid() || cwAirEnded_.elapsed() > 3000) {
+            armSwrProtect();
+            cwSwr_.reset();
+        } else if (swrEvalTimer_) {
+            swrTicks_ = 0;
+            swrEvalTimer_->start(kSwrEvalIntervalMs);
+        }
+    } else {
+        cwAirEnded_.start();
+        if (txSafetyTimer_) txSafetyTimer_->stop();
+        disarmSwrProtect();
+    }
+}
+
+void HL2Stream::evalCwSwr() {
+    if (!swrProtectEnabled_) return;
+    double swr = 1.0;
+    if (!cwSwr_.tick(fwdPowerW(), revPowerW(), swrProtectLimit_, swrFwdFloorW_,
+                     swrRevFloorW_,
+                     std::max(2, swrDwellMs_ / kSwrEvalIntervalMs), &swr))
+        return;
+    if (swrProtectAction_ == 1) foldSwrProtect(swr);
+    else                        tripSwrProtect(swr);
+}
+
 void HL2Stream::setConvertLockout(bool on) {
     if (convertLockout_ == on) return;
     convertLockout_ = on;
     if (on) dropCwNow();
-    applyCwKeyerEnable();
+    refreshRadioTxBlock();
 }
 
 void HL2Stream::requestMox(bool on, PttSource source) {
@@ -4627,6 +4731,8 @@ void HL2Stream::requestMox(bool on, PttSource source) {
         if (!keyRequested()) disarmGenerators();
         return;
     }
+    // After a CW cut, a deliberate key-down is "I have fixed it, try again".
+    if (on && source != PttSource::HwPtt) endCwCut("operator keyed again");
     requestedMox_ = on;
     // Task #33 — Thetis-faithful PTT-source tracking (working
     // reference at TCIServer.cs:3537 routes TCI MOX through a
@@ -5019,7 +5125,7 @@ void HL2Stream::setTxTimeoutSec(int sec) {
     // If currently keyed, re-arm with the new full duration.  Operator
     // intent ("I want N more seconds from now") — symmetric with the
     // bypass-toggle behaviour below.
-    if (moxActive_ && !txTimeoutBypass_) {
+    if ((moxActive_ || radioKeysCw()) && !txTimeoutBypass_) {
         armTxSafetyTimer();
     }
 }
@@ -5032,7 +5138,7 @@ void HL2Stream::setTxTimeoutBypass(bool on) {
     safetyLog(QStringLiteral("TX safety timeout bypass -> %1")
               .arg(on ? QStringLiteral("ON (no auto-release)")
                       : QStringLiteral("off (auto-release armed)")));
-    if (moxActive_) {
+    if (moxActive_ || radioKeysCw()) {
         if (on)  cancelTxSafetyTimer();    // safety just turned OFF
         else     armTxSafetyTimer();       // safety just turned ON;
                                            // fresh full duration
@@ -5507,7 +5613,7 @@ void HL2Stream::setTxInhibit(bool on) {
         if (keyRequested() || mox_.load(std::memory_order_relaxed))
             requestMox(false, PttSource::Manual);
     }
-    applyCwKeyerEnable();
+    refreshRadioTxBlock();
 }
 
 // §15.31 — ATT-on-TX dB value (0..31; default 31).  Persists + emits;
@@ -5659,9 +5765,9 @@ void HL2Stream::applyCwKeyerEnable() {
     if (!p) return;                         // radio not created yet
     const int tm = txMode_.load(std::memory_order_relaxed);
     const bool cw = (tm == 3 || tm == 4);   // WDSP CWL / CWU
-    // This bit is also what lets the radio key from its own paddle jack, so
-    // TX Inhibit has to clear it: that path never reaches requestMox.
-    const bool allowed = !txInhibit_ && !convertLockout_;
+    // Covers CW that Lyra sends.  A key in the radio's own jack does not look
+    // at this bit; applyPaWire handles that one.
+    const bool allowed = !radioTxBlocked();
     p->cw.cw_enable = (cwFwKeyer_ && cw && allowed) ? 1 : 0;
 }
 
@@ -5877,6 +5983,7 @@ void HL2Stream::sendCw(const QString& text) {
     if (!(tm == 3 || tm == 4)) return;      // CW mode only (cw_enable gate)
     if (text.isEmpty()) return;
     if (keyingBlocked("CW")) return;
+    endCwCut("operator keyed again");
     ensureCwKeyer();
     cwKeyer_->send(text.toStdString(), cwKeyerSpeedWpm_, cwKeyerWeight_);
 }
@@ -5896,6 +6003,7 @@ void HL2Stream::cwQueueMessage(const QString& prefix, const QString& call,
     if (!(tm == 3 || tm == 4)) return;
     if (prefix.isEmpty() && call.isEmpty() && suffix.isEmpty()) return;
     if (keyingBlocked("CW")) return;
+    endCwCut("operator keyed again");
     ensureCwKeyer();
     cwKeyer_->queueMessage(prefix.toStdString(), call.toStdString(),
                            suffix.toStdString(),
@@ -5914,6 +6022,7 @@ void HL2Stream::cwTypeAhead(const QString& s) {
     if (!(tm == 3 || tm == 4)) return;      // CW mode only (cw_enable gate)
     if (s.isEmpty()) return;
     if (keyingBlocked("CW")) return;
+    endCwCut("operator keyed again");
     ensureCwKeyer();
     for (const QChar qc : s) {
         const char c = qc.toLatin1();
@@ -6354,7 +6463,7 @@ void HL2Stream::onTxSafetyTimeout() {
         "TX safety: timeout reached after %1 s — auto-releasing")
         .arg(txTimeoutSec_));
     emit txTimeoutFired();
-    requestMox(false);
+    cutTx();
 }
 
 // #169 — SWR-protection evaluator.  arm/disarm bracket the keyed window;
@@ -6402,6 +6511,7 @@ void HL2Stream::evalSwrProtect() {
     // Applies to both the watts cap and SWR checks.
     ++swrTicks_;
     if (swrTicks_ * kSwrEvalIntervalMs < swrBlankMs_) return;
+    if (radioKeysCw()) { evalCwSwr(); return; }
     const double fwd    = fwdPowerW();      // RAW — SWR ratio (below) + guards
     const double fwdCal = fwdPowerCalW();   // CALIBRATED — the watts cap
 
@@ -6584,7 +6694,7 @@ void HL2Stream::tripSwrProtect(double swr) {
         "TX SWR protect: %1 >= %2:1 — auto-cut")
         .arg(swrProtectReason_)
         .arg(swrProtectLimit_, 0, 'f', 1));
-    requestMox(false);
+    cutTx();
 }
 
 void HL2Stream::setSampleRate(int hz) {

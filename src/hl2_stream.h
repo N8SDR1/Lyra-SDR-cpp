@@ -97,6 +97,7 @@
 #include "oc/OcControl.h"   // #199 — editable per-band OC table + emit choke
 // #91 VOX — pure mic-RMS gate (hardware-free decision core).
 #include "tx/VoxDetector.h"
+#include "tx/CwSwrDwell.h"
 #include <memory>
 
 // #105 CW-3a — host CW keyer (CWX); the full type is pulled in the .cpp.
@@ -2976,6 +2977,24 @@ private:
     bool   keyingBlocked(const char *what);   // Inhibit / convert / RX-only slot
     void   disarmGenerators();                // tune, two-tone, noise
     void   dropCwNow();                       // stop any CW and release its key
+    // Hermes Lite 2: a key in the radio's own jack keys the transmitter inside
+    // the radio, whatever cw_enable says.  Taking the PA and the drive away is
+    // the only way for Lyra to stop it.
+    bool   radioTxBlocked() const;            // Inhibit / convert / CW cut
+    void   refreshRadioTxBlock();             // push the above to the radio
+    bool   radioKeysCw() const;               // HL2 CW on the air without MOX
+    void   cutCw();                           // timeout / SWR while in CW
+    void   endCwCut(const char *why);
+    void   cutTx();                           // requestMox(false) and/or cutCw()
+    void   onCwAirChanged(bool on);           // arms timeout + SWR for CW
+    void   evalCwSwr();
+    lyra::tx::CwSwrDwell cwSwr_;
+    QElapsedTimer cwAirEnded_;                // since CW last left the air
+    bool   cwCut_         = false;            // PA held off until the key is up
+    int    cwCutQuiet_    = 0;                // 50 ms polls with the key up
+    int    keyLinesSeen_  = 0;                // key / PTT lines, last poll
+    int    keyLinesRest_  = 0;                // ... and with nothing pressed
+    int    keyLinesTicks_ = 0;
     // #105 CW-3a — host CW keyer (CWX).  setCwxKey/setCwxPtt write the
     // wire CW bits (guard prn-null; single-int writes tolerate the EP2
     // writer's 1-frame read skew, benign for CW element timing).  The

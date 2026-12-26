@@ -27,6 +27,7 @@ namespace lyra::tx  { class VoiceKeyer; }
 namespace lyra::recorder { class RecorderEngine; class SessionConverter; }
 namespace lyra::qrv { class QrvClient; }
 namespace lyra::midi { class MidiController; }
+namespace lyra::keys { class KeyShortcuts; }
 
 namespace lyra::ui {
 
@@ -68,6 +69,7 @@ public:
                    DeskLink *desk = nullptr,
                    lyra::qrv::QrvClient *qrv = nullptr,
                    lyra::midi::MidiController *midi = nullptr,
+                   lyra::keys::KeyShortcuts *keys = nullptr,
                    QWidget *parent = nullptr);
 
     // Raise the tab that owns <topic> (from a panel's "?" → Settings).
@@ -151,6 +153,7 @@ private:
     DeskLink               *desk_      = nullptr;
     lyra::qrv::QrvClient   *qrv_       = nullptr;
     lyra::midi::MidiController *midi_  = nullptr;
+    lyra::keys::KeyShortcuts   *keys_  = nullptr;
     SpotStore              *spots_     = nullptr;
     SpotHoleFeeder         *spotHole_  = nullptr;
     DxClusterFeeder        *dxCluster_ = nullptr;

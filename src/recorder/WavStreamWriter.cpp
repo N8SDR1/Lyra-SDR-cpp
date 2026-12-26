@@ -27,7 +27,7 @@ constexpr uint16_t kBits        = 32;
 
 WavStreamWriter::~WavStreamWriter() { close(); }
 
-bool WavStreamWriter::open(const std::string &path, int channels, int sampleRate) {
+bool WavStreamWriter::open(const std::filesystem::path &path, int channels, int sampleRate) {
     close();
     if (channels != 1 && channels != 2) return false;
     if (sampleRate <= 0) return false;

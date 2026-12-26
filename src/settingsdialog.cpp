@@ -31,6 +31,7 @@
 #include "qrv/QrvClient.h"
 #include "midi/MidiController.h"
 #include "midi/MidiPage.h"
+#include "keys/KeysPage.h"
 
 #include "appsstore.h"
 #include "backup.h"
@@ -314,10 +315,11 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
                                DeskLink *desk,
                                lyra::qrv::QrvClient *qrv,
                                lyra::midi::MidiController *midi,
+                               lyra::keys::KeyShortcuts *keys,
                                QWidget *parent)
     : QDialog(parent), prefs_(prefs), stream_(stream),
       discovery_(discovery), p2_(p2), bcd_(bcd), engine_(engine), wx_(wx),
-      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), midi_(midi), spots_(spots),
+      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), midi_(midi), keys_(keys), spots_(spots),
       spotHole_(spotHole), dxCluster_(dxCluster),
       meter_(meter), tuner_(tuner), voiceKeyer_(voiceKeyer),
       recorder_(recorder), converter_(converter),
@@ -408,6 +410,13 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
     if (midi_) {
         addLazyTab(tr("MIDI"), [this]() -> QWidget * {
             return new lyra::midi::MidiPage(midi_, this);
+        });
+    }
+    if (keys_) {
+        addLazyTab(tr("Keyboard"), [this]() -> QWidget * {
+            return new lyra::keys::KeysPage(keys_, [this] {
+                return prefs_ && prefs_->spaceBarPttEnabled();
+            }, this);
         });
     }
     addLazyTab(tr("Apps"), [this]() { return buildAppsTab(); });
@@ -10347,6 +10356,7 @@ bool SettingsDialog::selectTopic(const QString &topic) {
         {QStringLiteral("profiles"),   QStringLiteral("Profiles")},
         {QStringLiteral("apps"),       QStringLiteral("Apps")},
         {QStringLiteral("midi"),       QStringLiteral("MIDI")},
+        {QStringLiteral("keyboard"),   QStringLiteral("Keyboard")},
         {QStringLiteral("meter"),      QStringLiteral("Meter")},
         {QStringLiteral("band"),       QStringLiteral("Bands")},
         {QStringLiteral("memory"),     QStringLiteral("Bands")},
@@ -11854,6 +11864,11 @@ QWidget *SettingsDialog::buildRecordingTab() {
     capMB->setSingleStep(512);
     QCheckBox *autoPrune = new QCheckBox(tr("Auto-delete oldest sessions when over the cap"));
     autoPrune->setChecked(c0.autoPrune);
+    autoPrune->setToolTip(tr(
+        "When you start a recording and the limit is reached, Lyra moves the "
+        "oldest sessions to the Recycle Bin until there is room.  Sessions "
+        "you have renamed are kept.  Empty the Recycle Bin to get the disk "
+        "space back."));
     stg->addWidget(new QLabel(tr("Max total:")), 0, 0); stg->addWidget(capMB, 0, 1);
     stg->addWidget(autoPrune, 1, 0, 1, 2);
     stg->setColumnStretch(2, 1);

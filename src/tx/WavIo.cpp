@@ -34,7 +34,7 @@ void wr32(std::ostream &o, std::uint32_t v) {
 
 } // namespace
 
-bool writeWavMonoFloat(const std::string &path, const std::vector<float> &mono,
+bool writeWavMonoFloat(const std::filesystem::path &path, const std::vector<float> &mono,
                        int sampleRate) {
     if (sampleRate <= 0) return false;
     std::ofstream f(path, std::ios::binary);
@@ -57,7 +57,7 @@ bool writeWavMonoFloat(const std::string &path, const std::vector<float> &mono,
     return static_cast<bool>(f);
 }
 
-bool readWavMono(const std::string &path, WavData &out, std::string &err) {
+bool readWavMono(const std::filesystem::path &path, WavData &out, std::string &err) {
     out.mono.clear();
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f) { err = "cannot open file"; return false; }
