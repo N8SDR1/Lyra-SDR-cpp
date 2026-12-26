@@ -583,6 +583,11 @@ public:
     void replayPress();
     void replayStop();
     int  replayBackSec() const { return replayShown_; }   // 0 = live
+    // The last two minutes of receive audio, mono at outRate, AF gain out.
+    std::vector<float> replayCopy() const {
+        return replay_.copyMono(lyra::dsp::InstantReplay::kKeepSec);
+    }
+    int  audioOutRate() const { return cfg_.outRate; }
     Q_INVOKABLE void setAutoMuteOnTx(bool on);
     // RX-on-unkey delay: ms to hold RX audio muted AFTER the keyup MOX-off
     // edge, so the TX-coupled tail flushes + the T/R settles before audio

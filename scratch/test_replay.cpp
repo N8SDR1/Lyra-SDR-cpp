@@ -3,8 +3,10 @@
 // which moment is being played.
 #include "dsp/InstantReplay.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <thread>
 
 using lyra::dsp::InstantReplay;
 
@@ -106,6 +108,59 @@ int main() {
         b.block(); b.block(); CHECK(b.live); CHECK(b.last == double(b.t));
         // A press just before key-down is dropped too.
         b.r.press(); b.r.stop(); b.block(); CHECK(b.r.backSec() == 0);
+    }
+    {   // Copy for saving: the newest audio, in order, up to two minutes.
+        InstantReplay off; CHECK(off.copyMono(120).empty());
+        Bench b; CHECK(b.r.copyMono(120).empty());
+        // Mono of the test signal is 0 (right = -left), so feed right = 0.
+        std::vector<double> in(2 * N);
+        long long t = 0;
+        auto feed = [&](double af) {
+            for (int f = 0; f < N; ++f, ++t) {
+                in[2 * f] = 2.0 * double(t % 100000) * af; in[2 * f + 1] = 0.0;
+            }
+            b.r.process(in.data(), N, false, af);
+        };
+        for (int i = 0; i < 10; ++i) feed(1.0);
+        CHECK(b.r.copyMono(120).size() == 10u * N);     // only what there is
+        // The AF gain is turned up part way: the copy keeps one level.
+        for (int i = 0; i < 9000; ++i) feed(i < 6500 ? 0.25 : 8.0);
+        const auto m = b.r.copyMono(120);
+        CHECK(m.size() == 119u * R);
+        const long long t0 = t - (long long)m.size();
+        int bad = 0;
+        for (size_t i = 0; i < m.size(); ++i)
+            if (std::fabs(m[i] - double((t0 + (long long)i) % 100000)) > 0.02) ++bad;
+        CHECK(bad == 0);
+        CHECK(b.r.copyMono(5).size() == 5u * R);
+        b.r.process(in.data(), N, true);                 // transmit: not kept
+        CHECK(b.r.copyMono(120) == m);
+    }
+    {   // Copying while the audio thread keeps writing.
+        InstantReplay r; r.enable(R);
+        std::atomic<bool> run{true};
+        std::atomic<long long> fed{0};
+        std::thread w([&] {
+            std::vector<double> in(2 * N); long long t = 0;
+            while (run) {
+                for (int f = 0; f < N; ++f, ++t)
+                    in[2 * f] = in[2 * f + 1] = double(t % 1000);
+                r.process(in.data(), N, false); fed = t;
+                // About 20 times faster than the radio.
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+            }
+        });
+        while (fed < 130LL * R)
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        int bad = 0;
+        for (int k = 0; k < 20; ++k) {
+            const auto m = r.copyMono(120);
+            CHECK(m.size() > 100u * R);
+            for (size_t i = 1; i < m.size(); ++i)
+                if (m[i] != (m[i - 1] == 999.0f ? 0.0f : m[i - 1] + 1.0f)) ++bad;
+        }
+        run = false; w.join();
+        CHECK(bad == 0);
     }
     {   // Long session: the store has wrapped many times.
         Bench b; b.run(1000);

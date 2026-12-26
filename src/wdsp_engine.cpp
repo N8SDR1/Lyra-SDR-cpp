@@ -5751,7 +5751,8 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     const double *heard = replay_.process(
         audio, nframes,
         replayTx_.load(std::memory_order_relaxed)
-            || txMuted_.load(std::memory_order_relaxed));
+            || txMuted_.load(std::memory_order_relaxed),
+        std::pow(10.0, afGainDb_.load(std::memory_order_relaxed) / 20.0));
 
     // #91 VOX anti-VOX — running RMS of the RX audio the operator HEARS
     // (post-EQ, mono-dup: audio[2*f] is the L==R sample).  A studio-

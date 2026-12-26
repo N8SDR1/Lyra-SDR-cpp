@@ -239,6 +239,8 @@ static void messages() {
         CHECK(b.r.take() == (L{"lyra_replay;", "lyra_replay;"}));
         b.map(M("replay_stop")); b.note(127);
         CHECK(b.r.take() == L{"lyra_replay_stop;"});
+        b.map(M("replay_save")); b.note(127);
+        CHECK(b.r.take() == L{"lyra_replay_save;"});
         b.map(M("mic_gain", "", -20, 40)); b.cc(0); b.cc(127);
         CHECK(b.r.take() == L{"lyra_mic_gain:-20;", "lyra_mic_gain:40;"});
     }

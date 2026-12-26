@@ -766,6 +766,14 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     recorder_ = new lyra::recorder::RecorderEngine(this);
     connect(recorder_, &lyra::recorder::RecorderEngine::error, this,
             [this](const QString &m) { statusBar()->showMessage(m, 8000); });
+    connect(recorder_, &lyra::recorder::RecorderEngine::clipSaved, this,
+            [this](const QString &, double sec) {
+                const int s = int(sec + 0.5);
+                statusBar()->showMessage(
+                    tr("Saved the last %1:%2 of receive audio. Play it from "
+                       "the Recorder panel.")
+                        .arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0')), 8000);
+            });
     connect(recorder_, &lyra::recorder::RecorderEngine::snapshotDue, this,
             [this] { captureRecorderSnapshot(); }, Qt::QueuedConnection);
     // Panel ⚙ shortcut → open Settings → Recording.
@@ -2330,6 +2338,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         t.recorder   = recorder_;
         t.profiles   = profiles_;
         t.togglePanel = [this](const QString &n) { togglePanel(n); };
+        t.saveReplay  = [this] { saveReplay(); };
         if (t.stream && t.engine && t.prefs && t.bands) {
             midi_ = new lyra::midi::MidiController(t, this);
             connect(midi_, &lyra::midi::MidiController::notice, this,
@@ -3707,6 +3716,14 @@ void MainWindow::showQrvPanel() {
     d->activateWindow();
 }
 
+void MainWindow::saveReplay() {
+    auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+    if (!eng || !recorder_) return;
+    const qint64 f = stream_ ? stream_->property("rx1FreqHz").toLongLong() : 0;
+    recorder_->saveClip(eng->replayCopy(), eng->audioOutRate(), f,
+                        prefs_ ? prefs_->mode() : QString());
+}
+
 void MainWindow::togglePanel(const QString &name) {
     QDockWidget *d = docks_.value(name);
     if (!d) return;
@@ -4726,6 +4743,36 @@ void MainWindow::buildToolbar() {
             replayAct_     = tb->addWidget(play);
             replayStopAct_ = tb->addWidget(stop);
             replayStopAct_->setVisible(false);
+            auto *save = new QToolButton(tb);
+            save->setText(tr("⤓ Save 2 min"));
+            save->setStyleSheet(idleQss);
+            save->setToolTip(tr("Save the last two minutes of receive audio as a "
+                                "recording. Works any time the radio is running; "
+                                "nothing has to be recording."));
+            save->setFocusPolicy(Qt::NoFocus);
+            replaySaveAct_ = tb->addWidget(save);
+            connect(save, &QToolButton::clicked, this, &MainWindow::saveReplay);
+            // The file is written: say so on the button itself for a while.
+            if (recorder_) {
+                const QString savedQss = QStringLiteral(
+                    "QToolButton{color:#ffffff;background:#2e7d4a;"
+                    "border:1px solid #7fefa0;border-radius:4px;padding:2px 9px;"
+                    "margin:0 2px;font-weight:700;}");
+                auto *back = new QTimer(save);
+                back->setSingleShot(true);
+                back->setInterval(4000);
+                connect(back, &QTimer::timeout, save, [save, idleQss]() {
+                    save->setText(tr("⤓ Save 2 min"));
+                    save->setStyleSheet(idleQss);
+                });
+                connect(recorder_, &lyra::recorder::RecorderEngine::clipSaved,
+                        save, [save, back, savedQss]() {
+                            save->setMinimumWidth(save->width());  // no shift
+                            save->setText(tr("✓ Saved"));
+                            save->setStyleSheet(savedQss);
+                            back->start();
+                        });
+            }
             connect(play, &QToolButton::clicked, eng,
                     &lyra::dsp::WdspEngine::replayPress);
             connect(stop, &QToolButton::clicked, eng,
@@ -5822,6 +5869,10 @@ void MainWindow::updateConnState() {
     if (replayAct_) {
         replayAct_->setVisible(!deskRole);
         replayAct_->setEnabled(anyRunning);
+    }
+    if (replaySaveAct_) {
+        replaySaveAct_->setVisible(!deskRole);
+        replaySaveAct_->setEnabled(anyRunning);
     }
     if (deskRole) {
         if (QDockWidget *d = docks_.value(QStringLiteral("freqcal"))) {

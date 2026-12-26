@@ -52,6 +52,7 @@ struct MidiTargets {
     lyra::ui::GenSlots     *gen    = nullptr;
     lyra::wire::P2RxBridge *p2     = nullptr;
     std::function<void(const QString &)> togglePanel;   // dock name
+    std::function<void()> saveReplay;                   // last two minutes
     // Optional: the matching actions do nothing without them.
     QPointer<lyra::ui::CwMacroModel>       cwMacros;
     QPointer<lyra::ui::MemoryStore>        memory;

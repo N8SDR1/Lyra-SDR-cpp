@@ -279,6 +279,60 @@ int main(int argc, char **argv) {
         CHECK(due >= 10 && due <= 12);
     }
 
+    // ── Test 5: saving audio that was already received ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = false; c.snapshotsOn = false;
+        c.splitMinutes = 0; c.splitMB = 0; c.hardLimitMin = 0; c.capMB = 0;
+        c.recordTrimDb = -6.0;
+        e.setConfig(c);
+        QStringList saved, errors;
+        QObject::connect(&e, &RecorderEngine::clipSaved,
+                         [&](const QString &d, double) { saved << d; });
+        QObject::connect(&e, &RecorderEngine::error,
+                         [&](const QString &m) { errors << m; });
+        auto wait = [&](int n) {
+            QElapsedTimer t; t.start();
+            while (saved.size() < n && t.elapsed() < 5000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        };
+        CHECK(!e.saveClip({}, 48000, 7200000, QStringLiteral("LSB")));
+        CHECK(errors.size() == 1);
+
+        // Twice in the same second, while a recording is running.
+        CHECK(e.start(7200000, QStringLiteral("LSB")));
+        std::vector<float> a(48000 * 3, 0.5f);
+        CHECK(e.saveClip(a, 48000, 7200000, QStringLiteral("LSB")));
+        CHECK(e.saveClip(a, 48000, 7200000, QStringLiteral("LSB")));
+        wait(2);
+        CHECK(e.isRecording());
+        const QString live = e.sessionDir();
+        e.stop();
+        CHECK(saved.size() == 2 && saved.value(0) != saved.value(1));
+        CHECK(!saved.contains(live));
+        for (const QString &d : saved) {
+            const QString wav = QDir(d).filePath(QStringLiteral("audio_001.wav"));
+            const WavInfo w = readWav(wav);
+            CHECK(w.ok && w.channels == 1 && w.rate == 48000);
+            CHECK(w.dataBytes == 48000u * 3u * 4u);
+            QFile f(wav); CHECK(f.open(QIODevice::ReadOnly));
+            f.seek(f.size() - 4);
+            float v = 0; const QByteArray b = f.read(4);
+            if (b.size() == 4) std::memcpy(&v, b.constData(), 4);
+            CHECK(std::fabs(v - 0.25059f) < 0.0005f);       // record gain -6 dB
+            QFile j(QDir(d).filePath(QStringLiteral("session.json")));
+            CHECK(j.open(QIODevice::ReadOnly));
+            const QJsonObject o = QJsonDocument::fromJson(j.readAll()).object();
+            CHECK(o["durationSec"].toInt() == 3);
+            CHECK(o["freqHz"].toDouble() == 7200000.0);
+        }
+        // Over the storage limit: refused, nothing written.
+        c.capMB = 1; e.setConfig(c);
+        CHECK(!e.saveClip(a, 48000, 7200000, QStringLiteral("LSB")));
+        CHECK(errors.size() == 2);
+    }
+
     if (g_fail == 0) std::printf("test_recorder: ALL PASS\n");
     else             std::printf("test_recorder: %d FAILURE(S)\n", g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -151,6 +151,12 @@ public:
     bool start(qint64 freqHz, const QString &mode);
     void stop();
 
+    // Save audio that was already received (mono, full scale = 1, no AF gain)
+    // as a session of its own, with or without a recording running.  The disk
+    // work is done on a pool thread; clipSaved() or error() follows.
+    bool saveClip(std::vector<float> mono, int rate, qint64 freqHz,
+                  const QString &mode);
+
     // RT-safe (audio thread).  interleaved float [-1,+1]; channels 1 or 2.
     void feedAudio(const float *interleaved, int frames, int channels);
 
@@ -190,6 +196,7 @@ signals:
     void settingsRequested();         // panel gear → MainWindow opens Settings
     void error(const QString &msg);
     void sessionFinished(const QString &dir);
+    void clipSaved(const QString &dir, double seconds);
 
 private:
     struct AudioFileEntry { QString name; int rate; int channels; qint64 frames; };
@@ -199,6 +206,8 @@ private:
     void    rollFile();               // close current WAV, open the next
     void    finalizeManifest();       // write session.json (GUI thread)
     bool    ensureRootWritable(QString *err) const;
+    bool    roomForMore();            // storage cap; emits error()
+    QString sessionName(qint64 freqHz, const QString &mode) const;
     QString audioName(int index) const;   // "audio_001.wav"
     QString audioPath(int index) const;   // <sessionDir>/audio_001.wav
 

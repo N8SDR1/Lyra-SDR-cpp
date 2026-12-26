@@ -14,6 +14,8 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
+#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -249,6 +251,99 @@ qint64 RecorderEngine::recordingsSizeBytes() const {
     return total;
 }
 
+bool RecorderEngine::roomForMore() {
+    if (cfg_.capMB <= 0
+        || recordingsSizeBytes() < cfg_.capMB * 1024LL * 1024LL)
+        return true;
+    // Auto-prune-oldest is an opt-in Stage-later hook; for now refuse
+    // rather than silently delete the operator's recordings.
+    emit error(tr("Recordings are at the %1 MB storage limit — free "
+                  "space or raise the cap in Settings → Recording.")
+                   .arg(cfg_.capMB));
+    return false;
+}
+
+// Session folder: 2026-07-11_143210_14074kHz_USB
+QString RecorderEngine::sessionName(qint64 freqHz, const QString &mode) const {
+    const QString stamp =
+        QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd_HHmmss"));
+    QString safeMode = mode;
+    safeMode.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9]")));
+    if (safeMode.isEmpty()) safeMode = QStringLiteral("RX");
+    return QStringLiteral("%1_%2kHz_%3")
+        .arg(stamp, QString::number(freqHz / 1000), safeMode);
+}
+
+// ── audio already received ─────────────────────────────────────────────────
+bool RecorderEngine::saveClip(std::vector<float> mono, int rate, qint64 freqHz,
+                              const QString &mode) {
+    if (rate <= 0 || mono.size() < size_t(rate)) {
+        emit error(tr("There is no receive audio to save yet."));
+        return false;
+    }
+    QString err;
+    if (!ensureRootWritable(&err)) { emit error(err); return false; }
+    if (!roomForMore()) return false;
+
+    const QDir root(recordRoot());
+    const QString base = sessionName(freqHz, mode) + QStringLiteral("_replay");
+    QString dir = root.filePath(base);
+    for (int i = 2; QFileInfo::exists(dir); ++i)      // twice in one second
+        dir = root.filePath(QStringLiteral("%1%2").arg(base).arg(i));
+    if (!QDir().mkpath(dir)) {
+        emit error(tr("Couldn't create the session folder:\n%1").arg(dir));
+        return false;
+    }
+
+    const float g = float(std::pow(10.0, cfg_.recordTrimDb / 20.0));
+    QPointer<RecorderEngine> self(this);
+    QThreadPool::globalInstance()->start(
+        [self, mono = std::move(mono), rate, freqHz, mode, dir, g]() mutable {
+        for (float &v : mono) v *= g;
+        const QString wavPath =
+            QDir(dir).filePath(QStringLiteral("audio_001.wav"));
+        WavStreamWriter w;
+        bool ok = w.open(QFile::encodeName(wavPath).toStdString(), 1, rate)
+                  && w.write(mono.data(), int(mono.size()));
+        ok = w.close() && ok;
+        if (ok) {
+            QJsonObject a;
+            a["file"]     = QStringLiteral("audio_001.wav");
+            a["rateHz"]   = rate;
+            a["channels"] = 1;
+            a["frames"]   = double(mono.size());
+            QJsonObject o;
+            o["created"]     = QDateTime::currentDateTime().toString(Qt::ISODate);
+            o["durationSec"] = double(mono.size() / size_t(rate));
+            o["source"]      = QStringLiteral("rx");
+            o["freqHz"]      = double(freqHz);
+            o["mode"]        = mode;
+            o["audio"]       = QJsonArray{a};
+            o["snapshots"]   = QJsonArray();
+            QFile f(QDir(dir).filePath(QStringLiteral("session.json")));
+            const QByteArray js = QJsonDocument(o).toJson(QJsonDocument::Indented);
+            ok = f.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                 && f.write(js) == js.size();
+        }
+        if (!ok) {                          // leave no half-written session
+            QFile::remove(wavPath);
+            QFile::remove(QDir(dir).filePath(QStringLiteral("session.json")));
+            QDir().rmdir(dir);
+        }
+        const double sec = double(mono.size()) / rate;
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, ok, dir, sec] {
+            if (!self) return;
+            if (ok) {
+                emit self->clipSaved(dir, sec);
+                emit self->sessionsChanged();
+            } else {
+                emit self->error(tr("Couldn't write the recording in:\n%1").arg(dir));
+            }
+        }, Qt::QueuedConnection);
+    });
+    return true;
+}
+
 // ── start / stop ────────────────────────────────────────────────────────────
 bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
     if (recording_.load()) return true;
@@ -263,27 +358,9 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
     QString err;
     if (!ensureRootWritable(&err)) { emit error(err); return false; }
 
-    if (cfg_.capMB > 0) {
-        const qint64 cap = cfg_.capMB * 1024LL * 1024LL;
-        if (recordingsSizeBytes() >= cap) {
-            // Auto-prune-oldest is an opt-in Stage-later hook; for now refuse
-            // rather than silently delete the operator's recordings.
-            emit error(tr("Recordings are at the %1 MB storage limit — free "
-                          "space or raise the cap in Settings → Recording.")
-                           .arg(cfg_.capMB));
-            return false;
-        }
-    }
+    if (!roomForMore()) return false;
 
-    // Session folder: 2026-07-11_143210_14074kHz_USB
-    const QString stamp =
-        QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd_HHmmss"));
-    const QString fk = QString::number(freqHz / 1000);
-    QString safeMode = mode;
-    safeMode.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9]")));
-    if (safeMode.isEmpty()) safeMode = QStringLiteral("RX");
-    const QString name = QStringLiteral("%1_%2kHz_%3").arg(stamp, fk, safeMode);
-    sessionDir_ = QDir(recordRoot()).filePath(name);
+    sessionDir_ = QDir(recordRoot()).filePath(sessionName(freqHz, mode));
     if (!QDir().mkpath(sessionDir_)) {
         emit error(tr("Couldn't create the session folder:\n%1").arg(sessionDir_));
         return false;

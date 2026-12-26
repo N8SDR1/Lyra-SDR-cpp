@@ -145,6 +145,7 @@ QVector<Action> buildActions() {
     add("record", "Recording start / stop", B, 0, 0, "", "lyra_record:");
     add("replay", "Replay: go back 15 s", B, 0, 0, "", "lyra_replay;");
     add("replay_stop", "Replay: back to live", B, 0, 0, "", "lyra_replay_stop;");
+    add("replay_save", "Replay: save the last 2 minutes", B, 0, 0, "", "lyra_replay_save;");
     add("clear_peaks", "Clear peak hold", B, 0, 0, "", "lyra_clear_peaks;");
     // Anything else, as a TCI command
     add("toggle", "Custom on / off command", B, 0, 0, "TCI prefix, e.g. rx_nr_enable:0,");
