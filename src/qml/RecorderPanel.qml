@@ -240,10 +240,10 @@ Rectangle {
             Item { Layout.fillWidth: true }
             SpinBox {
                 id: rateSpin
-                from: 1; to: 60
+                from: 1; to: 120
                 value: Recorder ? Recorder.snapshotsPerMin : 5
                 enabled: snapChk.checked
-                implicitWidth: 58
+                implicitWidth: 66
                 implicitHeight: 26
                 font.pixelSize: 12
                 onValueModified: if (Recorder) Recorder.snapshotsPerMin = value

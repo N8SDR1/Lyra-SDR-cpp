@@ -13,6 +13,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -250,6 +251,32 @@ int main(int argc, char **argv) {
         // Both files present on disk.
         CHECK(QFile::exists(QDir(dir).filePath(QStringLiteral("audio_001.wav"))));
         CHECK(QFile::exists(QDir(dir).filePath(QStringLiteral("audio_002.wav"))));
+    }
+
+    // ── Test 4: snapshot rate limits, and a real two-a-second cadence ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = false; c.snapshotsOn = true;
+        c.snapshotsPerMin = 5.0;
+        c.splitMinutes = 0; c.splitMB = 0; c.hardLimitMin = 0; c.capMB = 0;
+        e.setConfig(c);
+        e.setSnapshotsPerMin(500);
+        CHECK(e.snapshotsPerMin() == 120);
+        e.setSnapshotsPerMin(0);
+        CHECK(e.snapshotsPerMin() == 1);
+        e.setSnapshotsPerMin(120);
+
+        int due = 0;
+        QObject::connect(&e, &RecorderEngine::snapshotDue, [&due] { ++due; });
+        CHECK(e.start(7200000, QStringLiteral("LSB")));
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < 5250)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        e.stop();
+        // One at the start, then every 500 ms (the timer may drift 5%).
+        std::printf("  120/min: %d snapshots in 5.25 s\n", due);
+        CHECK(due >= 10 && due <= 12);
     }
 
     if (g_fail == 0) std::printf("test_recorder: ALL PASS\n");

@@ -11762,7 +11762,7 @@ QWidget *SettingsDialog::buildRecordingTab() {
     QCheckBox *snapOn = new QCheckBox(tr("Capture panadapter / waterfall snapshots"));
     snapOn->setChecked(c0.snapshotsOn);
     QSpinBox *snapRate = new QSpinBox;
-    snapRate->setRange(1, 60);
+    snapRate->setRange(1, 120);
     snapRate->setValue(int(c0.snapshotsPerMin + 0.5));
     snapRate->setSuffix(tr(" / min"));
     sg->addWidget(snapOn, 0, 0, 1, 2);

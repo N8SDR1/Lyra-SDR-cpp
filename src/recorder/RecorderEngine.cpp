@@ -498,7 +498,7 @@ void RecorderEngine::setSnapshotsOn(bool on) {
 }
 
 void RecorderEngine::setSnapshotsPerMin(int perMin) {
-    perMin = std::clamp(perMin, 1, 60);
+    perMin = std::clamp(perMin, 1, 120);
     if (int(cfg_.snapshotsPerMin + 0.5) == perMin) return;
     cfg_.snapshotsPerMin = perMin;
     saveConfig();

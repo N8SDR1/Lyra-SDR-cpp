@@ -4030,7 +4030,7 @@ click it to reopen the panel, where **Stop** lives.
 - **● Rec / ■ Stop** — start or stop a session.
 - The **timer** shows elapsed time.
 - **▶ Play…** — opens the [recording player](#playing-a-recording).
-- **Snapshots** — a checkbox plus a **/min** rate (1–60). Off =
+- **Snapshots** — a checkbox plus a **/min** rate (1–120). Off =
   audio-only (no images). The rate also lives in Settings and stays in
   sync.
 - **Level** — the peak level of what is being recorded (−48 to 0 dBFS:
@@ -4062,10 +4062,12 @@ click it to reopen the panel, where **Stop** lives.
 - **Recordings folder** — where sessions are saved (default
   `%USERPROFILE%\Lyra\Recordings`, never the install folder under Program
   Files). **Browse** to pick your own, **Default** to go back.
-- **Snapshots** — master on/off and the capture **rate** (1–60 per
-  minute). Each snapshot is about 1.5 MB, so 60 a minute is about 87 MB
-  of pictures per minute; keep an eye on the storage cap. If a snapshot
-  is still saving when the next one is due, that one is skipped.
+- **Snapshots** — master on/off and the capture **rate** (1–120
+  per minute). Each snapshot is about 1.5 MB, so 60 a minute is about
+  87 MB of pictures per minute and 120 a minute about 175 MB. The storage
+  cap is only checked when you press Record, so watch your disk space on
+  long recordings. If a snapshot is still saving when the next one is
+  due, that one is skipped.
 - **Record level** — the record gain and **Record my TX audio** (same
   controls as on the panel).
 - **Auto-split** — start a fresh audio file every **N minutes** and/or every
