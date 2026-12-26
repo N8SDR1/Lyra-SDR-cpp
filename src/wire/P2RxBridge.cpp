@@ -212,20 +212,11 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 }
                 if (hasPowerTelemetry_) {
                     // fwd/rev counts -> watts with the session's coupler
-                    // constants: V = (raw - off)/4095 * c1, W = V^2 / c2.
-                    // REV uses a separate 6 m coupler constant.
-                    const auto watts = [this](quint16 raw, int offset,
-                                              double bridge) {
-                        const double v = std::max(
-                            0.0, (static_cast<double>(raw) - offset) /
-                                     4095.0 * pcC1_);
-                        return v * v / bridge;
-                    };
+                    // constants (hardware/PowerCoupler.h).
                     const bool sixMetres =
                         stream_ && stream_->txFreqHz() >= 50'000'000u;
-                    const double fwd = watts(fwdRaw, pcFwdOff_, pcC2Fwd_);
-                    const double rev = watts(
-                        revRaw, pcRevOff_, sixMetres ? pcC2Rev6m_ : pcC2Rev_);
+                    const double fwd = coupler_.forwardW(fwdRaw);
+                    const double rev = coupler_.reverseW(revRaw, sixMetres);
                     fwdPowerW_ = std::isnan(fwdPowerW_)
                         ? fwd : fwdPowerW_ + 0.35 * (fwd - fwdPowerW_);
                     revPowerW_ = std::isnan(revPowerW_)
@@ -783,6 +774,44 @@ void P2RxBridge::resetTxUiState() {
     ducFifoSamples_ = 0;
     lastHardwarePtt_ = false;
     alexAntennaSelect_ = false;
+}
+
+// A saved PWR meter calibration (your watts / Lyra's watts) only fits the
+// sensor constants it was made with.  When a radio's constants differ from
+// those - a model corrected after v0.25.56, or another model picked for the
+// radio - forget the calibration once.  The learned watts-cap ceilings go
+// with it: they were learned from the same readings.  Full Output is the
+// operator's own meter reading and stays.  Runs BEFORE setTxCalRigId ->
+// loadTxPowerCal_ reads the keys.
+void P2RxBridge::resetPowerCalIfRescaled(const QString &modelKey) {
+    if (rigId_.isEmpty())
+        return;
+    QSettings qs;
+    const QString basisKey =
+        rigScopedKey(rigId_, QStringLiteral("p2/pwrCoupler"));
+    const QString now = coupler_.basis();
+    const QString was = qs.value(
+        basisKey, lyra::hardware::powerCouplerBefore02557(modelKey).basis())
+                            .toString();
+    if (was != now) {
+        for (int i = 0; i < lyra::kPaPowerBandCount; ++i) {
+            const char *nm = lyra::paPowerBandName(i);
+            const QString band = (nm && nm[0])
+                ? QString::fromUtf8(nm) : QString::number(i);
+            qs.remove(rigScopedKey(rigId_,
+                QStringLiteral("meter/pwrTrim/%1").arg(i)));
+            qs.setValue(rigScopedKey(rigId_,
+                QStringLiteral("pa_gain/%1/capCeilRaw").arg(band)), -1);
+            qs.setValue(rigScopedKey(rigId_,
+                QStringLiteral("pa_gain/%1/capCeilCapW").arg(band)), -1.0);
+            qs.setValue(rigScopedKey(rigId_,
+                QStringLiteral("pa_gain/%1/capSettled").arg(band)), false);
+        }
+        qWarning("P2: power sensor values for %s changed - PWR meter "
+                 "calibration and learned watts-cap levels cleared; "
+                 "calibrate each band again", qPrintable(modelKey));
+    }
+    qs.setValue(basisKey, now);
 }
 
 void P2RxBridge::activateTxProducerSeam() {
@@ -1441,26 +1470,12 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
     // silently treating a guess as fact (bench finding 2026-07-20).
     // Telemetry conversion constants for this session's model.
     hasVoltsAmps_ = hw && hw->hasVolts && hw->hasAmps;
-    // fwd/rev -> watts coupler constants, per device family. Saturn/G2 use a
-    // 5 V / high-offset bridge; every other Hermes-class P2 board (BrickSDR
-    // included) uses the 3.3 V / low-offset Hermes set. An unrecognised
+    // fwd/rev -> watts sensor constants for this model.  An unrecognised
     // model gets no power path (better blank than wrong).
-    const bool isG2 = hw &&
-        (modelKey.compare(QStringLiteral("ANAN-G2"), Qt::CaseInsensitive) == 0 ||
-         modelKey.compare(QStringLiteral("ANAN-G2-1K"), Qt::CaseInsensitive) == 0);
-    const bool isOrionCoupler = hw &&
-        modelKey.compare(QStringLiteral("ANAN-200D"), Qt::CaseInsensitive) == 0;
     hasPowerTelemetry_ = (hw != nullptr);
-    if (isG2) {
-        pcC1_ = 5.0;  pcC2Fwd_ = 0.12;  pcC2Rev_ = 0.15;  pcC2Rev6m_ = 0.7;
-        pcFwdOff_ = 32;  pcRevOff_ = 28;
-    } else if (isOrionCoupler) {
-        pcC1_ = 5.0;  pcC2Fwd_ = 0.108; pcC2Rev_ = 0.108; pcC2Rev6m_ = 0.5;
-        pcFwdOff_ = 6;   pcRevOff_ = 3;
-    } else {
-        pcC1_ = 3.3;  pcC2Fwd_ = 0.095; pcC2Rev_ = 0.095; pcC2Rev6m_ = 0.5;
-        pcFwdOff_ = 6;   pcRevOff_ = 3;
-    }
+    coupler_ = lyra::hardware::powerCouplerFor(modelKey);
+    if (hw)
+        resetPowerCalIfRescaled(modelKey);
     ampVoff_ = hw ? hw->voltOff  : 360.f;
     ampSens_ = hw ? hw->voltSens : 120.f;
     meterCalOffset_ = hw ? hw->rxMeterOffset : 0.0;

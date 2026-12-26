@@ -104,6 +104,29 @@ Rectangle {
                 font.family: "Consolas, Menlo, monospace"
             }
             Item { Layout.fillWidth: true }
+            Button {
+                id: playBtn
+                implicitHeight: 28
+                padding: 6
+                text: "▶ Play…"
+                enabled: Recorder !== null
+                onClicked: if (Recorder) Recorder.requestPlayer()
+                ToolTip.visible: hovered
+                ToolTip.text: "Play a recording on a PC sound device"
+                contentItem: Text {
+                    text: playBtn.text; color: root.cText
+                    font.pixelSize: 13
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    implicitWidth: 66
+                    radius: 6
+                    color: "#18232d"
+                    border.color: "#2a4a5a"
+                    opacity: playBtn.down ? 0.7 : 1.0
+                }
+            }
         }
 
         // ── Recorded level: peak bar + CLIP light ──
@@ -183,6 +206,20 @@ Rectangle {
                               + "in the recording, so this sets it on its own."
             }
             Item { Layout.fillWidth: true }
+            CheckBox {
+                id: txChk
+                text: "My TX audio"
+                checked: Recorder ? Recorder.recordTxOn : false
+                onToggled: if (Recorder) Recorder.recordTxOn = checked
+                ToolTip.visible: hovered
+                ToolTip.text: "Also record your own overs, in line with the "
+                              + "receive audio.  Your signal is not changed."
+                contentItem: Text {
+                    text: txChk.text; color: root.cText; font.pixelSize: 12
+                    leftPadding: txChk.indicator.width + 6
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
         }
 
         // ── Snapshots: on/off + rate ──
@@ -203,10 +240,10 @@ Rectangle {
             Item { Layout.fillWidth: true }
             SpinBox {
                 id: rateSpin
-                from: 1; to: 60
+                from: 1; to: 120
                 value: Recorder ? Recorder.snapshotsPerMin : 5
                 enabled: snapChk.checked
-                implicitWidth: 58
+                implicitWidth: 66
                 implicitHeight: 26
                 font.pixelSize: 12
                 onValueModified: if (Recorder) Recorder.snapshotsPerMin = value

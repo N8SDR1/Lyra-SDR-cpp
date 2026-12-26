@@ -59,10 +59,12 @@ bool exportToFile(const QString &path, const QString &name = QString(),
 // ── Restore ──────────────────────────────────────────────────────────────
 // Write back to live QSettings only the keys whose owning section id is in
 // <sectionIds> (machine-specific keys + the "[_backup]" header always
-// skipped).  Returns the number of keys written; sets *touchedLayout when a
-// layout-section key was among them (caller may re-apply the layout live).
-int restoreFromFile(const QString &path, const QSet<QString> &sectionIds,
-                    bool *touchedLayout = nullptr);
+// skipped).  Returns the number of keys written.
+int restoreFromFile(const QString &path, const QSet<QString> &sectionIds);
+
+// True once a restore brought back the panel layout.  It takes effect at the
+// next start, so nothing may save the on-screen layout over it before then.
+bool layoutRestoredThisRun();
 
 // Section ids (incl. advancedId()) that actually have ≥1 key in <path> — so
 // the checklist only offers sections the file can supply.

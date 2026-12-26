@@ -56,6 +56,7 @@ PsFsm::PsFsm(QObject *parent) : QObject(parent) {
         QStringLiteral("ps/overdriveWarning"), true).toBool());
     timer_.setInterval(kTickMs);
     connect(&timer_, &QTimer::timeout, this, &PsFsm::onTick);
+    connect(&clearTimer_, &QTimer::timeout, this, &PsFsm::clearStep);
 }
 
 void PsFsm::setDiagLogEnabled(bool on) {
@@ -120,12 +121,12 @@ void PsFsm::writeLastAtt() {
 void PsFsm::setFeedbackRateHz(int hz) {
     if (hz <= 0) return;
     feedbackRateHz_ = hz;
-    if (armed_ && lyra::wire::SetPSFeedbackRate)
+    if (armed_ && !detached_ && lyra::wire::SetPSFeedbackRate)
         lyra::wire::SetPSFeedbackRate(kTxa, feedbackRateHz_);
 }
 
 void PsFsm::setArmed(bool on) {
-    if (armed_ == on) return;
+    if (detached_ || armed_ == on) return;
     armed_ = on;
     if (g_diagLog.load())
         qWarning("[PS] %s  hwPeak=%.3f att=%d  engine=%s",
@@ -136,6 +137,7 @@ void PsFsm::setArmed(bool on) {
 }
 
 void PsFsm::setMox(bool on) {
+    if (detached_) return;
     if (g_diagLog.load() && on != mox_)
         qWarning("[PS] MOX %s  att=%d", on ? "on" : "off", lastAttDb_);
     mox_ = on;
@@ -183,9 +185,64 @@ void PsFsm::wipeOperatorUi() {
     corrEwma_.clear();
 }
 
-void PsFsm::reset() {
+void PsFsm::reset() { doReset("operator"); }
+
+void PsFsm::clearForBandChange() {
+    if (armed_) doReset("band change");
+}
+
+void PsFsm::detachEngine() {
+    detached_ = true;
+    clearPending_ = false;
+    timer_.stop();
+    clearTimer_.stop();
+    PsCalcThread::instance().detachEngine();
+}
+
+// Take the correction off the transmitter. The engine only acts on a reset
+// from inside its sample feed, and only while calibration is running, so
+// keep it running and push the reset through; nothing else may write the
+// control flags until that is done.
+void PsFsm::beginClear() {
     using namespace lyra::wire;
-    if (!SetPSControl) return;
+    if (detached_ || !SetPSControl || !SetPSRunCal) return;
+    clearPending_ = true;
+    autoAttState_ = kAttMonitor;
+    clearStep();
+    if (clearPending_) clearTimer_.start(25);
+}
+
+void PsFsm::clearStep() {
+    using namespace lyra::wire;
+    if (!clearPending_ || detached_) {
+        clearTimer_.stop();
+        return;
+    }
+    SetPSControl(kTxa, 1, 0, 0, 0);
+    SetPSRunCal(kTxa, 1);
+    if (!PsCalcThread::instance().pumpReset())
+        return;   // a calculation is still finishing; try again on the timer
+    clearPending_ = false;
+    clearTimer_.stop();
+    if (g_diagLog.load())
+        qWarning("[PS] correction cleared");
+    if (armed_) {
+        // A calculation that finished meanwhile must not count as new.
+        if (GetPSInfo) {
+            int live[16] = {};
+            GetPSInfo(kTxa, live);
+            calBaseline_ = live[5];
+        }
+        resumeAfterReset();
+    } else {
+        SetPSRunCal(kTxa, 0);
+        SetPSControl(kTxa, 0, 0, 0, 0);
+    }
+}
+
+void PsFsm::doReset(const char *why) {
+    using namespace lyra::wire;
+    if (detached_ || !SetPSControl) return;
     // Snapshot WDSP's cumulative cal counter so the operator-facing
     // "cal" starts at 0. info[5] does not go back to 0 on reset.
     if (GetPSInfo) {
@@ -193,16 +250,8 @@ void PsFsm::reset() {
         GetPSInfo(kTxa, live);
         calBaseline_ = live[5];
     }
-    // Hold reset alone. A same-call or next-line automode write
-    // overwrites reset=1 before the cal thread samples it.
-    SetPSControl(kTxa, 1, 0, 0, 0);
-    if (SetPSReset)
-        SetPSReset(kTxa, 1);
-    if (SetPSRunCal)
-        SetPSRunCal(kTxa, 0);
-
     if (g_diagLog.load())
-        qWarning("[PS] RESET (operator)  att=%d", lastAttDb_);
+        qWarning("[PS] RESET (%s)  att=%d", why, lastAttDb_);
     wipeOperatorUi();
     autoAttState_ = kAttMonitor;
     overdriveTicks_ = 0;
@@ -213,17 +262,12 @@ void PsFsm::reset() {
     wipeTicksLeft_ = kTicksPerSec;  // ~1 s — stay blank until a new cal
     emit telemetryChanged();
 
-    ++resetGen_;
-    const int gen = resetGen_;
-    QTimer::singleShot(250, this, [this, gen]() {
-        if (gen != resetGen_) return;
-        resumeAfterReset();
-    });
+    beginClear();
 }
 
 void PsFsm::resumeAfterReset() {
     using namespace lyra::wire;
-    if (!armed_ || !SetPSControl) return;
+    if (detached_ || clearPending_ || !armed_ || !SetPSControl) return;
     SetPSControl(kTxa, 0, 0, 1, 0);
     if (SetPSRunCal)
         SetPSRunCal(kTxa, 1);
@@ -233,7 +277,7 @@ void PsFsm::setHwPeak(double peak) {
     if (peak < 0.05) peak = 0.05;
     if (peak > 1.0) peak = 1.0;
     hwPeak_ = peak;
-    if (lyra::wire::SetPSHWPeak)
+    if (!detached_ && lyra::wire::SetPSHWPeak)
         lyra::wire::SetPSHWPeak(kTxa, hwPeak_);
 }
 
@@ -271,23 +315,13 @@ void PsFsm::pushArm() {
                          : "0.06 (engine default, setter missing)");
     }
     if (SetPSFeedbackRate) SetPSFeedbackRate(kTxa, feedbackRateHz_);
-    if (SetPSControl)
-        SetPSControl(kTxa, 1, 0, 0, 0);
-    if (SetPSRunCal) SetPSRunCal(kTxa, 0);
-    ++resetGen_;
-    const int gen = resetGen_;
-    QTimer::singleShot(250, this, [this, gen]() {
-        if (gen != resetGen_ || !armed_) return;
-        resumeAfterReset();
-    });
+    beginClear();   // start from no correction; resumes when done
     timer_.start();
 }
 
 void PsFsm::pushDisarm() {
-    using namespace lyra::wire;
     timer_.stop();
-    if (SetPSRunCal) SetPSRunCal(kTxa, 0);
-    if (SetPSControl) SetPSControl(kTxa, 1, 0, 0, 0);
+    beginClear();   // off means off: also removes the learned correction
     correcting_ = false;
     ddc0Dbfs_ = -999;
     ddc1Dbfs_ = -999;
@@ -313,7 +347,7 @@ void PsFsm::pushDisarm() {
 }
 
 void PsFsm::onTick() {
-    if (!armed_ || !lyra::wire::GetPSInfo) return;
+    if (detached_ || !armed_ || !lyra::wire::GetPSInfo) return;
     ++tickNo_;
     int info[16] = {};
     lyra::wire::GetPSInfo(kTxa, info);
@@ -511,6 +545,7 @@ void PsFsm::tickAutoAtt(int fb) {
     // tx_ps_reset on the next tick, then tx_ps_resume. Never
     // SetPSControl(reset) and automode in the same call — WDSP
     // samples reset then sees automode and LCOLLECT is aborted.
+    if (clearPending_) return;
     switch (autoAttState_) {
     case kAttHoldForReset:
         if (lyra::wire::SetPSControl)

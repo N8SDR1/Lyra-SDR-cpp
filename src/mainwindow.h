@@ -59,6 +59,7 @@ class HelpHint;
 class HelpCard;
 class HelpDialog;
 class LogDialog;
+class PlayerDialog;
 class Bands;
 class BandPlan;
 class StatusBus;
@@ -335,9 +336,12 @@ private:
     // (graphics backend) are deliberately NOT carried.
     void exportSettings();
     void importSettings();
+    void restoreBackup(const QString &path);
+    void relaunch();
     void ensureSettingsDialog();   // construct settingsDlg_ if needed (lazy tabs; no startup warmup)
     void openSettings();
     void showQrvPanel();
+    void saveReplay();        // last two minutes of receive audio -> a recording
     void togglePanel(const QString &name);   // same as its top-row button
     void tuneQrvSpot(qint64 hz, const QString &mode);
     // Per-panel "?" badge targets (driven by the Help bridge).
@@ -370,8 +374,13 @@ private:
     // Session recorder (#201): engine + the always-visible status-bar "● REC"
     // chip (shown only while recording; click-to-stop).
     lyra::recorder::RecorderEngine *recorder_ = nullptr;
+    PlayerDialog *playerDlg_ = nullptr;                       // recording player
+    void openPlayer(const QString &dir);
     lyra::recorder::SessionConverter *converter_ = nullptr;   // #201 offline MP4
     QToolButton                    *recChip_  = nullptr;
+    QAction                        *replayAct_     = nullptr;  // Replay chip
+    QAction                        *replaySaveAct_ = nullptr;  // Save 2 min chip
+    QAction                        *replayStopAct_ = nullptr;  // shown while it plays
     QObject *wdsp_       = nullptr;
     QObject *wdspEngine_ = nullptr;
     Prefs   *prefs_      = nullptr;

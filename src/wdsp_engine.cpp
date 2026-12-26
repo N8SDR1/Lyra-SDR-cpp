@@ -3718,6 +3718,54 @@ void WdspEngine::setTxMuted(bool m)
     }
 }
 
+void WdspEngine::setReplayArmed(bool on)
+{
+    replayArmed_ = on;
+    if (on) replay_.enable(cfg_.outRate);
+    else    replayStop();
+}
+
+void WdspEngine::setReplayTx(bool on)
+{
+    // The audio thread also checks this flag, but on Protocol 2 it does not
+    // run at all while keyed, so end the replay here.
+    replayTx_.store(on, std::memory_order_relaxed);
+    if (on) replayStop();
+}
+
+void WdspEngine::replayPress()
+{
+    if (!replayArmed_ || replayTx_.load(std::memory_order_relaxed)
+        || txMuted_.load(std::memory_order_relaxed))
+        return;
+    replay_.press();
+    replayIdle_ = 0;
+    if (!replayPoll_.isActive()) {
+        replayPoll_.setInterval(100);
+        connect(&replayPoll_, &QTimer::timeout,
+                this, &WdspEngine::pollReplay, Qt::UniqueConnection);
+        replayPoll_.start();
+    }
+}
+
+void WdspEngine::replayStop()
+{
+    replay_.stop();
+    if (replayPoll_.isActive()) pollReplay();
+}
+
+void WdspEngine::pollReplay()
+{
+    const int back = replay_.backSec();
+    // A press shows only once the audio thread has taken it, so allow a
+    // second of nothing before giving up on it.
+    replayIdle_ = back > 0 ? 0 : replayIdle_ + 1;
+    if (replayIdle_ >= 10) replayPoll_.stop();
+    if (back == replayShown_) return;
+    replayShown_ = back;
+    emit replayChanged();
+}
+
 void WdspEngine::applyTxMuted_(bool m)
 {
     // Unkey-thump root fix (reference pattern: Thetis stops the RX DSP across
@@ -5262,9 +5310,12 @@ void WdspEngine::setMonitorFinished(bool on)
 // headphones.  All of those keep the mic tap.
 bool WdspEngine::monitorFromFinished() const
 {
-    if (!monFinished_.load(std::memory_order_relaxed)
-        || monTestTone_.load(std::memory_order_relaxed))
-        return false;
+    return monFinished_.load(std::memory_order_relaxed) && txIsPlainAudio();
+}
+
+bool WdspEngine::txIsPlainAudio() const
+{
+    if (monTestTone_.load(std::memory_order_relaxed)) return false;
     const int m = monTxMode_.load(std::memory_order_relaxed);
     return m == 0 || m == 1 || m == 7 || m == 9;   // LSB USB DIGU DIGL
 }
@@ -5276,12 +5327,25 @@ void WdspEngine::txOutMonitorTapCb(int nsamples, int rate, const double *buff)
 {
     WdspEngine *self = g_aamixOutboundSelf;
     if (self == nullptr || buff == nullptr || nsamples <= 0) return;
-    if (!self->monEnabled_.load(std::memory_order_relaxed)
-        || !self->monitorFromFinished())
-        return;
+    const bool mon = self->monEnabled_.load(std::memory_order_relaxed)
+                  && self->monitorFromFinished();
+    const bool rec = self->txRecordKeyed() && self->txIsPlainAudio();
+    if (!mon && !rec) return;
     double mono[lyra::dsp::TxAudioTap::kMaxFrames];
     const int n = self->txAudioTap_.process(buff, nsamples, rate, mono);
-    if (n > 0) self->takeMonitorBlock(mono, n);
+    if (n <= 0) return;
+    if (rec) self->recordTxBlock(mono, n);
+    if (mon) self->takeMonitorBlock(mono, n);
+}
+
+void WdspEngine::setTxRecordMicGainDb(double db)
+{
+    txRecordMicGain_.store(std::pow(10.0, db / 20.0), std::memory_order_relaxed);
+}
+
+void WdspEngine::recordTxBlock(const double *mono, int n)
+{
+    if (txRecordTap_) txRecordTap_(mono, n);
 }
 
 // #90 TX-monitor tap — registered via SendpTxMonitorTap.  Runs on the cm_main
@@ -5297,6 +5361,21 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     WdspEngine *self = g_aamixOutboundSelf;
     if (self == nullptr || buff == nullptr || nsamples <= 0) {
         return;
+    }
+    // Session recorder, for the modes the finished-signal tap does not cover:
+    // AM / FM get the mic audio at its transmit level.  Test tones and CW get
+    // silence, because the mic is not what is going out.
+    if (self->txRecordKeyed() && !self->txIsPlainAudio()) {
+        double rec[lyra::dsp::TxAudioTap::kMaxFrames];
+        const int n = std::min(nsamples, lyra::dsp::TxAudioTap::kMaxFrames);
+        const int m = self->monTxMode_.load(std::memory_order_relaxed);
+        const bool silent = m == 3 || m == 4     // CWL CWU
+            || self->monTestTone_.load(std::memory_order_relaxed);
+        const double g = silent ? 0.0
+            : self->txRecordMicGain_.load(std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+            rec[i] = std::clamp(buff[2 * i] * g, -1.0, 1.0);
+        self->recordTxBlock(rec, n);
     }
     // Only fill the ring when MON is on — saves the copy on every TX block
     // when the operator isn't monitoring, and keeps the ring from
@@ -5666,6 +5745,15 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         rxRecordTap_(audio, nframes);
     }
 
+    // Instant replay — what the speakers get from here on: the live audio, or
+    // an earlier stretch of it.  Only the output loop and the anti-VOX level
+    // use `heard`; every tee below keeps the live `audio`.
+    const double *heard = replay_.process(
+        audio, nframes,
+        replayTx_.load(std::memory_order_relaxed)
+            || txMuted_.load(std::memory_order_relaxed),
+        std::pow(10.0, afGainDb_.load(std::memory_order_relaxed) / 20.0));
+
     // #91 VOX anti-VOX — running RMS of the RX audio the operator HEARS
     // (post-EQ, mono-dup: audio[2*f] is the L==R sample).  A studio-
     // monitor setup can spill this into the mic; the VOX gate reads this
@@ -5677,7 +5765,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     if (nframes > 0) {
         double sumsq = 0.0;
         for (int f = 0; f < nframes; ++f) {
-            const double s = audio[2 * f];
+            const double s = heard[2 * f];
             sumsq += s * s;
         }
         const double rms  = std::sqrt(sumsq / nframes);
@@ -5931,11 +6019,11 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
                 ? 0.0
                 : posToGain(volumeRx2_.load(std::memory_order_relaxed));
             const double hl2 = hl2Out_ ? jackPad : 1.0;
-            l = audio[static_cast<size_t>(2 * f + 0)] * gL * hl2 * lBal;
-            r = audio[static_cast<size_t>(2 * f + 1)] * gR * hl2 * rBal;
+            l = heard[static_cast<size_t>(2 * f + 0)] * gL * hl2 * lBal;
+            r = heard[static_cast<size_t>(2 * f + 1)] * gR * hl2 * rBal;
         } else {
-            l = audio[static_cast<size_t>(2 * f + 0)] * gain;
-            r = audio[static_cast<size_t>(2 * f + 1)] * gain;
+            l = heard[static_cast<size_t>(2 * f + 0)] * gain;
+            r = heard[static_cast<size_t>(2 * f + 1)] * gain;
             // BIN -- synthesize the stereo pair from the mono (L=R)
             // signal via the Hilbert post-processor (last stage).
             if (binEnabled_)

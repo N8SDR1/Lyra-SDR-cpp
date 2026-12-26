@@ -54,6 +54,7 @@
 #include "tx/ClipRecorder.h"         // #89 C1 — recorder() mic-record tap feed
 #include "tx/ClipRecorderPlayer.h"   // #89 B1 — player() seams (KeyFn/BlockedFn/fillBlock)
 #include "recorder/RecorderEngine.h" // #201 — session recorder engine
+#include "playerdialog.h"              // recording player
 #include "recorder/SessionConverter.h" // #201 — offline MP4 converter
 #include <QImage>                    // #201 — panadapter snapshot grab
 #include "tx/VoiceKeyer.h"
@@ -765,11 +766,21 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     recorder_ = new lyra::recorder::RecorderEngine(this);
     connect(recorder_, &lyra::recorder::RecorderEngine::error, this,
             [this](const QString &m) { statusBar()->showMessage(m, 8000); });
+    connect(recorder_, &lyra::recorder::RecorderEngine::clipSaved, this,
+            [this](const QString &, double sec) {
+                const int s = int(sec + 0.5);
+                statusBar()->showMessage(
+                    tr("Saved the last %1:%2 of receive audio. Play it from "
+                       "the Recorder panel.")
+                        .arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0')), 8000);
+            });
     connect(recorder_, &lyra::recorder::RecorderEngine::snapshotDue, this,
             [this] { captureRecorderSnapshot(); }, Qt::QueuedConnection);
     // Panel ⚙ shortcut → open Settings → Recording.
     connect(recorder_, &lyra::recorder::RecorderEngine::settingsRequested, this,
             [this] { openSettingsTopic(QStringLiteral("recorder")); });
+    connect(recorder_, &lyra::recorder::RecorderEngine::playerRequested, this,
+            &MainWindow::openPlayer);
     // Supply the engine the CURRENT (freqHz, mode) at start time so the session
     // folder + manifest are stamped without the engine reaching into the radio.
     recorder_->setContextProvider([this]() -> QPair<qint64, QString> {
@@ -991,10 +1002,30 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         auto *clipRec = voiceKeyer_ ? voiceKeyer_->recorder() : nullptr;
         auto *sessionRec = recorder_;
         we->setRxRecordTap(
-            [clipRec, sessionRec](const double *audio, int n) {
+            [clipRec, sessionRec, we](const double *audio, int n) {
                 if (clipRec) clipRec->feedRxStereoDup(audio, n);
-                if (sessionRec) sessionRec->feedAudioDoubles(audio, n, 2);
+                // While the operator's own overs are being recorded they take
+                // the place of whatever the receiver hears during transmit.
+                if (sessionRec && !we->txRecordKeyed())
+                    sessionRec->feedAudioDoubles(audio, n, 2);
             });
+        if (sessionRec) {
+            using lyra::recorder::RecorderEngine;
+            we->setTxRecordTap([sessionRec](const double *mono, int n) {
+                sessionRec->feedTxMono(mono, n);
+            });
+            auto sync = [we, sessionRec]() {
+                we->setTxRecordOn(sessionRec->isRecording()
+                                  && sessionRec->recordTxOn());
+            };
+            connect(sessionRec, &RecorderEngine::recordingChanged, we, sync);
+            connect(sessionRec, &RecorderEngine::recordTxOnChanged, we, sync);
+            if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+                we->setTxRecordMicGainDb(st->micGainDb());
+                connect(st, &lyra::ipc::HL2Stream::micGainDbChanged, we,
+                        &lyra::dsp::WdspEngine::setTxRecordMicGainDb);
+            }
+        }
         // The tap is after the AF gain; the session recorder takes it back
         // out so the recorded level follows its own trim, not the AF slider.
         if (sessionRec) {
@@ -2307,6 +2338,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         t.recorder   = recorder_;
         t.profiles   = profiles_;
         t.togglePanel = [this](const QString &n) { togglePanel(n); };
+        t.saveReplay  = [this] { saveReplay(); };
         if (t.stream && t.engine && t.prefs && t.bands) {
             midi_ = new lyra::midi::MidiController(t, this);
             connect(midi_, &lyra::midi::MidiController::notice, this,
@@ -2847,6 +2879,40 @@ namespace {
 std::atomic<bool> g_snapWriteBusy{false};
 } // namespace
 
+void MainWindow::openPlayer(const QString &dir)
+{
+    using lyra::recorder::RecorderEngine;
+    if (!playerDlg_) {
+        playerDlg_ = new PlayerDialog(this);
+        PlayerDialog *p = playerDlg_;
+        p->setRootProvider([this] { return recorder_->recordRoot(); });
+        p->setRecordingProvider([this] {
+            return recorder_->isRecording() ? recorder_->sessionDir() : QString();
+        });
+        if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+            p->setTxActiveProbe([this, st] {
+                return st->moxActive() || (desk_ && desk_->moxLit());
+            });
+            connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, p,
+                    [p](bool on) { if (on) p->stopForTransmit(); });
+        }
+        // Remote desk: the radio that transmits is at the other end.
+        if (desk_)
+            connect(desk_, &DeskLink::changed, p,
+                    [this, p] { if (desk_->moxLit()) p->stopForTransmit(); });
+        connect(recorder_, &RecorderEngine::sessionReleaseRequested, p,
+                &PlayerDialog::releaseSession);
+        connect(recorder_, &RecorderEngine::sessionsChanged, p,
+                &PlayerDialog::refreshList);
+        connect(recorder_, &RecorderEngine::sessionFinished, p,
+                &PlayerDialog::refreshList);
+    }
+    playerDlg_->openSession(dir);
+    playerDlg_->show();
+    playerDlg_->raise();
+    playerDlg_->activateWindow();
+}
+
 void MainWindow::saveRecorderSnapshotImage(const QImage &img)
 {
     if (!recorder_ || !recorder_->isRecording()) return;
@@ -2855,19 +2921,20 @@ void MainWindow::saveRecorderSnapshotImage(const QImage &img)
     const QString dir  = recorder_->sessionDir();
     const qint64 freq = stream_ ? stream_->property("rx1FreqHz").toLongLong() : 0;
     const QString mode = prefs_ ? prefs_->mode() : QString();
+    const double audioSec = recorder_->audioPositionSec();
     // PNG compression of a full panadapter frame takes long enough on the
     // main thread to hitch the display and audio every snapshot. Encode and
     // write on a pool thread; record the manifest entry back on this thread
     // once the file exists, and only if the same session is still running.
     QPointer<MainWindow> self(this);
     g_snapWriteBusy.store(true, std::memory_order_release);
-    QThreadPool::globalInstance()->start([self, img, path, dir, freq, mode]() {
+    QThreadPool::globalInstance()->start([self, img, path, dir, freq, mode, audioSec]() {
         QElapsedTimer t;
         t.start();
         const bool ok = img.save(path, "PNG");
         const qint64 ms = t.elapsed();
         g_snapWriteBusy.store(false, std::memory_order_release);
-        QMetaObject::invokeMethod(qApp, [self, ok, ms, path, dir, freq, mode]() {
+        QMetaObject::invokeMethod(qApp, [self, ok, ms, path, dir, freq, mode, audioSec]() {
             if (!self || !self->recorder_) return;
             qInfo("[rec] snapshot write %lld ms (%s)", static_cast<long long>(ms),
                   ok ? "ok" : "failed");
@@ -2879,7 +2946,7 @@ void MainWindow::saveRecorderSnapshotImage(const QImage &img)
             if (!self->recorder_->isRecording()
                 || self->recorder_->sessionDir() != dir)
                 return;
-            self->recorder_->noteSnapshot(path, freq, mode);
+            self->recorder_->noteSnapshot(path, freq, mode, audioSec);
         });
     });
 }
@@ -3633,6 +3700,9 @@ void MainWindow::ensureSettingsDialog() {
         // has fully unwound — never nested inside it.
         connect(settingsDlg_, &SettingsDialog::requestRigSwitch,
                 this, &MainWindow::switchRig, Qt::QueuedConnection);
+        // Queued for the same reason: it can end in a restart.
+        connect(settingsDlg_, &SettingsDialog::restoreBackupRequested,
+                this, &MainWindow::restoreBackup, Qt::QueuedConnection);
     }
 }
 
@@ -3644,6 +3714,14 @@ void MainWindow::showQrvPanel() {
     d->show();
     d->raise();
     d->activateWindow();
+}
+
+void MainWindow::saveReplay() {
+    auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+    if (!eng || !recorder_) return;
+    const qint64 f = stream_ ? stream_->property("rx1FreqHz").toLongLong() : 0;
+    recorder_->saveClip(eng->replayCopy(), eng->audioOutRate(), f,
+                        prefs_ ? prefs_->mode() : QString());
 }
 
 void MainWindow::togglePanel(const QString &name) {
@@ -4348,20 +4426,9 @@ void MainWindow::switchRig(const QString &rigId) {
 
     lyra::rig::registry::setActiveRigId(rigId);
     if (clicked == restartBtn) {
-        // Relaunch a fresh instance, then close cleanly.  The new instance
-        // seeds/loads the now-active rig and auto-connects to its lastIp.
-        //
-        // --await-primary is mandatory here: this (outgoing) instance still
-        // holds the single-instance lock while it tears down, so a plain
-        // relaunch would hit the guard, ping this dying window, and exit —
-        // the restart would silently never happen (operator-observed
-        // 2026-09-06).  The flag makes the new process wait for us to exit,
-        // then take over as the sole primary on the now-active rig.
-        QStringList args = QCoreApplication::arguments().mid(1);
-        if (!args.contains(QStringLiteral("--await-primary")))
-            args << QStringLiteral("--await-primary");
-        QProcess::startDetached(QCoreApplication::applicationFilePath(), args);
-        close();
+        // The new instance seeds/loads the now-active rig and auto-connects
+        // to its lastIp.
+        relaunch();
     }
     // "Later" — active rig recorded; loads on the next manual restart.
 }
@@ -4649,6 +4716,74 @@ void MainWindow::buildToolbar() {
                             .arg(s / 3600,      2, 10, QLatin1Char('0'))
                             .arg((s / 60) % 60, 2, 10, QLatin1Char('0'))
                             .arg(s % 60,        2, 10, QLatin1Char('0')));
+                    });
+        }
+
+        // Instant replay — hear the last seconds of receive audio again.
+        // Each press goes back 15 s more; Stop returns to live.
+        if (auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_)) {
+            const QString idleQss = QString::fromLatin1(kTxDspChipQss);
+            const QString playQss = QStringLiteral(
+                "QToolButton{color:#1c1400;background:#e0a030;"
+                "border:1px solid #ffd27a;border-radius:4px;padding:2px 9px;"
+                "margin:0 2px;font-weight:700;}");
+            auto *play = new QToolButton(tb);
+            play->setText(tr("↺ Replay"));
+            play->setStyleSheet(idleQss);
+            play->setToolTip(tr("Hear the last 15 seconds again. Each press goes "
+                                "back 15 more, up to a minute. Only your speakers "
+                                "play it; transmitting or tuning returns to live."));
+            auto *stop = new QToolButton(tb);
+            stop->setText(tr("■ Stop"));
+            stop->setStyleSheet(idleQss);
+            stop->setToolTip(tr("Stop the replay and go back to live audio."));
+            // The space bar keys the radio; these must not take it.
+            play->setFocusPolicy(Qt::NoFocus);
+            stop->setFocusPolicy(Qt::NoFocus);
+            replayAct_     = tb->addWidget(play);
+            replayStopAct_ = tb->addWidget(stop);
+            replayStopAct_->setVisible(false);
+            auto *save = new QToolButton(tb);
+            save->setText(tr("⤓ Save 2 min"));
+            save->setStyleSheet(idleQss);
+            save->setToolTip(tr("Save the last two minutes of receive audio as a "
+                                "recording. Works any time the radio is running; "
+                                "nothing has to be recording."));
+            save->setFocusPolicy(Qt::NoFocus);
+            replaySaveAct_ = tb->addWidget(save);
+            connect(save, &QToolButton::clicked, this, &MainWindow::saveReplay);
+            // The file is written: say so on the button itself for a while.
+            if (recorder_) {
+                const QString savedQss = QStringLiteral(
+                    "QToolButton{color:#ffffff;background:#2e7d4a;"
+                    "border:1px solid #7fefa0;border-radius:4px;padding:2px 9px;"
+                    "margin:0 2px;font-weight:700;}");
+                auto *back = new QTimer(save);
+                back->setSingleShot(true);
+                back->setInterval(4000);
+                connect(back, &QTimer::timeout, save, [save, idleQss]() {
+                    save->setText(tr("⤓ Save 2 min"));
+                    save->setStyleSheet(idleQss);
+                });
+                connect(recorder_, &lyra::recorder::RecorderEngine::clipSaved,
+                        save, [save, back, savedQss]() {
+                            save->setMinimumWidth(save->width());  // no shift
+                            save->setText(tr("✓ Saved"));
+                            save->setStyleSheet(savedQss);
+                            back->start();
+                        });
+            }
+            connect(play, &QToolButton::clicked, eng,
+                    &lyra::dsp::WdspEngine::replayPress);
+            connect(stop, &QToolButton::clicked, eng,
+                    &lyra::dsp::WdspEngine::replayStop);
+            connect(eng, &lyra::dsp::WdspEngine::replayChanged, play,
+                    [this, eng, play, idleQss, playQss]() {
+                        const int s = eng->replayBackSec();
+                        play->setStyleSheet(s > 0 ? playQss : idleQss);
+                        play->setText(s > 0 ? tr("↺ -%1 s").arg(s)
+                                            : tr("↺ Replay"));
+                        replayStopAct_->setVisible(s > 0);
                     });
         }
 
@@ -5728,6 +5863,17 @@ void MainWindow::updateConnState() {
     }
     if (freqCalBtn_)
         freqCalBtn_->setVisible(!deskRole);
+    // A remote desk plays the shack's audio another way, with nothing to replay.
+    if (auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_))
+        eng->setReplayArmed(anyRunning && !deskRole);
+    if (replayAct_) {
+        replayAct_->setVisible(!deskRole);
+        replayAct_->setEnabled(anyRunning);
+    }
+    if (replaySaveAct_) {
+        replaySaveAct_->setVisible(!deskRole);
+        replaySaveAct_->setEnabled(anyRunning);
+    }
     if (deskRole) {
         if (QDockWidget *d = docks_.value(QStringLiteral("freqcal"))) {
             if (d->isVisible()) d->hide();
@@ -5908,6 +6054,7 @@ void MainWindow::setLayoutUseFactory(bool on) {
 void MainWindow::saveLayout() {
     if (testWindowSize().isValid()) return;   // diagnostic run — see testWindowSize()
     if (safeBootLayout()) return;             // safe boot is READ-ONLY — see safeBootLayout()
+    if (lyra::backup::layoutRestoredThisRun()) return;   // keep the restored one
     // While SUB is showing the second pan, keep the session slot as the
     // pre-SUB arrangement so launch / SUB-off do not inherit the SUB docks.
     if (auto *rx2 = docks_.value(QStringLiteral("panadapter2"));
@@ -6133,7 +6280,32 @@ void MainWindow::importSettings() {
         this, tr("Import Lyra settings"), docs,
         tr("Lyra profile (*.lyra);;All files (*)"));
     if (path.isEmpty()) return;
-    lyra::ui::restoreBackupInteractive(this, path);
+    restoreBackup(path);
+}
+
+void MainWindow::restoreBackup(const QString &path) {
+    QWidget *over = settingsDlg_ && settingsDlg_->isVisible()
+        ? static_cast<QWidget *>(settingsDlg_) : this;
+    // Unsaved profile changes are asked about before anything is written, so
+    // "Save" can never land on top of a profile the backup just restored.
+    const RestoreOutcome done = restoreBackupInteractive(
+        over, path, [this]() { return confirmProfileExit(); });
+    if (done == RestoreOutcome::RestartNow)
+        relaunch();
+    else
+        exitConfirmed_ = false;      // still running: ask again on the way out
+}
+
+// Start a fresh Lyra, then close this one.  --await-primary is mandatory:
+// this instance still holds the single-instance lock while it tears down, so
+// a plain relaunch would ping this dying window and exit (operator-observed
+// 2026-09-06).  With the flag the new process waits for this one to exit.
+void MainWindow::relaunch() {
+    QStringList args = QCoreApplication::arguments().mid(1);
+    if (!args.contains(QStringLiteral("--await-primary")))
+        args << QStringLiteral("--await-primary");
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), args);
+    close();
 }
 
 // ── Share a single layout as a small .lyralayout file ──────────────────────
@@ -6752,6 +6924,8 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return;
     }
     if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
+    if (recorder_) recorder_->stop();   // finishes the WAV and session.json
+    if (playerDlg_) playerDlg_->hide(); // stops playback
     if (qrv_)
         qrv_->flushQrtBlocking(2500);
     saveLayout();

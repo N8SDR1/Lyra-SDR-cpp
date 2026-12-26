@@ -30,12 +30,47 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.56 M56** — fixes a **crash when changing the Rate**, shows **finer
-detail as you zoom** the panadapter, and stops the **mouse wheel** from
-changing settings by accident. Plus everything in v0.25.55. Star name
-**M56** (the globular star cluster in Lyra). Full installer over 0.25.55:
-**Lyra-cpp** settings stay. **v0.25.55** is the previous public build. See
-[What's new in 0.25.56](#whats-new-in-02556).
+**v0.25.57 M56** — **instant replay** of what you just heard, **playback**
+of recordings inside Lyra, recording of your **own TX audio**, correct
+**watts** on ANAN-7000DLE / 8000DLE class radios, and many small fixes. Plus
+everything in v0.25.56. Star name **M56** (the globular star cluster in
+Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
+is the previous public build. See
+[What's new in 0.25.57](#whats-new-in-02557).
+
+## What's new in 0.25.57
+
+- **Instant replay.** **↺ Replay** on the top row plays the last 15 seconds
+  of receive audio again; press again to go back further, up to a minute.
+  **⤓ Save 2 min** keeps the last two minutes as a recording. From Lyra
+  Glass by Brent Crier (N9BC). See [Instant replay](#instant-replay).
+- **Play your recordings in Lyra.** **▶ Play…** on the Recorder panel. The
+  panadapter pictures follow along. See
+  [Playing a recording](#playing-a-recording).
+- **Record your own TX audio.** Tick **My TX audio** on the Recorder panel
+  (off by default) and a contact plays back with both sides. Your signal on
+  the air is not changed.
+- **Snapshots up to 120 a minute** (was 60).
+- **Power meter.** The **ANAN-7000DLE, ANAN-8000DLE, Orion MkII,
+  Anvelina-Pro3** and **Red Pitaya** showed far too few watts. That is
+  fixed, and Lyra clears their old corrections once, so **calibrate each
+  band again**. On every Protocol 2 radio the PWR meter now follows
+  **Calibrate this band**. Power settings go up to 1500 W.
+- **PureSignal:** Reset and Off really clear the correction, and so does a
+  TX band change.
+- **TX Inhibit** also blocks CW.
+- **CAT:** if a program keys the radio and then disconnects, Lyra stops
+  transmitting. On a serial port the program must hold DTR while the port
+  is open.
+- **Closing Lyra while recording** finishes the recording first. Restoring
+  a backup restarts Lyra and keeps your panel layout.
+- **Smaller fixes** to memory import, the log window, the DX cluster, the PC
+  clock check and SpotHole.
+
+**The new features have not been tried on a Hermes Lite 2 / 2+ yet.** If
+something does not work on any radio, please report it on
+[GitHub issues](https://github.com/N8SDR1/Lyra-SDR-cpp/issues) or the
+[Lyra Discord](https://discord.gg/BwjsQvjcSc).
 
 ## What's new in 0.25.56
 
@@ -1249,9 +1284,11 @@ Dummy load first.
   - [Amp View](#amp-view)
 - [TX DSP rack (EQ + Speech + Combinator + Plating)](#tx-dsp-rack-eq--speech--combinator--plating)
 - [Voice keyer & recording](#voice-keyer--recording)
+- [Instant replay](#instant-replay)
 - [Session recorder (RX audio + snapshots + MP4)](#session-recorder-rx-audio--snapshots--mp4)
   - [Settings → Recording](#settings--recording)
   - [Making an MP4 (the Convert button)](#making-an-mp4-the-convert-button)
+  - [Playing a recording](#playing-a-recording)
   - [Is it legal to record?](#is-it-legal-to-record)
 - [CW operating (paddle, keyboard, TCI)](#cw-operating-paddle-keyboard-tci)
   - [Reading CW — the RX decoder](#reading-cw--the-rx-decoder)
@@ -4009,6 +4046,44 @@ you're transmitting**, so you can ride it up or down mid-message.
 
 ---
 
+## Instant replay
+
+Missed a callsign? Press **↺ Replay** in the header, next to the
+**⏺ Recorder** chip, to hear the last **15 seconds** again. Nothing has to
+be recording.
+
+- **Press again** to go back 15 seconds more, up to a **minute**.
+- While it plays, the button turns amber and shows how far back it started,
+  for example **-30 s**. It then plays up to the moment you pressed and
+  returns to live by itself.
+- **■ Stop**, beside it, returns to live at once.
+
+**⤓ Save 2 min** keeps the last **two minutes** of receive audio (or less, if
+the radio has not been running that long) as a recording, even though
+nothing was recording. Press it any time, during a replay or not. One press
+writes the whole file, and the button turns green and shows **✓ Saved**. It
+appears with your other recordings under **▶ Play…** on the Recorder panel
+and in **Settings → Recording**, with **_replay** in its name. It has no
+panadapter pictures. The name shows the frequency you are on when you
+press it, so if you have just moved, the start may be from the old one.
+
+Replay itself changes only what you hear: your speakers or the radio's headphone jack.
+The panadapter, waterfall and S-meter stay live, and so does everything
+else that takes receive audio: TCI and VAC programs such as WSJT-X, the
+session recorder, the CW decoder and a remote desk.
+
+Transmitting, tuning, or changing band, mode or **SUB** also returns to
+live. Your own transmissions are not kept, so 15 seconds back means 15
+seconds of receiving. Unless you save it, the audio is held in memory only
+(about 46 MB) and is gone when you close Lyra. If you listen through a VAC device, you will not
+hear the replay. The button is not shown on a remote desk.
+
+These buttons can go on a MIDI controller, see
+[MIDI controllers](#midi-controllers). Instant replay comes from Lyra Glass
+by **Brent Crier (N9BC)**.
+
+---
+
 ## Session recorder (RX audio + snapshots + MP4)
 
 Where the voice keyer grabs short clips, the **session recorder** captures a
@@ -4028,7 +4103,8 @@ click it to reopen the panel, where **Stop** lives.
 
 - **● Rec / ■ Stop** — start or stop a session.
 - The **timer** shows elapsed time.
-- **Snapshots** — a checkbox plus a **/min** rate (1–60). Off =
+- **▶ Play…** — opens the [recording player](#playing-a-recording).
+- **Snapshots** — a checkbox plus a **/min** rate (1–120). Off =
   audio-only (no images). The rate also lives in Settings and stays in
   sync.
 - **Level** — the peak level of what is being recorded (−48 to 0 dBFS:
@@ -4038,6 +4114,14 @@ click it to reopen the panel, where **Stop** lives.
   **AF gain** and **Volume** sliders are not in the recording, so this
   is the only control that sets its level. If CLIP comes on, lower it a
   couple of dB.
+- **My TX audio** — also records your own overs (default **off**), so a
+  contact plays back with both sides, each over where it happened. It is a
+  copy of your finished transmit audio, after your mic gain, EQ, filter and
+  ALC; what goes out over the air is not changed, and MON TX does not have
+  to be on. On AM and FM it is your mic audio after the EQ and mic gain.
+  **Tune**, two-tone and **CW** are recorded as silence. You can turn it on
+  or off during a recording. With it off, your overs are missing on Protocol 2
+  radios, and on the Hermes Lite 2 you hear whatever the receiver picks up.
 - **⚙** — jumps to **Settings → Recording** for the folder, limits, and the
   saved-sessions list.
 
@@ -4052,11 +4136,14 @@ click it to reopen the panel, where **Stop** lives.
 - **Recordings folder** — where sessions are saved (default
   `%USERPROFILE%\Lyra\Recordings`, never the install folder under Program
   Files). **Browse** to pick your own, **Default** to go back.
-- **Snapshots** — master on/off and the capture **rate** (1–60 per
-  minute). Each snapshot is about 1.5 MB, so 60 a minute is about 87 MB
-  of pictures per minute; keep an eye on the storage cap. If a snapshot
-  is still saving when the next one is due, that one is skipped.
-- **Record level** — the record gain (same control as on the panel).
+- **Snapshots** — master on/off and the capture **rate** (1–120
+  per minute). Each snapshot is about 1.5 MB, so 60 a minute is about
+  87 MB of pictures per minute and 120 a minute about 175 MB. The storage
+  cap is only checked when you press Record, so watch your disk space on
+  long recordings. If a snapshot is still saving when the next one is
+  due, that one is skipped.
+- **Record level** — the record gain and **Record my TX audio** (same
+  controls as on the panel).
 - **Auto-split** — start a fresh audio file every **N minutes** and/or every
   **N MB** (both default **off**). Useful for very long sessions.
 - **Hard stop after** — an automatic stop (default **10 min**). This is the
@@ -4064,10 +4151,10 @@ click it to reopen the panel, where **Stop** lives.
   really mean to record unattended.
 - **Storage cap** — a ceiling on the whole recordings folder (default
   **5 GB**). When you're over it, Lyra **refuses to start a new recording**
-  rather than silently deleting anything; tick **Auto-delete oldest** if you'd
-  prefer a rolling "keep the newest" behaviour instead.
+  rather than silently deleting anything. **Auto-delete oldest** does not
+  do anything yet; delete old sessions yourself in the list below.
 - **Recorded sessions** — a radio-button list of what you've saved (name +
-  size), with **Convert to MP4**, **Open folder**, **Rename**, and
+  size), with **▶ Play**, **Convert to MP4**, **Open folder**, **Rename**, and
   **Delete**. The line underneath shows how many sessions you have and how
   much of the cap they use (it turns red when you're over).
 
@@ -4075,6 +4162,28 @@ click it to reopen the panel, where **Stop** lives.
 (and `_002…` if it split), `snap_0001.png`, `snap_0002.png`… and a small
 `session.json` that records when each snapshot was taken. The MP4 (if you make
 one) lands here too as `session.mp4`.
+
+### Playing a recording
+
+Press **▶ Play…** on the Recorder panel, or pick a session in
+**Settings → Recording** and press **▶ Play**. The player opens with your
+newest recording; choose another from the list at the top. No ffmpeg and
+no conversion are needed.
+
+- **▶ Play / ❚❚ Pause**, and **10 s** back or forward. **Space** also plays
+  and pauses while a button has the focus; in this window it never keys the
+  radio.
+- **The slider** — click or drag to jump to any point. The panadapter
+  picture, frequency and mode follow along.
+- **Volume** — the playback level only. Lyra's own Volume stays as it is.
+- **Play on** — the PC sound device to use. *Windows default* is the normal
+  choice.
+
+The radio keeps playing at the same time, so press **Mute** if you want to
+hear only the recording. Recordings play on the PC only: they are never sent
+over the air, and **playback stops as soon as you transmit**. Closing the
+window also stops it. The session being recorded right now is not in the
+list until you stop it.
 
 ### Making an MP4 (the Convert button)
 
@@ -6358,6 +6467,13 @@ match your external meter, **and** it fills that band's **Full Output (W)**
 bands you use. (Calibrate below full drive and only the meter trim is set;
 the status line tells you.)
 
+**ANAN-7000DLE, ANAN-8000DLE, Orion MkII, Anvelina-Pro3 and Red Pitaya:**
+versions up to 0.25.56 read far too few watts on these radios. The first
+time you connect one with a newer version, Lyra clears its old meter
+calibration and learned cap levels, because they no longer fit. Calibrate
+each band again, then TUN each band again if you use the Max cap. On every
+Protocol 2 radio, the PWR meter now follows this calibration.
+
 **Ready-to-calibrate indicator.** A live box sits right beside the
 **Calibrate this band** button so you don't have to remember the two setup
 traps — it's **green "READY ✓"** when you're set, and warns otherwise:
@@ -7391,7 +7507,8 @@ in the list, edit it and click **Save changes to selected**.
   ANF, LMS, APF, BIN, notches, squelch and AGC speed. Also **CTUNE**,
   **Auto AGC**, **Auto LNA**, NR mode, **NNR** and its model, **Diversity**, **PureSignal**,
   **2-tone**, VOX, TX EQ, Combinator and Plate on / off, recording
-  start / stop, clear peaks, and zoom in / out or straight to a set zoom.
+  start / stop, [Replay](#instant-replay), back to live, save the replay, clear peaks, and
+  zoom in / out or straight to a set zoom.
 - **Recall buttons:** memory 1–20, GEN 1–3, or a TX profile by name.
 - **Message buttons:** a **CW macro** or **voice clip** by its F-key number,
   the **waterfall ID** (same as the **WF-ID** button: press to arm and

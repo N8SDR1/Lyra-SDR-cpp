@@ -952,6 +952,8 @@ public:
     // watts-cap servo, so "5 W cap" == "5 W on the meter".  (fwdPowerW stays
     // RAW for the SWR ratio + CW-keying detect, where a trim would be wrong.)
     double  fwdPowerCalW() const;
+    // The same per-band trim for a reading the caller already holds.
+    double  calibrateFwdW(double rawW) const { return applyPwrTrim(rawW); }
     // Calibrated watts of the highest forward-power count since the
     // previous take, then the maximum is cleared.  PWR needle only —
     // fwdPowerW() / fwdPowerCalW() stay the live word.
@@ -1150,7 +1152,15 @@ public:
     // keying while it runs (separate from the operator's persisted
     // txInhibit_).  Not persisted, not operator-facing.
     bool    convertLockout()        const { return convertLockout_;        }
-    void    setConvertLockout(bool on) { convertLockout_ = on; }
+    void    setConvertLockout(bool on);
+    // A key-down has been accepted and not yet released (true from the
+    // request, before moxActive).
+    bool    keyRequested()          const { return requestedMox_ || moxActive_; }
+    // The intent alone: false as soon as a release is asked for, even while
+    // the key-up tail is still on the air.
+    bool    keyWanted()             const { return requestedMox_; }
+    // App exit: stop PureSignal before the TX channel is freed.
+    void    detachPureSignal();
     // #91 — VOX getters/setters.  Params echo VoxDetector::Params; the
     // detector + safety live on the Qt main thread (onVoxPoll sole
     // owner).  setVoxRxRmsLin is the anti-VOX RX-audio level feed,
@@ -2963,6 +2973,9 @@ private:
     // (the firmware-keyer + sidetone master).  Armed only in CW mode so a
     // paddle press outside CW can't key a CW carrier.  No-op if prn null.
     void   applyCwKeyerEnable();
+    bool   keyingBlocked(const char *what);   // Inhibit / convert / RX-only slot
+    void   disarmGenerators();                // tune, two-tone, noise
+    void   dropCwNow();                       // stop any CW and release its key
     // #105 CW-3a — host CW keyer (CWX).  setCwxKey/setCwxPtt write the
     // wire CW bits (guard prn-null; single-int writes tolerate the EP2
     // writer's 1-frame read skew, benign for CW element timing).  The

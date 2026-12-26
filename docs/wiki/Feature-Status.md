@@ -1,8 +1,11 @@
 # Feature Status
 
 Where Lyra stands today. Everything marked ✅ is shipped and working in
-**v0.25.56 M56** on the **Hermes Lite 2 / 2+** (Protocol 1) and
+**v0.25.57 M56** on the **Hermes Lite 2 / 2+** (Protocol 1) and
 **BrickSDR2 / Brick3SDR** (Protocol 2), unless a row says otherwise.
+**v0.25.57** adds **instant replay** with **Save 2 min**, plays recordings
+inside Lyra, can record your own TX audio, reads the right watts on
+ANAN-7000DLE / 8000DLE class radios, and fixes many small things.
 **v0.25.56** fixes a crash when changing the Rate, shows finer panadapter
 and waterfall detail as you zoom, and stops the mouse wheel from changing
 settings by accident.
@@ -53,10 +56,11 @@ long return point.
 
 > **Legend:** ✅ working now · 🚧 in progress · 🗺️ planned (see [Roadmap](Roadmap))
 
-### Last several builds (0.25.16 → 0.25.56)
+### Last several builds (0.25.16 → 0.25.57)
 
 | Build | What landed |
 |---|---|
+| **0.25.57** | **Instant replay:** hear the last 15 seconds of receive audio again, up to a minute; **Save 2 min** keeps the last two minutes as a recording (from Lyra Glass by N9BC). **Recorder:** play recordings inside Lyra, optionally record your own TX audio, snapshots up to 120 a minute. **Power meter:** correct watts on ANAN-7000DLE / 8000DLE, Orion MkII, Anvelina-Pro3 and Red Pitaya; the meter follows **Calibrate this band** on every Protocol 2 radio; settings go up to 1500 W. **Fixes:** PureSignal Reset clears, TX Inhibit covers CW, CAT releases transmit when its program disconnects, and more. New features not tried on a Hermes Lite 2 yet. **v0.25.56** is the previous public build |
 | **0.25.56** | **Crash when changing the Rate fixed**: switching the sample rate could close Lyra without warning on any radio; rare, and present in earlier builds. **Finer detail as you zoom** on the receive panadapter and waterfall, down to about 6 Hz per point (main receiver; RX2 and the Lyra-to-Lyra laptop view are unchanged). **Mouse wheel in Settings** scrolls the page and no longer changes a setting under the pointer. **v0.25.55** is the previous public build |
 | **0.25.55** | **MIDI controllers built in** (Settings → MIDI): wheels, knobs, faders and buttons, Learn, live monitor, CTR2-Max layout and a Hercules DJControl Compact starter; unplugging a controller that has the radio keyed drops transmit (tested on both). **MON TX** works without a VAC and plays the finished transmit audio (or the mic with no delay). **RX Out / Mon Out**; the radio jack is about 10 dB louder on Protocol 2. **Save question on exit** for unsaved profile changes. **TCI:** transmit drops if the program that keyed it goes away. |
 | **0.25.54** | **PureSignal feedback input Ext2** (Settings → Hardware → Transmit) for the **Anvelina-Pro3** with an external sampler; confirmed by a tester, feedback 161. Other choices unchanged. **Receive DSP over TCI:** NR, NB, ANF, LMS (ANC), APF, BIN, notches, squelch, AGC mode and gain, and balance now act when a controller or other TCI program sends them, and Lyra sends its changes back. **midi2tci** no longer recommended |
@@ -183,9 +187,10 @@ long return point.
 - ✅ **Tuner memory** — manual-ATU settings per band and per antenna
 - ✅ **Frequency calibration** against WWV / time stations
 - ✅ **Session recorder** — RX audio on Protocol 1 and Protocol 2 + timed
-  panadapter snapshots (Vulkan-safe, up to 60 a minute) → a synced
-  **MP4**; record gain + level meter with CLIP light (v0.25.51); default
+  panadapter snapshots (Vulkan-safe, up to 120 a minute) → a synced
+  **MP4**; plays inside Lyra, and can include your own TX audio (v0.25.57); record gain + level meter with CLIP light (v0.25.51); default
   folder `%USERPROFILE%\Lyra\Recordings` (v0.25.12, never Program Files)
+- ✅ **Instant replay** — last 15 s to a minute of receive audio again; **Save 2 min** as a recording (v0.25.57)
 - ✅ **CAT / Serial** — Kenwood TS-480/2000 CAT over COM/TCP, serial PTT, serial CW key (CTS/DSR). A Winkeyer keys the **radio KEY jack** (Iambic off) or that serial key line — Lyra does not own the Winkeyer USB protocol.
 - ✅ **QRV board** (v0.25.43; double-click tune v0.25.44) — opt-in presence roster at **https://qrvsdr.cc** (call, band, mode, app). Default **off**. Toolbar **QRV** after Apps; **View → QRV**. **QRT** on disable / disconnect / quit. Exact Hz optional. **Double-click** a Lyra+Hz row to tune the focused VFO; single-click highlights only. Discord **#qrv** is server cron, not a Lyra connection. [User Guide](User-Guide#qrv-board)
 - ✅ **TCI server** — two channels; `vfo:0,1` = SPLIT VFO B, `vfo:1,0` / `dds:1` = SUB; RX1 + RX2 S-meter sensors; **CW terminal** (key line stays up between letters; callsign correct mid-send) and **TX sensors** that keep reporting at receive; handshake sends `start` only when the radio session is running (otherwise `stop` then `ready`); **STOP** never closes the radio and never drops MOX (echoes `start` while live so WSJT-X / JTDX stay attached and can key); **TUNE** keys the host TUN path, **TRX** keys MOX, **CHRONO** TX-audio headers use the negotiated rate / samples / format / channels (v0.25.14; MSHV / WSJT-X / JTDX / SDRLogger+); **[SDRLogger+ Combo](SDRLogger-Plus-Combo)** (call/name/RST from **RX1** + one-click log); **[Lyra Remote](Lyra-Remote)** voice session (password proof, then that browser's microphone) and a fifth TX-sensor number, ALC headroom (v0.25.21)

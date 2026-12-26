@@ -14,6 +14,8 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
+#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -249,6 +251,99 @@ qint64 RecorderEngine::recordingsSizeBytes() const {
     return total;
 }
 
+bool RecorderEngine::roomForMore() {
+    if (cfg_.capMB <= 0
+        || recordingsSizeBytes() < cfg_.capMB * 1024LL * 1024LL)
+        return true;
+    // Auto-prune-oldest is an opt-in Stage-later hook; for now refuse
+    // rather than silently delete the operator's recordings.
+    emit error(tr("Recordings are at the %1 MB storage limit — free "
+                  "space or raise the cap in Settings → Recording.")
+                   .arg(cfg_.capMB));
+    return false;
+}
+
+// Session folder: 2026-07-11_143210_14074kHz_USB
+QString RecorderEngine::sessionName(qint64 freqHz, const QString &mode) const {
+    const QString stamp =
+        QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd_HHmmss"));
+    QString safeMode = mode;
+    safeMode.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9]")));
+    if (safeMode.isEmpty()) safeMode = QStringLiteral("RX");
+    return QStringLiteral("%1_%2kHz_%3")
+        .arg(stamp, QString::number(freqHz / 1000), safeMode);
+}
+
+// ── audio already received ─────────────────────────────────────────────────
+bool RecorderEngine::saveClip(std::vector<float> mono, int rate, qint64 freqHz,
+                              const QString &mode) {
+    if (rate <= 0 || mono.size() < size_t(rate)) {
+        emit error(tr("There is no receive audio to save yet."));
+        return false;
+    }
+    QString err;
+    if (!ensureRootWritable(&err)) { emit error(err); return false; }
+    if (!roomForMore()) return false;
+
+    const QDir root(recordRoot());
+    const QString base = sessionName(freqHz, mode) + QStringLiteral("_replay");
+    QString dir = root.filePath(base);
+    for (int i = 2; QFileInfo::exists(dir); ++i)      // twice in one second
+        dir = root.filePath(QStringLiteral("%1%2").arg(base).arg(i));
+    if (!QDir().mkpath(dir)) {
+        emit error(tr("Couldn't create the session folder:\n%1").arg(dir));
+        return false;
+    }
+
+    const float g = float(std::pow(10.0, cfg_.recordTrimDb / 20.0));
+    QPointer<RecorderEngine> self(this);
+    QThreadPool::globalInstance()->start(
+        [self, mono = std::move(mono), rate, freqHz, mode, dir, g]() mutable {
+        for (float &v : mono) v *= g;
+        const QString wavPath =
+            QDir(dir).filePath(QStringLiteral("audio_001.wav"));
+        WavStreamWriter w;
+        bool ok = w.open(QFile::encodeName(wavPath).toStdString(), 1, rate)
+                  && w.write(mono.data(), int(mono.size()));
+        ok = w.close() && ok;
+        if (ok) {
+            QJsonObject a;
+            a["file"]     = QStringLiteral("audio_001.wav");
+            a["rateHz"]   = rate;
+            a["channels"] = 1;
+            a["frames"]   = double(mono.size());
+            QJsonObject o;
+            o["created"]     = QDateTime::currentDateTime().toString(Qt::ISODate);
+            o["durationSec"] = double(mono.size() / size_t(rate));
+            o["source"]      = QStringLiteral("rx");
+            o["freqHz"]      = double(freqHz);
+            o["mode"]        = mode;
+            o["audio"]       = QJsonArray{a};
+            o["snapshots"]   = QJsonArray();
+            QFile f(QDir(dir).filePath(QStringLiteral("session.json")));
+            const QByteArray js = QJsonDocument(o).toJson(QJsonDocument::Indented);
+            ok = f.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                 && f.write(js) == js.size();
+        }
+        if (!ok) {                          // leave no half-written session
+            QFile::remove(wavPath);
+            QFile::remove(QDir(dir).filePath(QStringLiteral("session.json")));
+            QDir().rmdir(dir);
+        }
+        const double sec = double(mono.size()) / rate;
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, ok, dir, sec] {
+            if (!self) return;
+            if (ok) {
+                emit self->clipSaved(dir, sec);
+                emit self->sessionsChanged();
+            } else {
+                emit self->error(tr("Couldn't write the recording in:\n%1").arg(dir));
+            }
+        }, Qt::QueuedConnection);
+    });
+    return true;
+}
+
 // ── start / stop ────────────────────────────────────────────────────────────
 bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
     if (recording_.load()) return true;
@@ -263,27 +358,9 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
     QString err;
     if (!ensureRootWritable(&err)) { emit error(err); return false; }
 
-    if (cfg_.capMB > 0) {
-        const qint64 cap = cfg_.capMB * 1024LL * 1024LL;
-        if (recordingsSizeBytes() >= cap) {
-            // Auto-prune-oldest is an opt-in Stage-later hook; for now refuse
-            // rather than silently delete the operator's recordings.
-            emit error(tr("Recordings are at the %1 MB storage limit — free "
-                          "space or raise the cap in Settings → Recording.")
-                           .arg(cfg_.capMB));
-            return false;
-        }
-    }
+    if (!roomForMore()) return false;
 
-    // Session folder: 2026-07-11_143210_14074kHz_USB
-    const QString stamp =
-        QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd_HHmmss"));
-    const QString fk = QString::number(freqHz / 1000);
-    QString safeMode = mode;
-    safeMode.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9]")));
-    if (safeMode.isEmpty()) safeMode = QStringLiteral("RX");
-    const QString name = QStringLiteral("%1_%2kHz_%3").arg(stamp, fk, safeMode);
-    sessionDir_ = QDir(recordRoot()).filePath(name);
+    sessionDir_ = QDir(recordRoot()).filePath(sessionName(freqHz, mode));
     if (!QDir().mkpath(sessionDir_)) {
         emit error(tr("Couldn't create the session folder:\n%1").arg(sessionDir_));
         return false;
@@ -291,7 +368,7 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
 
     startFreqHz_  = freqHz;
     startMode_    = mode;
-    fileChannels_ = cfg_.recordTx ? 2 : 1;
+    fileChannels_ = 1;
     fileIndex_    = 1;
     framesInFile_ = 0;
     audioFiles_.clear();
@@ -306,6 +383,7 @@ bool RecorderEngine::start(qint64 freqHz, const QString &mode) {
 
     fifo_->clear();
     writeError_.store(false);
+    fedFrames_.store(0, std::memory_order_relaxed);
     running_.store(true, std::memory_order_release);
     clock_.start();
     recording_.store(true, std::memory_order_release);
@@ -348,6 +426,12 @@ void RecorderEngine::stop() {
 // ── audio in (RT-safe) ──────────────────────────────────────────────────────
 void RecorderEngine::feedAudio(const float *in, int frames, int channels) {
     if (!recording_.load(std::memory_order_acquire) || !in || frames <= 0) return;
+    if (feedBusy_.test_and_set(std::memory_order_acquire)) return;
+    struct Release {
+        std::atomic_flag &f;
+        ~Release() { f.clear(std::memory_order_release); }
+    } release{feedBusy_};
+    fedFrames_.fetch_add(frames, std::memory_order_relaxed);
     if (channels == fileChannels_) {
         fifo_->push(in, size_t(frames) * size_t(channels));
         return;
@@ -381,12 +465,22 @@ void RecorderEngine::feedAudio(const float *in, int frames, int channels) {
 
 void RecorderEngine::feedAudioDoubles(const double *in, int frames, int channels) {
     if (!recording_.load(std::memory_order_acquire) || !in || frames <= 0) return;
+    feedDoubles(in, frames, channels,
+                recordScale_.load(std::memory_order_relaxed));
+}
+
+void RecorderEngine::feedTxMono(const double *mono, int frames) {
+    if (!recording_.load(std::memory_order_acquire) || !mono || frames <= 0) return;
+    feedDoubles(mono, frames, 1, txScale_.load(std::memory_order_relaxed));
+}
+
+void RecorderEngine::feedDoubles(const double *in, int frames, int channels,
+                                 float g) {
     // Convert doubles → float in a fixed stack chunk, then hand each chunk to
     // feedAudio (which does the channel-layout mapping).  No allocation.
     constexpr int kChunk = 2048;                 // frames
     float tmp[kChunk * 2];
     const int ch = std::min(channels, 2);
-    const float g = recordScale_.load(std::memory_order_relaxed);
     float pk = 0.0f;
     int done = 0;
     while (done < frames) {
@@ -402,7 +496,7 @@ void RecorderEngine::feedAudioDoubles(const double *in, int frames, int channels
         feedAudio(tmp, n, ch);
         done += n;
     }
-    // Single producer: a plain raise is enough (the GUI only resets to 0).
+    // A plain raise is enough (the GUI only resets to 0).
     if (pk > peakAbs_.load(std::memory_order_relaxed))
         peakAbs_.store(pk, std::memory_order_relaxed);
 }
@@ -411,11 +505,20 @@ void RecorderEngine::updateRecordScale() {
     const double db = cfg_.recordTrimDb - afGainDb_;
     recordScale_.store(float(std::pow(10.0, db / 20.0)),
                        std::memory_order_relaxed);
+    txScale_.store(float(std::pow(10.0, cfg_.recordTrimDb / 20.0)),
+                   std::memory_order_relaxed);
 }
 
 void RecorderEngine::setAfGainDb(double db) {
     afGainDb_ = db;
     updateRecordScale();
+}
+
+void RecorderEngine::setRecordTxOn(bool on) {
+    if (cfg_.recordTx == on) return;
+    cfg_.recordTx = on;
+    saveConfig();
+    emit recordTxOnChanged(on);
 }
 
 void RecorderEngine::setRecordTrimDb(double db) {
@@ -472,7 +575,7 @@ void RecorderEngine::setSnapshotsOn(bool on) {
 }
 
 void RecorderEngine::setSnapshotsPerMin(int perMin) {
-    perMin = std::clamp(perMin, 1, 60);
+    perMin = std::clamp(perMin, 1, 120);
     if (int(cfg_.snapshotsPerMin + 0.5) == perMin) return;
     cfg_.snapshotsPerMin = perMin;
     saveConfig();
@@ -542,12 +645,17 @@ QString RecorderEngine::reserveSnapshotFile() {
         QStringLiteral("snap_%1.png").arg(snapIndex_, 4, 10, QLatin1Char('0')));
 }
 
+double RecorderEngine::audioPositionSec() const {
+    return double(fedFrames_.load(std::memory_order_relaxed)) / cfg_.audioRateHz;
+}
+
 void RecorderEngine::noteSnapshot(const QString &absPngPath, qint64 freqHz,
-                                  const QString &mode) {
+                                  const QString &mode, double audioSec) {
     const qint64 offsetSec = recording_.load() ? clock_.elapsed() / 1000 : 0;
     QJsonObject o;
     o["file"]      = QFileInfo(absPngPath).fileName();
     o["offsetSec"] = double(offsetSec);
+    o["audioSec"]  = audioSec >= 0.0 ? audioSec : audioPositionSec();
     o["freqHz"]    = double(freqHz);
     o["mode"]      = mode;
     QMutexLocker lk(&snapMutex_);

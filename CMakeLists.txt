@@ -18,8 +18,8 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.56
-    DESCRIPTION "Lyra Ring Nebula — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
+    VERSION 0.25.57
+    DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -395,6 +395,10 @@ qt_add_executable(lyra
     src/recorder/RecorderEngine.cpp
     src/recorder/SessionConverter.h
     src/recorder/SessionConverter.cpp
+    src/recorder/SessionReader.h
+    src/recorder/SessionReader.cpp
+    src/playerdialog.h
+    src/playerdialog.cpp
     # TX-rip Phase 1 step 1c-e — tci/ empty skeletons (4 NEW
     # components; TciServer.{h,cpp} stays at top level and is
     # rewritten in-place in Phase 2 per §10.2 / §7).  Populated
@@ -697,7 +701,7 @@ target_include_directories(lyra PRIVATE src)
 set(LYRA_APP_NAME "Lyra-cpp" CACHE STRING "Settings / app-data name")
 target_compile_definitions(lyra PRIVATE
     LYRA_VERSION="${PROJECT_VERSION}"
-    LYRA_VERSION_NAME="Ring Nebula"
+    LYRA_VERSION_NAME="M56"
     LYRA_REPO_OWNER="N8SDR1"
     LYRA_REPO_NAME="Lyra-SDR-cpp"
     LYRA_APP_NAME="${LYRA_APP_NAME}"
@@ -894,6 +898,16 @@ target_include_directories(test_puresignal_ddc_map PRIVATE src)
 target_link_libraries(test_puresignal_ddc_map PRIVATE Qt6::Core)
 if(MSVC)
     target_compile_options(test_puresignal_ddc_map PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_power_coupler EXCLUDE_FROM_ALL
+    scratch/test_power_coupler.cpp
+    src/hardware/HardwareCatalog.cpp
+)
+target_include_directories(test_power_coupler PRIVATE src)
+target_link_libraries(test_power_coupler PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_power_coupler PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 add_executable(test_p2_ctune EXCLUDE_FROM_ALL
@@ -1158,6 +1172,36 @@ if(MSVC)
     target_compile_options(test_wav_io PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# Instant replay test (InstantReplay.h).  Qt-free; EXCLUDE_FROM_ALL.
+# Build + run:  cmake --build build --target test_replay
+add_executable(test_replay EXCLUDE_FROM_ALL
+    scratch/test_replay.cpp
+    src/dsp/InstantReplay.h
+)
+target_include_directories(test_replay PRIVATE src)
+if(MSVC)
+    target_compile_options(test_replay PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Recording player test (needs a sound device; plays silent).
+# Build + run:  cmake --build build --target test_player
+add_executable(test_player EXCLUDE_FROM_ALL
+    scratch/test_player.cpp
+    src/playerdialog.h
+    src/playerdialog.cpp
+    src/recorder/SessionReader.h
+    src/recorder/SessionReader.cpp
+    src/recorder/WavStreamWriter.cpp
+    src/recorder/RecorderEngine.h
+    src/recorder/RecorderEngine.cpp
+)
+target_include_directories(test_player PRIVATE src)
+target_link_libraries(test_player PRIVATE Qt6::Widgets Qt6::Multimedia)
+set_target_properties(test_player PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_player PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # Session Recorder (#201) Stage 1 — engine + streaming WAV writer unit test.
 # Qt Core only (QSettings isolated to a temp INI); EXCLUDE_FROM_ALL.
 # Build + run:  cmake --build build --target test_recorder
@@ -1167,6 +1211,8 @@ add_executable(test_recorder EXCLUDE_FROM_ALL
     src/recorder/WavStreamWriter.cpp
     src/recorder/RecorderEngine.h
     src/recorder/RecorderEngine.cpp
+    src/recorder/SessionReader.h
+    src/recorder/SessionReader.cpp
 )
 target_include_directories(test_recorder PRIVATE src)
 target_link_libraries(test_recorder PRIVATE Qt6::Core)

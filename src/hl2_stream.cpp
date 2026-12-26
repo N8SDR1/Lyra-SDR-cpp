@@ -1205,9 +1205,8 @@ void HL2Stream::open(const QString &ip) {
         setTwoToneEnabled(false);
     if (noiseEnabled_.load(std::memory_order_relaxed))
         setNoiseEnabled(false);
-    tuneEnabled_.store(false, std::memory_order_relaxed);
-    twoToneEnabled_.store(false, std::memory_order_relaxed);
-    noiseEnabled_.store(false, std::memory_order_relaxed);
+    if (tuneEnabled_.load(std::memory_order_relaxed))
+        setTuneEnabled(false);
     requestedMox_  = false;
     fsmRunning_    = false;
     if (moxActive_) { moxActive_ = false; emit moxActiveChanged(false); }
@@ -1632,15 +1631,20 @@ void HL2Stream::close() {
     // here (bypassing the FSM's TR-delay chain) because the workers
     // are about to die — there's no time for a graceful keyup.
     mox_.store(false, std::memory_order_release);
+    // The wire reads XmitBit, not mox_. Left set, the last frames stay
+    // keyed and the next Start begins with PureSignal routed for transmit.
+    lyra::wire::XmitBit = 0;
+    refreshPsWire();
     // TX-0c-tune — force-disarm in lockstep with the MOX clear so the
-    // final EP2 frames carry silent TX I/Q.
+    // final EP2 frames carry silent TX I/Q. Through the setter, so the
+    // tone generator itself stops: clearing only the flag left the tone
+    // running for the next voice key-down.
     if (twoToneEnabled_.load(std::memory_order_relaxed))
         setTwoToneEnabled(false);
     if (noiseEnabled_.load(std::memory_order_relaxed))
         setNoiseEnabled(false);
-    tuneEnabled_.store(false, std::memory_order_relaxed);
-    twoToneEnabled_.store(false, std::memory_order_relaxed);
-    noiseEnabled_.store(false, std::memory_order_relaxed);
+    if (tuneEnabled_.load(std::memory_order_relaxed))
+        setTuneEnabled(false);
     requestedMox_  = false;
     fsmRunning_    = false;
     if (moxActive_) {
@@ -3595,6 +3599,7 @@ void HL2Stream::syncPsAttToTxBand() {
         ? qs.value(key).toInt()
         : psAttMoxSeed_;
     psFsm_->restoreLastAtt(db);
+    psFsm_->clearForBandChange();
     if (moxActive() && psArmed_)
         psFsm_->writeLastAtt();
     emit psAutoAttDbChanged(psAutoAttDb());
@@ -4028,6 +4033,11 @@ void HL2Stream::setPsUiMode(const QString &uiMode) {
 bool HL2Stream::psLiveArmed() const {
     if (deskPs_) return deskPsLive_;
     return psAttestation_ && psArmed_ && !psDigitalLockout();
+}
+
+void HL2Stream::detachPureSignal() {
+    if (psFsm_)
+        psFsm_->detachEngine();
 }
 
 void HL2Stream::resetPureSignal() {
@@ -4518,6 +4528,7 @@ void HL2Stream::requestCwKeyFromSerial(bool down) {
         }
         return;
     }
+    if (down && keyingBlocked("CW key")) return;
     if (down) {
         if (serialCwHangTimer_) serialCwHangTimer_->stop();   // cancel pending drop
         setCwxPtt(true);          // hold TX (message level)
@@ -4565,23 +4576,55 @@ int HL2Stream::pushWaterfallIdAudio(const QString &callsign, double level,
     return ms;
 }
 
+// The one list of reasons not to transmit, shared by the MOX funnel and the
+// CW paths (on a Hermes Lite 2 the radio keys CW itself, without MOX).
+bool HL2Stream::keyingBlocked(const char *what) {
+    const char *why = nullptr;
+    if (txInhibit_)
+        why = "External TX Inhibit is on";
+    else if (convertLockout_)
+        why = "a recording is converting to MP4";
+    else if (xvtr_ && xvtr_->rxOnlyForRf(
+                 txFreqHz_.load(std::memory_order_relaxed)))
+        why = "transverter slot is RX-only";
+    if (!why) return false;
+    safetyLog(QStringLiteral("TX: %1 BLOCKED — %2")
+                  .arg(QString::fromLatin1(what), QString::fromLatin1(why)));
+    return true;
+}
+
+void HL2Stream::disarmGenerators() {
+    if (tuneEnabled_.load(std::memory_order_relaxed))    setTuneEnabled(false);
+    if (twoToneEnabled_.load(std::memory_order_relaxed)) setTwoToneEnabled(false);
+    if (noiseEnabled_.load(std::memory_order_relaxed))   setNoiseEnabled(false);
+}
+
+void HL2Stream::dropCwNow() {
+    if (cwKeyer_) cwKeyer_->abort();
+    if (serialCwHangTimer_) serialCwHangTimer_->stop();
+    setCwxKey(false);
+    setCwxPtt(false);
+    setCwKeyingActive(false);
+}
+
+void HL2Stream::setConvertLockout(bool on) {
+    if (convertLockout_ == on) return;
+    convertLockout_ = on;
+    if (on) dropCwNow();
+    applyCwKeyerEnable();
+}
+
 void HL2Stream::requestMox(bool on, PttSource source) {
     // #94 External TX Inhibit — hard lockout at the single keying funnel.
     // Block EVERY keydown intent (covers Manual / HW-PTT / TCI / CW / TUN /
     // Auto-ID — they all route through here).  Keyup (on=false) ALWAYS passes
     // so an in-flight TX can always fall back to RX.
-    if (on && txInhibit_) {
-        safetyLog(QStringLiteral("TX: keying BLOCKED — External TX Inhibit is on"));
-        return;
-    }
-    // #201 — no TX while the offline MP4 converter is running (TX ⇄ convert
-    // mutual lockout).  Transient; keyup always passes.
-    if (on && convertLockout_) {
-        safetyLog(QStringLiteral("TX: keying BLOCKED — a recording is converting to MP4"));
-        return;
-    }
-    if (on && xvtr_ && xvtr_->rxOnlyForRf(txFreqHz_.load(std::memory_order_relaxed))) {
-        safetyLog(QStringLiteral("TX: keying BLOCKED — transverter slot is RX-only"));
+    // #201 — also no TX while the offline MP4 converter is running (TX ⇄
+    // convert mutual lockout), or on an RX-only transverter slot.
+    if (on && keyingBlocked("keying")) {
+        // Tune / two-tone arm their tone just before asking to key. If the
+        // key is refused the tone must not wait for the next voice over.
+        if (!keyRequested()) disarmGenerators();
         return;
     }
     requestedMox_ = on;
@@ -4613,6 +4656,10 @@ void HL2Stream::requestMox(bool on, PttSource source) {
     if (!fsmRunning_) {
         fsmAdvance();
     }
+    // The pulse above lets the P2 bridge withdraw the key on the spot; that
+    // is a refusal too, with no MOX-off edge to disarm the tone.
+    if (on && !keyRequested() && !mox_.load(std::memory_order_relaxed))
+        disarmGenerators();
     // If fsmRunning_ is true the chain in flight will see the new
     // intent at its next timer boundary — no race with the wire
     // worker because all FSM bookkeeping is single-thread.
@@ -4702,6 +4749,7 @@ void HL2Stream::fsmKeydownPostMox() {
         setTxStepAttnDb(savedTxStepAttn_);
         updateOcPattern(/*transmitting=*/false);
         fireKeyRelease();
+        disarmGenerators();   // no MOX-off edge follows to do it
         safetyLog(QStringLiteral(
             "TX: keydown cancelled mid-mox_delay; ATT-on-TX restored"));
         fsmRunning_ = false;
@@ -5451,10 +5499,15 @@ void HL2Stream::setTxInhibit(bool on) {
     emit txInhibitChanged(on);
     safetyLog(on ? QStringLiteral("TX: External TX Inhibit ENGAGED — keying locked out")
                  : QStringLiteral("TX: External TX Inhibit cleared"));
-    // If we just locked out while keyed, drop to RX now (keyup always passes
-    // the gate above).
-    if (on && mox_.load(std::memory_order_relaxed))
-        requestMox(false, PttSource::Manual);
+    // If we just locked out while keyed (or while a key-down is still in its
+    // relay delay), drop to RX now (keyup always passes the gate above).
+    // CW first: it can be on the air without MOX.
+    if (on) {
+        dropCwNow();
+        if (keyRequested() || mox_.load(std::memory_order_relaxed))
+            requestMox(false, PttSource::Manual);
+    }
+    applyCwKeyerEnable();
 }
 
 // §15.31 — ATT-on-TX dB value (0..31; default 31).  Persists + emits;
@@ -5606,7 +5659,10 @@ void HL2Stream::applyCwKeyerEnable() {
     if (!p) return;                         // radio not created yet
     const int tm = txMode_.load(std::memory_order_relaxed);
     const bool cw = (tm == 3 || tm == 4);   // WDSP CWL / CWU
-    p->cw.cw_enable = (cwFwKeyer_ && cw) ? 1 : 0;
+    // This bit is also what lets the radio key from its own paddle jack, so
+    // TX Inhibit has to clear it: that path never reaches requestMox.
+    const bool allowed = !txInhibit_ && !convertLockout_;
+    p->cw.cw_enable = (cwFwKeyer_ && cw && allowed) ? 1 : 0;
 }
 
 // =========================================================================
@@ -5782,6 +5838,7 @@ void HL2Stream::applyP2CwCarrier() {
 }
 
 void HL2Stream::applyRemoteCw(bool key, bool ptt) {
+    if ((key || ptt) && keyingBlocked("CW")) key = ptt = false;
     setCwxKey(key);
     setCwxPtt(ptt);
     if (suppressLocalTxBadge_.load(std::memory_order_relaxed))
@@ -5819,6 +5876,7 @@ void HL2Stream::sendCw(const QString& text) {
     const int tm = txMode_.load(std::memory_order_relaxed);
     if (!(tm == 3 || tm == 4)) return;      // CW mode only (cw_enable gate)
     if (text.isEmpty()) return;
+    if (keyingBlocked("CW")) return;
     ensureCwKeyer();
     cwKeyer_->send(text.toStdString(), cwKeyerSpeedWpm_, cwKeyerWeight_);
 }
@@ -5837,6 +5895,7 @@ void HL2Stream::cwQueueMessage(const QString& prefix, const QString& call,
     const int tm = txMode_.load(std::memory_order_relaxed);
     if (!(tm == 3 || tm == 4)) return;
     if (prefix.isEmpty() && call.isEmpty() && suffix.isEmpty()) return;
+    if (keyingBlocked("CW")) return;
     ensureCwKeyer();
     cwKeyer_->queueMessage(prefix.toStdString(), call.toStdString(),
                            suffix.toStdString(),
@@ -5854,6 +5913,7 @@ void HL2Stream::cwTypeAhead(const QString& s) {
     const int tm = txMode_.load(std::memory_order_relaxed);
     if (!(tm == 3 || tm == 4)) return;      // CW mode only (cw_enable gate)
     if (s.isEmpty()) return;
+    if (keyingBlocked("CW")) return;
     ensureCwKeyer();
     for (const QChar qc : s) {
         const char c = qc.toLatin1();

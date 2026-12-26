@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "dsp/TxAudioTap.h"    // finished TX signal -> monitor audio
+#include "dsp/InstantReplay.h" // hear the last seconds again (value member)
 #include "dsp/MonitorRing.h"   // #90 — TX-monitor SPSC ring (value member)
 #include "dsp/CwDecoder.h"     // #173 CW-5a — RX CW decoder (value member)
 #include "dsp/deepfist/NeuralCwDecoder.h" // DeepFist neural CW decoder (2nd engine)
@@ -573,6 +574,20 @@ public:
     // transient state.  setAutoMuteOnTx is the operator's master switch
     // (persisted; default ON).
     Q_INVOKABLE void setTxMuted(bool m);
+    // Instant replay: hear the last 15 s of receive audio again, 15 more per
+    // press up to a minute.  Speakers / radio jack only; every tap (TCI, VAC,
+    // recorder, CW decoder, remote desk) stays on the live audio.  Arm while a
+    // local radio runs.  Transmitting ends it, see setReplayTx.
+    void setReplayArmed(bool on);
+    void setReplayTx(bool on);
+    void replayPress();
+    void replayStop();
+    int  replayBackSec() const { return replayShown_; }   // 0 = live
+    // The last two minutes of receive audio, mono at outRate, AF gain out.
+    std::vector<float> replayCopy() const {
+        return replay_.copyMono(lyra::dsp::InstantReplay::kKeepSec);
+    }
+    int  audioOutRate() const { return cfg_.outRate; }
     Q_INVOKABLE void setAutoMuteOnTx(bool on);
     // RX-on-unkey delay: ms to hold RX audio muted AFTER the keyup MOX-off
     // edge, so the TX-coupled tail flushes + the T/R settles before audio
@@ -1046,6 +1061,20 @@ public:
     // The ClipRecorder feed it points at is a lock-free no-op unless the
     // operator is recording an RX clip, so it costs nothing otherwise.
     void setRxRecordTap(std::function<void(const double *audio, int nframes)> tap);
+    // The operator's own overs for the session recorder: 48 kHz mono, called on
+    // the TX thread only while keyed and setTxRecordOn(true).  A copy; the
+    // signal to the radio is never touched.  Silent on test tones and CW.
+    // Set the tap once, before the TX thread runs.
+    void setTxRecordTap(std::function<void(const double *, int)> tap) {
+        txRecordTap_ = std::move(tap);
+    }
+    void setTxRecordOn(bool on) { txRecordOn_.store(on, std::memory_order_relaxed); }
+    void setTxRecordMicGainDb(double db);
+    // True while those overs replace the receive audio in the recording.
+    bool txRecordKeyed() const {
+        return txRecordOn_.load(std::memory_order_relaxed)
+            && txMuted_.load(std::memory_order_relaxed);
+    }
 
     // Step 3d: feed interleaved baseband IQ — (I,Q,I,Q,…) doubles
     // already normalized to [-1,1) — from the RX worker thread.
@@ -1098,6 +1127,7 @@ signals:
     void bandwidthRx2Changed();
     void passbandRx2Changed();
     void txMutedChanged();
+    void replayChanged();
     void autoMuteOnTxChanged();
     void rxResumeDelayMsChanged();
     void afGainChanged();
@@ -1443,6 +1473,13 @@ private:
     // safe posture: a brand-new install can't self-deafen on first key).
     // Gain calc OR's (muted_) with (autoMuteOnTx_ AND txMuted_).
     std::atomic<bool>   txMuted_{false};
+    lyra::dsp::InstantReplay replay_;
+    std::atomic<bool>   replayTx_{false};   // wire MOX or CW keying
+    bool                replayArmed_ = false;
+    int                 replayShown_ = 0;
+    int                 replayIdle_ = 0;
+    QTimer              replayPoll_;        // runs only during a replay
+    void                pollReplay();
     std::atomic<bool>   autoMuteOnTx_{true};
     // RX-on-unkey delay (queued thud/echo fix).  On the keyup MOX-off edge
     // (setTxMuted(false)) the un-mute is deferred by rxResumeDelayMs_ via
@@ -1767,6 +1804,12 @@ private:
     std::atomic<bool>      monFinished_{true};
     std::atomic<int>       monTxMode_{1};        // WDSP TXA mode (1 = USB)
     std::atomic<bool>      monTestTone_{false};  // TUN / two-tone / CW carrier
+    // Session recorder's copy of the finished TX audio (setTxRecordTap).
+    std::function<void(const double *, int)> txRecordTap_;
+    std::atomic<bool>      txRecordOn_{false};
+    std::atomic<double>    txRecordMicGain_{1.0};
+    bool txIsPlainAudio() const;                 // SSB / digital, no test tone
+    void recordTxBlock(const double *mono, int n);
     lyra::dsp::TxAudioTap  txAudioTap_;          // TX pump thread only
     std::vector<qint16>    monSepPcm_;        // audio-thread scratch
     QString                monOutPref_;       // "" / "radio" / "pc:<device>"

@@ -223,16 +223,24 @@ MemoryStore::ImportResult MemoryStore::importCsv(const QString &path,
         // Simple split (handles unquoted fields + basic quoted name/notes).
         QStringList c;
         QString cur; bool inq = false;
-        for (const QChar ch : line) {
-            if (ch == QLatin1Char('"')) { inq = !inq; }
+        for (int i = 0; i < line.size(); ++i) {
+            const QChar ch = line[i];
+            if (inq && ch == QLatin1Char('"')) {
+                if (i + 1 < line.size() && line[i + 1] == ch) { cur += ch; ++i; }
+                else inq = false;               // "" is a quote, " ends it
+            }
+            else if (ch == QLatin1Char('"') && cur.trimmed().isEmpty()) {
+                inq = true; cur.clear();
+            }
             else if (ch == QLatin1Char(',') && !inq) { c << cur; cur.clear(); }
             else cur += ch;
         }
         c << cur;
         if (c.size() < 3) { r.skipped++; continue; }
         bool ok = false;
-        const qint64 hz = qint64(c[1].trimmed().toDouble(&ok));
-        if (!ok || hz <= 0) { r.skipped++; continue; }
+        const double hzIn = c[1].trimmed().toDouble(&ok);
+        if (!ok || !(hzIn >= 1.0 && hzIn <= 2147483647.0)) { r.skipped++; continue; }
+        const qint64 hz = qint64(hzIn);
         Preset p;
         p.name  = c[0].trimmed().left(kMaxName);
         p.freq  = hz;
@@ -249,6 +257,11 @@ MemoryStore::ImportResult MemoryStore::importCsv(const QString &path,
                             ? 1750 : 0;
         }
         incoming.append(p);
+    }
+    if (incoming.isEmpty()) {                 // never wipe the list for nothing
+        r.error = tr("No usable presets were found in that file. "
+                     "Your memories were not changed.");
+        return r;
     }
     if (replace) presets_.clear();
     for (const Preset &p : incoming) {

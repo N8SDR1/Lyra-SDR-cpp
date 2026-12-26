@@ -28,12 +28,24 @@ public:
     };
     FeedDiag takeFeedDiag();
 
+    // Drives a requested reset through the engine with silent blocks, for
+    // when no feedback is arriving (receive, PureSignal switched off, or
+    // Protocol 2 between overs). Set reset=1 and runcal=1 first. True once
+    // the engine has dropped its correction; false = still finishing a
+    // calculation, call again shortly.
+    bool pumpReset();
+
+    // App exit: the TX channel is about to be freed. No engine calls after.
+    void detachEngine();
+    bool detached() const { return detached_.load(std::memory_order_acquire); }
+
 private:
     PsCalcThread() = default;
     std::mutex mu_;
     std::vector<double> tx_;
     std::vector<double> rx_;
     std::atomic<bool> run_{false};
+    std::atomic<bool> detached_{false};
     float peakSq0_ = 0.f;
     float peakSq1_ = 0.f;
     int   sprAcc_  = 0;

@@ -4,7 +4,7 @@
 // runs on the writer thread + finalize on stop()).  Verifies:
 //   * streaming WAV headers are valid (RIFF/WAVE/data sizes patched),
 //   * mono record → 1-channel WAV, exact frame count,
-//   * stereo (recordTx) record from a mono feed → 2-channel WAV (dup),
+//   * stereo (recordTx) record from a mono feed → 1-channel WAV,
 //   * size-based auto-split → multiple numbered files, frames sum correct,
 //   * session.json manifest (audio[] + snapshot metadata) is written & parses.
 //
@@ -13,6 +13,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -22,7 +23,9 @@
 #include <QThread>
 
 #include <cstdio>
+#include <cmath>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "recorder/RecorderEngine.h"
@@ -137,7 +140,7 @@ int main(int argc, char **argv) {
         CHECK(snaps[0].toObject()["file"].toString() == QStringLiteral("snap_0001.png"));
     }
 
-    // ── Test 2: stereo (recordTx) from a MONO feed → 2ch WAV, frames match ──
+    // ── Test 2: recordTx still writes one mono file, frames match ──
     {
         RecorderEngine e;
         RecorderConfig c = e.config();
@@ -148,13 +151,78 @@ int main(int argc, char **argv) {
         CHECK(e.start(7040000, QStringLiteral("LSB")));
         const QString dir = e.sessionDir();
         const int frames = 60000;
-        feedMono(e, frames);                    // mono in → engine dups to stereo
+        feedMono(e, frames);                    // mono in
         e.stop();
 
         WavInfo w = readWav(QDir(dir).filePath(QStringLiteral("audio_001.wav")));
         CHECK(w.ok);
-        CHECK(w.channels == 2);
-        CHECK(w.dataBytes == quint32(frames) * 2u * 4u);
+        CHECK(w.channels == 1);
+        CHECK(w.dataBytes == quint32(frames) * 4u);
+    }
+
+    // ── Test 2b: RX, then the operator's over, then RX → one line, in order ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = true; c.snapshotsOn = false;
+        c.splitMinutes = 0; c.splitMB = 0; c.hardLimitMin = 0; c.capMB = 0;
+        c.recordTrimDb = -6.0;
+        e.setConfig(c);
+        e.setAfGainDb(20.0);                  // must not reach the TX level
+        CHECK(e.start(3630000, QStringLiteral("LSB")));
+        const QString dir = e.sessionDir();
+        std::vector<double> rx(2 * 480, 1.0), tx(480, 0.5);
+        auto run = [&](bool keyed) {
+            for (int i = 0; i < 20; ++i) {
+                if (keyed) e.feedTxMono(tx.data(), 480);
+                else       e.feedAudioDoubles(rx.data(), 480, 2);
+                QThread::usleep(300);
+            }
+        };
+        run(false); run(true); run(false);
+        e.stop();
+        QFile f(QDir(dir).filePath(QStringLiteral("audio_001.wav")));
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray b = f.readAll();
+        CHECK(b.size() == 44 + 3 * 9600 * 4);
+        const auto *v = reinterpret_cast<const float *>(b.constData() + 44);
+        const float g = 0.501187f;            // -6 dB
+        bool ok = b.size() == 44 + 3 * 9600 * 4;
+        for (int i = 0; ok && i < 3 * 9600; ++i) {
+            const float want = i / 9600 == 1 ? 0.5f * g : 0.1f * g;
+            ok = std::abs(v[i] - want) < 1e-4f;
+        }
+        CHECK(ok);
+    }
+
+    // ── Test 2c: both threads feeding at once never tears a block ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = true; c.recordTrimDb = 0.0;
+        c.snapshotsOn = false; c.hardLimitMin = 0; c.capMB = 0;
+        e.setConfig(c); e.setAfGainDb(0.0);
+        CHECK(e.start(3630000, QStringLiteral("LSB")));
+        const QString dir = e.sessionDir();
+        auto feed = [&](double val) {
+            std::vector<double> m(64, val);
+            for (int i = 0; i < 6000; ++i) {
+                e.feedTxMono(m.data(), 64);
+                if (i % 50 == 0) QThread::msleep(1);
+            }
+        };
+        std::thread a(feed, 0.25), b2(feed, 0.75);
+        a.join(); b2.join();
+        e.stop();
+        QFile f(QDir(dir).filePath(QStringLiteral("audio_001.wav")));
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray b = f.readAll();
+        const int n = int((b.size() - 44) / 4);
+        const auto *v = reinterpret_cast<const float *>(b.constData() + 44);
+        bool ok = n > 64 * 6000 && n % 64 == 0;
+        for (int i = 0; ok && i < n; ++i)
+            ok = (v[i] == 0.25f || v[i] == 0.75f) && v[i] == v[i - i % 64];
+        CHECK(ok);
     }
 
     // ── Test 3: size-based auto-split → 2 files, frames sum correct ──
@@ -183,6 +251,86 @@ int main(int argc, char **argv) {
         // Both files present on disk.
         CHECK(QFile::exists(QDir(dir).filePath(QStringLiteral("audio_001.wav"))));
         CHECK(QFile::exists(QDir(dir).filePath(QStringLiteral("audio_002.wav"))));
+    }
+
+    // ── Test 4: snapshot rate limits, and a real two-a-second cadence ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = false; c.snapshotsOn = true;
+        c.snapshotsPerMin = 5.0;
+        c.splitMinutes = 0; c.splitMB = 0; c.hardLimitMin = 0; c.capMB = 0;
+        e.setConfig(c);
+        e.setSnapshotsPerMin(500);
+        CHECK(e.snapshotsPerMin() == 120);
+        e.setSnapshotsPerMin(0);
+        CHECK(e.snapshotsPerMin() == 1);
+        e.setSnapshotsPerMin(120);
+
+        int due = 0;
+        QObject::connect(&e, &RecorderEngine::snapshotDue, [&due] { ++due; });
+        CHECK(e.start(7200000, QStringLiteral("LSB")));
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < 5250)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        e.stop();
+        // One at the start, then every 500 ms (the timer may drift 5%).
+        std::printf("  120/min: %d snapshots in 5.25 s\n", due);
+        CHECK(due >= 10 && due <= 12);
+    }
+
+    // ── Test 5: saving audio that was already received ──
+    {
+        RecorderEngine e;
+        RecorderConfig c = e.config();
+        c.path = recRoot; c.recordTx = false; c.snapshotsOn = false;
+        c.splitMinutes = 0; c.splitMB = 0; c.hardLimitMin = 0; c.capMB = 0;
+        c.recordTrimDb = -6.0;
+        e.setConfig(c);
+        QStringList saved, errors;
+        QObject::connect(&e, &RecorderEngine::clipSaved,
+                         [&](const QString &d, double) { saved << d; });
+        QObject::connect(&e, &RecorderEngine::error,
+                         [&](const QString &m) { errors << m; });
+        auto wait = [&](int n) {
+            QElapsedTimer t; t.start();
+            while (saved.size() < n && t.elapsed() < 5000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        };
+        CHECK(!e.saveClip({}, 48000, 7200000, QStringLiteral("LSB")));
+        CHECK(errors.size() == 1);
+
+        // Twice in the same second, while a recording is running.
+        CHECK(e.start(7200000, QStringLiteral("LSB")));
+        std::vector<float> a(48000 * 3, 0.5f);
+        CHECK(e.saveClip(a, 48000, 7200000, QStringLiteral("LSB")));
+        CHECK(e.saveClip(a, 48000, 7200000, QStringLiteral("LSB")));
+        wait(2);
+        CHECK(e.isRecording());
+        const QString live = e.sessionDir();
+        e.stop();
+        CHECK(saved.size() == 2 && saved.value(0) != saved.value(1));
+        CHECK(!saved.contains(live));
+        for (const QString &d : saved) {
+            const QString wav = QDir(d).filePath(QStringLiteral("audio_001.wav"));
+            const WavInfo w = readWav(wav);
+            CHECK(w.ok && w.channels == 1 && w.rate == 48000);
+            CHECK(w.dataBytes == 48000u * 3u * 4u);
+            QFile f(wav); CHECK(f.open(QIODevice::ReadOnly));
+            f.seek(f.size() - 4);
+            float v = 0; const QByteArray b = f.read(4);
+            if (b.size() == 4) std::memcpy(&v, b.constData(), 4);
+            CHECK(std::fabs(v - 0.25059f) < 0.0005f);       // record gain -6 dB
+            QFile j(QDir(d).filePath(QStringLiteral("session.json")));
+            CHECK(j.open(QIODevice::ReadOnly));
+            const QJsonObject o = QJsonDocument::fromJson(j.readAll()).object();
+            CHECK(o["durationSec"].toInt() == 3);
+            CHECK(o["freqHz"].toDouble() == 7200000.0);
+        }
+        // Over the storage limit: refused, nothing written.
+        c.capMB = 1; e.setConfig(c);
+        CHECK(!e.saveClip(a, 48000, 7200000, QStringLiteral("LSB")));
+        CHECK(errors.size() == 2);
     }
 
     if (g_fail == 0) std::printf("test_recorder: ALL PASS\n");

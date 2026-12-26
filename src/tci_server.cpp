@@ -49,6 +49,10 @@ constexpr auto kKeyCombo    = "tci/combo_sdrloggerplus";   // Lyra↔SDRLogger+ 
 constexpr qint64 kVfoLo = 10000;
 constexpr qint64 kVfoHi = 2147483647;
 
+// A frequency a client may set: same ceiling as Lyra's own frequency display
+// (room for transverters).  Anything else would wrap when stored in 32 bits.
+bool tunableHz(qint64 hz) { return hz > 0 && hz <= kVfoHi; }
+
 double dbToLinear(double db) {
     if (db <= -60.0) return 0.0;
     return std::pow(10.0, db / 20.0);
@@ -1740,7 +1744,7 @@ bool TciServer::handleDspCommand(QWebSocket *ws, const QString &cmd,
         if (args.size() >= 3) {
             bool okV = false;
             const double b = args[2].trimmed().toDouble(&okV);
-            if (okV) engine_->setBalance(-std::clamp(b, -40.0, 40.0) / 40.0);
+            if (okV && std::isfinite(b)) engine_->setBalance(-std::clamp(b, -40.0, 40.0) / 40.0);
         } else {
             const QStringList l = dspStateLines(lower);
             if (rx < l.size()) sendTo(ws, l[rx]);
@@ -2494,7 +2498,7 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
         if (!okc) return;
         if (args.size() >= 2) {
             bool f=false; qint64 v=args[1].toLongLong(&f);
-            if (f && stream_) {
+            if (f && stream_ && tunableHz(v)) {
                 if (ch == 0) stream_->setRx1FreqHz(quint32(v));
                 else if (ch == 1) stream_->setRx2FreqHz(quint32(v));
             }
@@ -2520,7 +2524,8 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
         const qint64 offB = engine_ ? engine_->markerOffsetHzRx2() : 0;
         if (args.size() >= 3) {
             bool f = false; const qint64 v = args[2].toLongLong(&f);
-            if (f && stream_) {
+            if (f && stream_ && tunableHz(v)
+                && tunableHz(v - (rxi == 0 ? offA : offB))) {
                 if (rxi == 0) {
                     if (ch == 0) stream_->setRx1FreqHz(quint32(v - offA));
                     else         stream_->setVfoBHz(quint32(v - offA));
@@ -2559,9 +2564,9 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
             : (engine_ ? engine_->markerOffsetHz() : 0);
         if (args.size() >= 3) {                        // SET — vfo = centre + off
             bool oko=false; const qint64 off = args[2].toLongLong(&oko);
-            if (!oko) return;
+            if (!oko || std::abs(double(off)) > 2147483647.0) return;
             const qint64 target = centre + off;
-            if (target <= 0) return;
+            if (!tunableHz(target)) return;
             if (rxi == 1)
                 stream_->setRx2FreqHz(quint32(target));
             else if (ch == 0)
@@ -2630,7 +2635,7 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
     // ── audio: VOLUME / MUTE / RX_VOLUME / RX_MUTE ───────────────
     if (cmd == QStringLiteral("VOLUME")) {
         if (!args.isEmpty() && engine_) { bool f=false; double db=args[0].toDouble(&f);
-            if (f) engine_->setVolume(dbToLinear(db)); }
+            if (f && std::isfinite(db)) engine_->setVolume(dbToLinear(db)); }
         else if (engine_) sendTo(ws, QStringLiteral("volume:%1").arg(qRound(engine_->volumeDb())));
         return;
     }
@@ -2645,7 +2650,7 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
         bool okc=false; const int rx = args.size()>=1 ? parseChannel(args[0],&okc) : -1;
         if (!okc) return;
         if (args.size() >= 3 && engine_) { bool f=false; double db=args[2].toDouble(&f);
-            if (f) {
+            if (f && std::isfinite(db)) {
                 if (rx == 0) engine_->setVolume(dbToLinear(db));
                 else if (rx == 1) engine_->setVolumeRx2(dbToLinear(db));
             }
@@ -3207,7 +3212,7 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
                 if (g && c) argb = c;
             }
             const QString text = args.size() >= 5 ? args.mid(4).join(QLatin1Char(',')) : QString();
-            if (f) spots_->addSpot(args[0], args[1], hz, argb, text);
+            if (f && tunableHz(hz)) spots_->addSpot(args[0], args[1], hz, argb, text);
         }
         return;
     }

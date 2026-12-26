@@ -108,6 +108,12 @@ LogDialog::LogDialog(Prefs *prefs, QWidget *parent)
             this, &LogDialog::appendLine);
 }
 
+// Messages logged while the window is being torn down must not reach it:
+// the text view is destroyed before the base class drops its connections.
+LogDialog::~LogDialog() {
+    QObject::disconnect(&LogBuffer::instance(), nullptr, this, nullptr);
+}
+
 void LogDialog::showEvent(QShowEvent *e) {
     QDialog::showEvent(e);
     fitToScreen();

@@ -91,6 +91,7 @@ signals:
     // moment: it lets the natural "pick a radio + Open" reach the switch
     // instead of silently loading the wrong profile.
     void requestRigSwitch(const QString &rigId);
+    void restoreBackupRequested(const QString &path);
     void openQrvPanelRequested();
 
 private:
@@ -168,8 +169,10 @@ private:
 
 // Interactive selective restore: open <filePath>, ask which sections to bring
 // back (a checklist of the sections the file actually contains), write them to
-// live settings, then offer a restart.  Shared by the File-menu Import and the
-// Backup & Restore tab's Restore buttons.
-void restoreBackupInteractive(QWidget *parent, const QString &filePath);
+// live settings, then offer a restart.  <beforeWrite> runs once the choice is
+// made and can still call it off (false).  MainWindow does the restart itself.
+enum class RestoreOutcome { NotRestored, Restored, RestartNow };
+RestoreOutcome restoreBackupInteractive(QWidget *parent, const QString &filePath,
+                                        const std::function<bool()> &beforeWrite);
 
 } // namespace lyra::ui

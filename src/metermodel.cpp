@@ -216,7 +216,7 @@ MeterModel::MeterModel(lyra::ipc::HL2Stream *stream,
     source_ = (stream_ && (stream_->moxActive() || stream_->cwKeyingActive()))
                   ? txSource_ : rxSource_;
     pwrRatedMaxW_ = std::clamp(
-        s.value(pwrKeyScoped(), 5.0).toDouble(), 0.5, 200.0);
+        s.value(pwrKeyScoped(), 5.0).toDouble(), 0.5, kMaxWatts);
     pwrScaleMaxW_ = pwrRatedMaxW_ * 2.0;
     // TX secondary digital readout default = -1 (none).  Clamp to the
     // valid Source enum range (or -1) so a stale value can't surface
@@ -626,10 +626,8 @@ void MeterModel::setTxSource(int s) {
 }
 
 void MeterModel::setPwrRatedMaxW(double w) {
-    // 0.5 W floor catches the QRP regime; 200 W ceiling covers
-    // operators on legal-limit amps comfortably with the
-    // scale-max = 2 * rated convention (~400 W full scale).
-    w = std::clamp(w, 0.5, 200.0);
+    // 0.5 W floor catches the QRP regime.  Scale max = 2 * rated.
+    w = std::clamp(w, 0.5, kMaxWatts);
     if (std::abs(w - pwrRatedMaxW_) < 1e-6) return;
     pwrRatedMaxW_ = w;
     pwrScaleMaxW_ = w * 2.0;
@@ -681,7 +679,7 @@ QString MeterModel::formatSecondaryText(int src) const {
     switch (src) {
     case PWR: {
         const double raw = (p2_ && p2_->isRunning())
-            ? p2_->forwardPowerW()
+            ? stream_->calibrateFwdW(p2_->forwardPowerW())
             : stream_->fwdPowerCalW();   // per-band-calibrated
         if (std::isnan(raw) || raw < 0.0) return QStringLiteral("PWR —");
         const double w = raw;                          // per-band trim is the cal
@@ -929,7 +927,8 @@ void MeterModel::ladderRowFor(int src, double *level, double *danger) const {
             *level = level_;
         } else {
             const double raw = (p2_ && p2_->isRunning())
-                ? p2_->forwardPowerW() : stream_->fwdPowerCalW();
+                ? stream_->calibrateFwdW(p2_->forwardPowerW())
+                : stream_->fwdPowerCalW();
             const double w = (std::isnan(raw) || raw < 0.0) ? 0.0 : raw;
             *level = std::clamp(w / std::max(pwrScaleMaxW_, 1e-9), 0.0, 1.0);
         }
@@ -1357,7 +1356,8 @@ void MeterModel::computePwr() {
     // default 5 W for a bare on-board PA; the scale is 2× that).
     // Peak and PEP read the highest coupler sample since the previous
     // tick.  The watts cap, SWR, and calibration stay on the live word.
-    // P2 keeps its smoothed forwardPowerW() for every ballistic.
+    // P2 keeps its smoothed forwardPowerW(), with the per-band trim, for
+    // every ballistic.
     // HL2 AVG stays on the live calibrated word.  HL2 PEAK and PEP
     // use the highest count since the previous take, so a syllable
     // between ticks is kept.  The take still runs in AVG so a later
@@ -1365,7 +1365,8 @@ void MeterModel::computePwr() {
     // itself is unchanged — the watts cap and SWR keep the live word.
     const bool onP2 = p2_ && p2_->isRunning();
     const double liveRaw = onP2
-        ? p2_->forwardPowerW()
+        ? (stream_ ? stream_->calibrateFwdW(p2_->forwardPowerW())
+                   : p2_->forwardPowerW())
         : (stream_ ? stream_->fwdPowerCalW()
                    : std::numeric_limits<double>::quiet_NaN());
     const double liveW = (std::isnan(liveRaw) || liveRaw < 0.0) ? 0.0 : liveRaw;

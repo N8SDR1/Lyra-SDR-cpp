@@ -82,6 +82,7 @@ void SpotHoleFeeder::fetch() {
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         fetching_ = false;
+        if (!enabled_) return;      // switched off while this was loading
         if (reply->error() != QNetworkReply::NoError) {
             emit statusChanged(reply->errorString());
             return;

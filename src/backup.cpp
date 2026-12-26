@@ -100,6 +100,7 @@ const QVector<Section> &catalogue() {
          QStringLiteral("Dock arrangement, window size / position, saved "
                         "layout slots, panel lock"),
          {QStringLiteral("layouts/"), QStringLiteral("session/"),
+          QStringLiteral("panelRack/"),
           QStringLiteral("ui/geometry"),
           QStringLiteral("ui/windowState"), QStringLiteral("ui/userGeometry"),
           QStringLiteral("ui/userWindowState"), QStringLiteral("ui/panadapterSplit"),
@@ -180,9 +181,11 @@ bool exportToFile(const QString &path, const QString &name, bool automatic) {
 }
 
 // ── Restore ─────────────────────────────────────────────────────────────────
-int restoreFromFile(const QString &path, const QSet<QString> &sectionIds,
-                    bool *touchedLayout) {
-    if (touchedLayout) *touchedLayout = false;
+static bool g_layoutRestored = false;   // GUI thread only
+
+bool layoutRestoredThisRun() { return g_layoutRestored; }
+
+int restoreFromFile(const QString &path, const QSet<QString> &sectionIds) {
     QSettings file(path, QSettings::IniFormat);
     if (file.status() != QSettings::NoError) return 0;
     QSettings live;
@@ -194,12 +197,8 @@ int restoreFromFile(const QString &path, const QSet<QString> &sectionIds,
         if (sid.isEmpty() || !sectionIds.contains(sid)) continue;
         live.setValue(k, file.value(k));
         ++n;
-        if (touchedLayout && k.startsWith(QStringLiteral("ui/"))
-            && !*touchedLayout) {
-            // any layout-section ui/* key came back
-            for (const Section &s : catalogue())
-                if (s.layout && sid == s.id) { *touchedLayout = true; break; }
-        }
+        for (const Section &s : catalogue())
+            if (s.layout && sid == s.id) { g_layoutRestored = true; break; }
     }
     live.sync();
     return n;

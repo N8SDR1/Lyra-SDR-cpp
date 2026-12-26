@@ -1,6 +1,6 @@
 // Lyra-cpp — Session Recorder (#201), Stage 1: headless recording engine.
 //
-// Captures RX (and, when recordTx, TX-monitor) audio to a streaming WAV,
+// Captures RX (and, when recordTx, the operator's own TX) audio to a streaming WAV,
 // auto-splits at X minutes / X MB, enforces a hard time limit, and writes a
 // timestamped session folder + session.json manifest.  Snapshot cadence +
 // manifest snapshot entries are driven here too (the actual framebuffer grab
@@ -38,7 +38,8 @@ class WavStreamWriter;
 
 struct RecorderConfig {
     QString path;                 // record root ("" = ~/Lyra/Recordings)
-    bool    recordTx     = false; // false = RX only; true = RX(L)+TX(R) stereo
+    bool    recordTx     = false; // true = the operator's overs go in
+                                  // line with the RX audio, in one mono file
     bool    snapshotsOn  = true;  // capture pan/waterfall snapshots
     double  snapshotsPerMin = 5.0;
     int     splitMinutes = 0;     // 0 = off
@@ -66,6 +67,9 @@ class RecorderEngine : public QObject {
     // Snapshot rate (per minute) — the panel stepper + Settings both bind here.
     Q_PROPERTY(int snapshotsPerMin READ snapshotsPerMin WRITE setSnapshotsPerMin
                NOTIFY snapshotsPerMinChanged)
+    // Also record the operator's own TX audio (in place of RX while keyed).
+    Q_PROPERTY(bool recordTxOn READ recordTxOn WRITE setRecordTxOn
+               NOTIFY recordTxOnChanged)
     // Record level trim (dB).  The panel and Settings both bind here.
     Q_PROPERTY(double recordTrimDb READ recordTrimDb WRITE setRecordTrimDb
                NOTIFY recordTrimDbChanged)
@@ -98,6 +102,9 @@ public:
     void    setSnapshotsOn(bool on);
     void    setSnapshotsPerMin(int perMin);
 
+    bool    recordTxOn() const { return cfg_.recordTx; }
+    void    setRecordTxOn(bool on);        // works mid-recording too
+
     double  recordTrimDb() const { return cfg_.recordTrimDb; }
     void    setRecordTrimDb(double db);
     double  peakDb() const { return peakDb_; }
@@ -111,6 +118,15 @@ public:
     // Panel "Settings…" shortcut — emits settingsRequested() for MainWindow to
     // open Settings → Recording.  Keeps the panel decoupled from the dialog.
     Q_INVOKABLE void requestSettings() { emit settingsRequested(); }
+
+    // Ask MainWindow to open the player ("" = the newest session).
+    Q_INVOKABLE void requestPlayer(const QString &dir = QString()) {
+        emit playerRequested(dir);
+    }
+    // The sessions list calls these around a rename / delete, so the player
+    // lets go of the folder first and re-reads its list afterwards.
+    void releaseSession(const QString &dir) { emit sessionReleaseRequested(dir); }
+    void notifySessionsChanged()            { emit sessionsChanged(); }
 
     // QML control: start (reading freq/mode from the context provider) if idle,
     // else stop.  The panel REC/⏹ button and the status chip both call this.
@@ -135,6 +151,12 @@ public:
     bool start(qint64 freqHz, const QString &mode);
     void stop();
 
+    // Save audio that was already received (mono, full scale = 1, no AF gain)
+    // as a session of its own, with or without a recording running.  The disk
+    // work is done on a pool thread; clipSaved() or error() follows.
+    bool saveClip(std::vector<float> mono, int rate, qint64 freqHz,
+                  const QString &mode);
+
     // RT-safe (audio thread).  interleaved float [-1,+1]; channels 1 or 2.
     void feedAudio(const float *interleaved, int frames, int channels);
 
@@ -143,13 +165,21 @@ public:
     // fixed stack chunk (no allocation) and feeds feedAudio().
     void feedAudioDoubles(const double *interleaved, int frames, int channels);
 
+    // RT-safe (transmit thread).  Finished TX audio, mono, full scale = 1.
+    // The host feeds this INSTEAD of the RX audio while transmitting.
+    void feedTxMono(const double *mono, int frames);
+
     // ── Snapshots (Stage 2 hooks) ───────────────────────────────────────
     // Reserve the next numbered PNG path in the session folder (does not
     // create the file).  The UI grabber saves its QImage there, then calls
     // noteSnapshot() to record the manifest entry.  Safe from any thread.
     QString reserveSnapshotFile();
+    // audioSec = audioPositionSec() when the picture was taken.
     void    noteSnapshot(const QString &absPngPath, qint64 freqHz,
-                         const QString &mode);
+                         const QString &mode, double audioSec = -1.0);
+    // Seconds of audio recorded so far.  Can run behind elapsedMs(): some
+    // radios send no receive audio while transmitting.
+    double  audioPositionSec() const;
 
 signals:
     void recordingChanged(bool on);
@@ -158,10 +188,15 @@ signals:
     void snapshotsOnChanged(bool on);
     void snapshotsPerMinChanged(int perMin);
     void recordTrimDbChanged(double db);
+    void recordTxOnChanged(bool on);
     void levelChanged();
+    void playerRequested(const QString &dir);
+    void sessionReleaseRequested(const QString &dir);
+    void sessionsChanged();
     void settingsRequested();         // panel gear → MainWindow opens Settings
     void error(const QString &msg);
     void sessionFinished(const QString &dir);
+    void clipSaved(const QString &dir, double seconds);
 
 private:
     struct AudioFileEntry { QString name; int rate; int channels; qint64 frames; };
@@ -171,6 +206,8 @@ private:
     void    rollFile();               // close current WAV, open the next
     void    finalizeManifest();       // write session.json (GUI thread)
     bool    ensureRootWritable(QString *err) const;
+    bool    roomForMore();            // storage cap; emits error()
+    QString sessionName(qint64 freqHz, const QString &mode) const;
     QString audioName(int index) const;   // "audio_001.wav"
     QString audioPath(int index) const;   // <sessionDir>/audio_001.wav
 
@@ -184,6 +221,7 @@ private:
     std::atomic<bool> recording_{false};
     std::atomic<bool> running_{false};      // writer thread run flag
     std::atomic<bool> writeError_{false};
+    std::atomic<qint64> fedFrames_{0};      // audio thread adds, GUI reads
 
     QString sessionDir_;
     qint64  startFreqHz_ = 0;
@@ -208,6 +246,13 @@ private:
 
     QTimer *tick_     = nullptr;      // ~1 Hz: elapsed + hard-limit + error poll
     QTimer *snapTimer_ = nullptr;     // snapshot cadence
+
+    // Two threads can feed around a key-down / unkey (receive and transmit),
+    // and the FIFO takes one at a time.  Neither may ever wait: whoever finds
+    // it taken skips that block.
+    std::atomic_flag feedBusy_ = ATOMIC_FLAG_INIT;
+    std::atomic<float> txScale_{1.0f};      // trim only, no AF to take out
+    void feedDoubles(const double *in, int frames, int ch, float gain);
 
     // Record gain = 1/AF gain x trim, read on the audio thread.
     void    updateRecordScale();
