@@ -996,6 +996,22 @@ int main(int argc, char *argv[])
     // FSM QTimers in HL2Stream), slot also lives on the main thread.
     QObject::connect(stream, &lyra::ipc::HL2Stream::moxActiveChanged,
                      wdspEngine, &lyra::dsp::WdspEngine::setTxMuted);
+    // Instant replay ends when the radio transmits (CW keying included, which
+    // never raises wire MOX on the HL2) or the receiver is moved.
+    QObject::connect(stream, &lyra::ipc::HL2Stream::txDisplayActiveChanged,
+                     wdspEngine, &lyra::dsp::WdspEngine::setReplayTx);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::rx1FreqChanged,
+                     wdspEngine, &lyra::dsp::WdspEngine::replayStop);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::ritChanged,
+                     wdspEngine, &lyra::dsp::WdspEngine::replayStop);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::rx2FreqChanged,
+                     wdspEngine, [stream, wdspEngine]() {
+                         if (stream->subEnabled()) wdspEngine->replayStop();
+                     });
+    QObject::connect(stream, &lyra::ipc::HL2Stream::subEnabledChanged,
+                     wdspEngine, &lyra::dsp::WdspEngine::replayStop);
+    QObject::connect(wdspEngine, &lyra::dsp::WdspEngine::modeChanged,
+                     wdspEngine, &lyra::dsp::WdspEngine::replayStop);
     QObject::connect(stream, &lyra::ipc::HL2Stream::subEnabledChanged,
                      wdspEngine, [stream, wdspEngine]() {
                          wdspEngine->setSubEnabled(stream->subEnabled());

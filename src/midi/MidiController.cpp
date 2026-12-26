@@ -366,6 +366,13 @@ private:
             if (t_.plate) t_.plate->setBypass(!on);
         } else if (head == QLatin1String("record")) {
             if (t_.recorder && t_.recorder->isRecording() != on) t_.recorder->toggle();
+        } else if (head == QLatin1String("replay")) {
+            if (desk())
+                say(MidiController::tr("MIDI: Replay is not available on a remote desk."));
+            else
+                t_.engine->replayPress();
+        } else if (head == QLatin1String("replay_stop")) {
+            t_.engine->replayStop();
         } else if (head == QLatin1String("zoom")) {
             bool ok = false;
             const double z = val.toDouble(&ok);

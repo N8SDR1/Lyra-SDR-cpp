@@ -377,6 +377,8 @@ private:
     void openPlayer(const QString &dir);
     lyra::recorder::SessionConverter *converter_ = nullptr;   // #201 offline MP4
     QToolButton                    *recChip_  = nullptr;
+    QAction                        *replayAct_     = nullptr;  // Replay chip
+    QAction                        *replayStopAct_ = nullptr;  // shown while it plays
     QObject *wdsp_       = nullptr;
     QObject *wdspEngine_ = nullptr;
     Prefs   *prefs_      = nullptr;

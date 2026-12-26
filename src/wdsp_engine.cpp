@@ -3718,6 +3718,54 @@ void WdspEngine::setTxMuted(bool m)
     }
 }
 
+void WdspEngine::setReplayArmed(bool on)
+{
+    replayArmed_ = on;
+    if (on) replay_.enable(cfg_.outRate);
+    else    replayStop();
+}
+
+void WdspEngine::setReplayTx(bool on)
+{
+    // The audio thread also checks this flag, but on Protocol 2 it does not
+    // run at all while keyed, so end the replay here.
+    replayTx_.store(on, std::memory_order_relaxed);
+    if (on) replayStop();
+}
+
+void WdspEngine::replayPress()
+{
+    if (!replayArmed_ || replayTx_.load(std::memory_order_relaxed)
+        || txMuted_.load(std::memory_order_relaxed))
+        return;
+    replay_.press();
+    replayIdle_ = 0;
+    if (!replayPoll_.isActive()) {
+        replayPoll_.setInterval(100);
+        connect(&replayPoll_, &QTimer::timeout,
+                this, &WdspEngine::pollReplay, Qt::UniqueConnection);
+        replayPoll_.start();
+    }
+}
+
+void WdspEngine::replayStop()
+{
+    replay_.stop();
+    if (replayPoll_.isActive()) pollReplay();
+}
+
+void WdspEngine::pollReplay()
+{
+    const int back = replay_.backSec();
+    // A press shows only once the audio thread has taken it, so allow a
+    // second of nothing before giving up on it.
+    replayIdle_ = back > 0 ? 0 : replayIdle_ + 1;
+    if (replayIdle_ >= 10) replayPoll_.stop();
+    if (back == replayShown_) return;
+    replayShown_ = back;
+    emit replayChanged();
+}
+
 void WdspEngine::applyTxMuted_(bool m)
 {
     // Unkey-thump root fix (reference pattern: Thetis stops the RX DSP across
@@ -5697,6 +5745,14 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         rxRecordTap_(audio, nframes);
     }
 
+    // Instant replay — what the speakers get from here on: the live audio, or
+    // an earlier stretch of it.  Only the output loop and the anti-VOX level
+    // use `heard`; every tee below keeps the live `audio`.
+    const double *heard = replay_.process(
+        audio, nframes,
+        replayTx_.load(std::memory_order_relaxed)
+            || txMuted_.load(std::memory_order_relaxed));
+
     // #91 VOX anti-VOX — running RMS of the RX audio the operator HEARS
     // (post-EQ, mono-dup: audio[2*f] is the L==R sample).  A studio-
     // monitor setup can spill this into the mic; the VOX gate reads this
@@ -5708,7 +5764,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     if (nframes > 0) {
         double sumsq = 0.0;
         for (int f = 0; f < nframes; ++f) {
-            const double s = audio[2 * f];
+            const double s = heard[2 * f];
             sumsq += s * s;
         }
         const double rms  = std::sqrt(sumsq / nframes);
@@ -5962,11 +6018,11 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
                 ? 0.0
                 : posToGain(volumeRx2_.load(std::memory_order_relaxed));
             const double hl2 = hl2Out_ ? jackPad : 1.0;
-            l = audio[static_cast<size_t>(2 * f + 0)] * gL * hl2 * lBal;
-            r = audio[static_cast<size_t>(2 * f + 1)] * gR * hl2 * rBal;
+            l = heard[static_cast<size_t>(2 * f + 0)] * gL * hl2 * lBal;
+            r = heard[static_cast<size_t>(2 * f + 1)] * gR * hl2 * rBal;
         } else {
-            l = audio[static_cast<size_t>(2 * f + 0)] * gain;
-            r = audio[static_cast<size_t>(2 * f + 1)] * gain;
+            l = heard[static_cast<size_t>(2 * f + 0)] * gain;
+            r = heard[static_cast<size_t>(2 * f + 1)] * gain;
             // BIN -- synthesize the stereo pair from the mono (L=R)
             // signal via the Hilbert post-processor (last stage).
             if (binEnabled_)

@@ -1172,6 +1172,17 @@ if(MSVC)
     target_compile_options(test_wav_io PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# Instant replay test (InstantReplay.h).  Qt-free; EXCLUDE_FROM_ALL.
+# Build + run:  cmake --build build --target test_replay
+add_executable(test_replay EXCLUDE_FROM_ALL
+    scratch/test_replay.cpp
+    src/dsp/InstantReplay.h
+)
+target_include_directories(test_replay PRIVATE src)
+if(MSVC)
+    target_compile_options(test_replay PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # Recording player test (needs a sound device; plays silent).
 # Build + run:  cmake --build build --target test_player
 add_executable(test_player EXCLUDE_FROM_ALL

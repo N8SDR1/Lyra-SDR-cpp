@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "dsp/TxAudioTap.h"    // finished TX signal -> monitor audio
+#include "dsp/InstantReplay.h" // hear the last seconds again (value member)
 #include "dsp/MonitorRing.h"   // #90 — TX-monitor SPSC ring (value member)
 #include "dsp/CwDecoder.h"     // #173 CW-5a — RX CW decoder (value member)
 #include "dsp/deepfist/NeuralCwDecoder.h" // DeepFist neural CW decoder (2nd engine)
@@ -573,6 +574,15 @@ public:
     // transient state.  setAutoMuteOnTx is the operator's master switch
     // (persisted; default ON).
     Q_INVOKABLE void setTxMuted(bool m);
+    // Instant replay: hear the last 15 s of receive audio again, 15 more per
+    // press up to a minute.  Speakers / radio jack only; every tap (TCI, VAC,
+    // recorder, CW decoder, remote desk) stays on the live audio.  Arm while a
+    // local radio runs.  Transmitting ends it, see setReplayTx.
+    void setReplayArmed(bool on);
+    void setReplayTx(bool on);
+    void replayPress();
+    void replayStop();
+    int  replayBackSec() const { return replayShown_; }   // 0 = live
     Q_INVOKABLE void setAutoMuteOnTx(bool on);
     // RX-on-unkey delay: ms to hold RX audio muted AFTER the keyup MOX-off
     // edge, so the TX-coupled tail flushes + the T/R settles before audio
@@ -1112,6 +1122,7 @@ signals:
     void bandwidthRx2Changed();
     void passbandRx2Changed();
     void txMutedChanged();
+    void replayChanged();
     void autoMuteOnTxChanged();
     void rxResumeDelayMsChanged();
     void afGainChanged();
@@ -1457,6 +1468,13 @@ private:
     // safe posture: a brand-new install can't self-deafen on first key).
     // Gain calc OR's (muted_) with (autoMuteOnTx_ AND txMuted_).
     std::atomic<bool>   txMuted_{false};
+    lyra::dsp::InstantReplay replay_;
+    std::atomic<bool>   replayTx_{false};   // wire MOX or CW keying
+    bool                replayArmed_ = false;
+    int                 replayShown_ = 0;
+    int                 replayIdle_ = 0;
+    QTimer              replayPoll_;        // runs only during a replay
+    void                pollReplay();
     std::atomic<bool>   autoMuteOnTx_{true};
     // RX-on-unkey delay (queued thud/echo fix).  On the keyup MOX-off edge
     // (setTxMuted(false)) the un-mute is deferred by rxResumeDelayMs_ via

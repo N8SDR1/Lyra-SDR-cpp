@@ -1,0 +1,117 @@
+// Instant replay (src/dsp/InstantReplay.h): what is heard, block by block.
+// Each received frame carries its own number, so the output says exactly
+// which moment is being played.
+#include "dsp/InstantReplay.h"
+
+#include <cmath>
+#include <cstdio>
+
+using lyra::dsp::InstantReplay;
+
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { ++fails; \
+    std::printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+
+static constexpr int R = 48000, N = 1024;
+
+struct Bench {
+    InstantReplay r;
+    std::vector<double> in = std::vector<double>(2 * N);
+    long long t = 0;            // frames received so far (never TX)
+    bool inputTouched = false;
+    double first = 0, last = 0, lastR = 0;
+    bool live = true;
+    Bench() { r.enable(R); }
+    void block(bool tx = false) {
+        for (int f = 0; f < N; ++f) {
+            in[2 * f]     = tx ? -5.0 : double(t + f + 1);
+            in[2 * f + 1] = tx ? -5.0 : -double(t + f + 1);
+        }
+        const auto copy = in;
+        const double *o = r.process(in.data(), N, tx);
+        if (copy != in) inputTouched = true;
+        live = (o == in.data());
+        first = o[0]; last = o[2 * (N - 1)]; lastR = o[2 * (N - 1) + 1];
+        if (!tx) t += N;
+    }
+    void run(double sec) { for (long long i = 0; i < (long long)(sec * R / N); ++i) block(); }
+    // Seconds behind live at the end of the last block.
+    double behind() const { return (double(t) - last) / R; }
+};
+static bool near(double a, double b) { return std::fabs(a - b) < 0.05; }
+
+int main() {
+    {   // Not enabled: passes straight through.
+        InstantReplay r; double a[4] = {1, 2, 3, 4};
+        r.press();
+        CHECK(r.process(a, 2, false) == a);
+    }
+    {   // Live audio is untouched until a press, and channels keep apart.
+        Bench b; b.run(100);
+        CHECK(b.live); CHECK(b.r.backSec() == 0);
+        b.r.press(); b.block();
+        CHECK(!b.live); CHECK(near(b.behind(), 15)); CHECK(b.r.backSec() == 15);
+        CHECK(b.first == 0.0);              // fades in, no click
+        CHECK(b.lastR == -b.last);
+        // Stays the same distance behind, then ends where it was pressed.
+        b.run(10); CHECK(near(b.behind(), 15));
+        b.run(4.8); CHECK(b.r.backSec() == 15);
+        b.run(0.4); CHECK(b.r.backSec() == 0); CHECK(b.live);
+        CHECK(b.last == double(b.t));
+        CHECK(!b.inputTouched);
+    }
+    {   // Presses add up from the same point, to a minute at most.
+        Bench b; b.run(100);
+        const double at = double(b.t) / R;
+        for (int i = 1; i <= 6; ++i) {
+            b.r.press(); b.block();
+            const int want = i < 4 ? 15 * i : 60;
+            CHECK(b.r.backSec() == want);
+            CHECK(near(b.last / R, at - want));
+            b.run(2);
+        }
+        // Played to the end: a whole minute, nothing overwritten on the way.
+        b.run(57.8); CHECK(b.r.backSec() == 60); CHECK(std::fabs(b.last / R - (at - 0.18)) < 0.05);
+        b.run(0.5);  CHECK(b.r.backSec() == 0);  CHECK(b.live);
+    }
+    {   // Several presses inside one block count.
+        Bench b; b.run(100);
+        b.r.press(); b.r.press(); b.block(); CHECK(b.r.backSec() == 30);
+    }
+    {   // Just after Start there is less than asked for, or nothing.
+        Bench b; b.r.press(); b.block(); CHECK(b.r.backSec() == 0);
+        b.run(5);
+        b.r.press(); b.block();
+        CHECK(b.r.backSec() >= 5 && b.r.backSec() <= 6); CHECK(b.last >= 0 && b.last <= N);
+    }
+    {   // Stop.
+        Bench b; b.run(100); b.r.press(); b.run(1);
+        b.r.stop(); CHECK(b.r.backSec() == 0);   // at once, before any audio
+        b.block(); b.block(); CHECK(b.live); CHECK(b.last == double(b.t));
+        b.r.press(); b.block(); CHECK(b.r.backSec() == 15);   // and works again
+    }
+    {   // Receive audio keeps coming while keyed (HL2): ends, and is not kept.
+        Bench b; b.run(100); b.r.press(); b.run(1);
+        for (int i = 0; i < 500; ++i) { b.block(true); CHECK(b.live); }
+        CHECK(b.r.backSec() == 0);
+        b.block(); CHECK(b.live);                // does not resume
+        b.r.press(); b.block();
+        CHECK(near(b.behind(), 15));             // 15 s of receiving
+        b.run(14.9); CHECK(b.last > 0);          // no transmit audio in it
+    }
+    {   // No receive audio at all while keyed (Protocol 2): stop() alone.
+        Bench b; b.run(100); b.r.press(); b.run(1);
+        b.r.stop();                              // key down, then silence
+        CHECK(b.r.backSec() == 0);
+        b.block(); b.block(); CHECK(b.live); CHECK(b.last == double(b.t));
+        // A press just before key-down is dropped too.
+        b.r.press(); b.r.stop(); b.block(); CHECK(b.r.backSec() == 0);
+    }
+    {   // Long session: the store has wrapped many times.
+        Bench b; b.run(1000);
+        for (int i = 0; i < 4; ++i) b.r.press();
+        b.block(); CHECK(near(b.behind(), 60));
+    }
+    std::printf(fails ? "%d FAILED\n" : "ALL PASS\n", fails);
+    return fails ? 1 : 0;
+}

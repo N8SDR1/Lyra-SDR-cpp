@@ -4702,6 +4702,44 @@ void MainWindow::buildToolbar() {
                     });
         }
 
+        // Instant replay — hear the last seconds of receive audio again.
+        // Each press goes back 15 s more; Stop returns to live.
+        if (auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_)) {
+            const QString idleQss = QString::fromLatin1(kTxDspChipQss);
+            const QString playQss = QStringLiteral(
+                "QToolButton{color:#1c1400;background:#e0a030;"
+                "border:1px solid #ffd27a;border-radius:4px;padding:2px 9px;"
+                "margin:0 2px;font-weight:700;}");
+            auto *play = new QToolButton(tb);
+            play->setText(tr("↺ Replay"));
+            play->setStyleSheet(idleQss);
+            play->setToolTip(tr("Hear the last 15 seconds again. Each press goes "
+                                "back 15 more, up to a minute. Only your speakers "
+                                "play it; transmitting or tuning returns to live."));
+            auto *stop = new QToolButton(tb);
+            stop->setText(tr("■ Stop"));
+            stop->setStyleSheet(idleQss);
+            stop->setToolTip(tr("Stop the replay and go back to live audio."));
+            // The space bar keys the radio; these must not take it.
+            play->setFocusPolicy(Qt::NoFocus);
+            stop->setFocusPolicy(Qt::NoFocus);
+            replayAct_     = tb->addWidget(play);
+            replayStopAct_ = tb->addWidget(stop);
+            replayStopAct_->setVisible(false);
+            connect(play, &QToolButton::clicked, eng,
+                    &lyra::dsp::WdspEngine::replayPress);
+            connect(stop, &QToolButton::clicked, eng,
+                    &lyra::dsp::WdspEngine::replayStop);
+            connect(eng, &lyra::dsp::WdspEngine::replayChanged, play,
+                    [this, eng, play, idleQss, playQss]() {
+                        const int s = eng->replayBackSec();
+                        play->setStyleSheet(s > 0 ? playQss : idleQss);
+                        play->setText(s > 0 ? tr("↺ -%1 s").arg(s)
+                                            : tr("↺ Replay"));
+                        replayStopAct_->setVisible(s > 0);
+                    });
+        }
+
         // Operating toggles that are NOT part of a DSP rack — CTUN (a
         // tuning/display lock) and WF-ID (a TX courtesy ID).  Their own
         // labelled group with a leading separator so they don't read as
@@ -5778,6 +5816,13 @@ void MainWindow::updateConnState() {
     }
     if (freqCalBtn_)
         freqCalBtn_->setVisible(!deskRole);
+    // A remote desk plays the shack's audio another way, with nothing to replay.
+    if (auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_))
+        eng->setReplayArmed(anyRunning && !deskRole);
+    if (replayAct_) {
+        replayAct_->setVisible(!deskRole);
+        replayAct_->setEnabled(anyRunning);
+    }
     if (deskRole) {
         if (QDockWidget *d = docks_.value(QStringLiteral("freqcal"))) {
             if (d->isVisible()) d->hide();

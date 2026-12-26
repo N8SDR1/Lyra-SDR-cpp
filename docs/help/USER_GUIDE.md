@@ -1249,6 +1249,7 @@ Dummy load first.
   - [Amp View](#amp-view)
 - [TX DSP rack (EQ + Speech + Combinator + Plating)](#tx-dsp-rack-eq--speech--combinator--plating)
 - [Voice keyer & recording](#voice-keyer--recording)
+- [Instant replay](#instant-replay)
 - [Session recorder (RX audio + snapshots + MP4)](#session-recorder-rx-audio--snapshots--mp4)
   - [Settings → Recording](#settings--recording)
   - [Making an MP4 (the Convert button)](#making-an-mp4-the-convert-button)
@@ -4007,6 +4008,35 @@ you're transmitting**, so you can ride it up or down mid-message.
 - **Maximum length** — caps any single recording (default **5 minutes**).
 - **Record countdown** — **Off / 5 s / 10 s**, the "get set" timer shown on
   the REC button.
+
+---
+
+## Instant replay
+
+Missed a callsign? Press **↺ Replay** in the header, next to the
+**⏺ Recorder** chip, to hear the last **15 seconds** again. Nothing has to
+be recording.
+
+- **Press again** to go back 15 seconds more, up to a **minute**.
+- While it plays, the button turns amber and shows how far back it started,
+  for example **-30 s**. It then plays up to the moment you pressed and
+  returns to live by itself.
+- **■ Stop**, beside it, returns to live at once.
+
+Only what you hear changes: your speakers or the radio's headphone jack.
+The panadapter, waterfall and S-meter stay live, and so does everything
+else that takes receive audio: TCI and VAC programs such as WSJT-X, the
+session recorder, the CW decoder and a remote desk.
+
+Transmitting, tuning, or changing band, mode or **SUB** also returns to
+live. Your own transmissions are not kept, so 15 seconds back means 15
+seconds of receiving. The audio is held in memory only (about 46 MB) and is
+gone when you close Lyra. If you listen through a VAC device, you will not
+hear the replay. The button is not shown on a remote desk.
+
+Both buttons can go on a MIDI controller, see
+[MIDI controllers](#midi-controllers). Instant replay comes from Lyra Glass
+by **Brent Crier (N9BC)**.
 
 ---
 
@@ -7433,7 +7463,8 @@ in the list, edit it and click **Save changes to selected**.
   ANF, LMS, APF, BIN, notches, squelch and AGC speed. Also **CTUNE**,
   **Auto AGC**, **Auto LNA**, NR mode, **NNR** and its model, **Diversity**, **PureSignal**,
   **2-tone**, VOX, TX EQ, Combinator and Plate on / off, recording
-  start / stop, clear peaks, and zoom in / out or straight to a set zoom.
+  start / stop, [Replay](#instant-replay) and back to live, clear peaks, and
+  zoom in / out or straight to a set zoom.
 - **Recall buttons:** memory 1–20, GEN 1–3, or a TX profile by name.
 - **Message buttons:** a **CW macro** or **voice clip** by its F-key number,
   the **waterfall ID** (same as the **WF-ID** button: press to arm and
