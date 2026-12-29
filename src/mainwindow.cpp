@@ -1031,11 +1031,12 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
             };
             connect(sessionRec, &RecorderEngine::recordingChanged, we, sync);
             connect(sessionRec, &RecorderEngine::recordTxOnChanged, we, sync);
-            if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
-                we->setTxRecordMicGainDb(st->micGainDb());
-                connect(st, &lyra::ipc::HL2Stream::micGainDbChanged, we,
-                        &lyra::dsp::WdspEngine::setTxRecordMicGainDb);
-            }
+        }
+        // Mic gain for the recorder's AM / FM audio and the quick TX monitor.
+        if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+            we->setTxRecordMicGainDb(st->micGainDb());
+            connect(st, &lyra::ipc::HL2Stream::micGainDbChanged, we,
+                    &lyra::dsp::WdspEngine::setTxRecordMicGainDb);
         }
         // The tap is after the AF gain; the session recorder takes it back
         // out so the recorded level follows its own trim, not the AF slider.

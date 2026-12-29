@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57
+    VERSION 0.25.57.1
     DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -1424,6 +1424,12 @@ endif()
 
 # TX monitor copy of the finished transmit signal: input untouched, level,
 # aliasing, stale block.  No Qt.
+add_executable(test_monitor_filter EXCLUDE_FROM_ALL scratch/test_monitor_filter.cpp
+    src/dsp/MonitorFilter.h)
+target_include_directories(test_monitor_filter PRIVATE src)
+if(MSVC)
+    target_compile_options(test_monitor_filter PRIVATE /utf-8 /Zc:preprocessor)
+endif()
 add_executable(test_tx_audio_tap EXCLUDE_FROM_ALL scratch/test_tx_audio_tap.cpp
     src/dsp/TxAudioTap.h)
 target_include_directories(test_tx_audio_tap PRIVATE src)

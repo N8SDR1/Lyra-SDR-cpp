@@ -1848,7 +1848,7 @@ int main(int argc, char *argv[])
                 //  band-limiting the audio first.)
                 constexpr double kFmAfLowcutHz  = 300.0;
                 constexpr double kFmAfHighcutHz = 3000.0;
-                auto pushTxFilter = [txch, txf, stream]() {
+                auto pushTxFilter = [txch, txf, stream, wdspEngine]() {
                     // Per-mode sign-coded bandpass (TX mirror of RX §14.2):
                     //   USB-side (USB/CWU/DIGU)         → +low..+high   (positive baseband)
                     //   LSB-side (LSB/CWL/DIGL)         → -high..-low   (negative baseband)
@@ -1885,6 +1885,7 @@ int main(int argc, char *argv[])
                             lo =  txf->low;  hi =  txf->high; break;
                     }
                     lyra::wire::SetTXABandpassFreqs(txch, lo, hi);  // sign-coded edges FIRST
+                    wdspEngine->setMonitorTxFilter(lo, hi);         // headphones only
                     lyra::wire::SetTXAMode(txch, txf->mode);        // then mode (re-runs TXASetupBPFilters)
                     if (txf->mode == 5 && lyra::wire::SetTXAFMAFFreqs)
                         // Pin the FM modulator's audio high-cut so its internal

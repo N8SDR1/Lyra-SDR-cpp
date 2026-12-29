@@ -2725,8 +2725,13 @@ laid out in old Lyra's three-row arrangement:
     You hear yourself about a tenth of a second late. It cannot show what
     happens after that, in the radio, amplifier or antenna; for that, use a
     second receiver.
+  - **Quick: mic with TX filter (no delay)** — the DSP rack, then your mic
+    gain and a copy of your TX filter's width, so you hear 2K and 10K sound
+    different. It leaves out the Leveler and ALC. If you process your voice
+    in external gear, or your ALC only moves on peaks, it sounds close to
+    what goes out. It only feeds the monitor and changes nothing on the air.
   - **Mic after the DSP rack (no delay)** — Speech → EQ → Combinator →
-    Plating only. Quieter, but easier to talk through.
+    Plating only, without mic gain or TX filter.
 
   Transmitted audio works on SSB and digital modes. AM, FM and CW use the
   mic, and TUN and two-tone are not played. MON TX does nothing on receive.
@@ -3075,8 +3080,8 @@ On the Audio panel, **MON TX** lets you hear yourself while you transmit.
 Start with the **Monitor** slider low, key up and raise it slowly. On SSB
 and digital modes you hear the finished audio Lyra sends to the radio,
 about a tenth of a second late. If the delay puts you off, set **Settings →
-Audio → TX monitor hears** to **Mic after the DSP rack (no delay)**. AM and
-FM always use the mic. It plays wherever your receive audio goes, plus VAC and TCI when
+Audio → TX monitor hears** to **Quick: mic with TX filter (no delay)**. AM
+and FM always use the mic. It plays wherever your receive audio goes, plus VAC and TCI when
 those are on. To hear yourself somewhere else, for example receive on the
 speakers and yourself in headphones, click **Mon Out** and pick the radio's
 jack or a PC device. For CW, **CW MON** sets the gateware

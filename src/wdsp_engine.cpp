@@ -652,8 +652,13 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
         s.value(QStringLiteral("audio/monVolume"), 0.5).toDouble(), 0.0, 1.0),
         std::memory_order_relaxed);
     monOutPref_ = s.value(QStringLiteral("audio/monOutput")).toString();
-    monFinished_.store(s.value(QStringLiteral("audio/monSource")).toString()
-                           != QLatin1String("mic"), std::memory_order_relaxed);
+    {
+        const QString src = s.value(QStringLiteral("audio/monSource")).toString();
+        monSource_.store(int(src == QLatin1String("mic")   ? MonSource::Mic
+                           : src == QLatin1String("quick") ? MonSource::Quick
+                                                           : MonSource::Finished),
+                         std::memory_order_relaxed);
+    }
     // #2 — one-time relocate the legacy flat audio-route keys onto the
     // active rig, then read them per-rig (audioOutputKey/audioDeviceKey).
     lyra::rig::migrate::migrateKeyToActiveRig(QStringLiteral("audio/deviceName"));
@@ -5297,12 +5302,24 @@ long long monNowUs() {
 }
 } // namespace
 
-void WdspEngine::setMonitorFinished(bool on)
+void WdspEngine::setMonitorSource(MonSource src)
 {
-    if (monFinished_.exchange(on, std::memory_order_relaxed) == on) return;
+    if (monSource_.exchange(int(src), std::memory_order_relaxed) == int(src))
+        return;
     QSettings().setValue(QStringLiteral("audio/monSource"),
-                         on ? QStringLiteral("air") : QStringLiteral("mic"));
+                         src == MonSource::Mic   ? QStringLiteral("mic")
+                       : src == MonSource::Quick ? QStringLiteral("quick")
+                                                 : QStringLiteral("air"));
     emit audioDeviceChanged();
+}
+
+void WdspEngine::setMonitorTxFilter(double loHz, double hiHz)
+{
+    // One sideband: both edges on the same side of zero.  Otherwise the
+    // filter is symmetric (AM / FM / DSB) and has no low cut.
+    const double a = std::abs(loHz), b = std::abs(hiHz);
+    monFilter_.setEdges(loHz * hiHz > 0.0 ? std::min(a, b) : 0.0,
+                        std::max(a, b));
 }
 
 // The finished signal is plain audio only on SSB and digital.  AM / FM would
@@ -5310,7 +5327,7 @@ void WdspEngine::setMonitorFinished(bool on)
 // headphones.  All of those keep the mic tap.
 bool WdspEngine::monitorFromFinished() const
 {
-    return monFinished_.load(std::memory_order_relaxed) && txIsPlainAudio();
+    return monitorSource() == MonSource::Finished && txIsPlainAudio();
 }
 
 bool WdspEngine::txIsPlainAudio() const
@@ -5392,6 +5409,10 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     for (int i = 0; i < nsamples; ++i) {
         mono[i] = buff[2 * i];
     }
+    if (self->monitorSource() == MonSource::Quick)
+        self->monFilter_.process(
+            mono, nsamples,
+            self->txRecordMicGain_.load(std::memory_order_relaxed));
     self->takeMonitorBlock(mono, nsamples);
 }
 

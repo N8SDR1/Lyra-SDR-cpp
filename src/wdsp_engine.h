@@ -41,6 +41,7 @@
 #include <thread>
 #include <vector>
 
+#include "dsp/MonitorFilter.h" // quick TX monitor's copy of the TX filter
 #include "dsp/TxAudioTap.h"    // finished TX signal -> monitor audio
 #include "dsp/InstantReplay.h" // hear the last seconds again (value member)
 #include "dsp/MonitorRing.h"   // #90 — TX-monitor SPSC ring (value member)
@@ -899,14 +900,20 @@ public:
     Q_INVOKABLE QStringList monitorOutputs() const;
     int              monitorOutputIndex() const;
     Q_INVOKABLE void setMonitorOutput(int index);
-    // What MON TX listens to.  true = the finished transmit audio (mic gain,
-    // leveler, filter and ALC included, about 0.1 s late); false = the mic
-    // after the rack, without that delay.  SSB / digital only; other modes
-    // always use the mic.
-    bool monitorFinished() const {
-        return monFinished_.load(std::memory_order_relaxed);
+    // What MON TX listens to.
+    //   Finished: the finished transmit audio (mic gain, leveler, filter and
+    //             ALC included, about 0.1 s late).  SSB / digital only; other
+    //             modes use the mic.
+    //   Mic:      the mic after the rack, without that delay.
+    //   Quick:    the same mic copy plus mic gain and the TX filter's width,
+    //             still with almost no delay.  No leveler or ALC.
+    enum class MonSource { Mic = 0, Finished = 1, Quick = 2 };
+    MonSource monitorSource() const {
+        return static_cast<MonSource>(monSource_.load(std::memory_order_relaxed));
     }
-    void setMonitorFinished(bool on);
+    void setMonitorSource(MonSource src);
+    // Edges the transmit filter was just given (sign-coded, as sent to it).
+    void setMonitorTxFilter(double loHz, double hiHz);
     // Told by the TX control: the modulator's mode, and whether it is
     // sending a test tone or CW carrier instead of the operator's audio.
     void setMonitorTxMode(int txaMode) {
@@ -1799,9 +1806,8 @@ private:
     std::atomic<long long> lastDispatchUs_{0};
     std::atomic<bool>      monDirect_{false};
     std::vector<qint16>    monDirectPcm_;
-    // What MON TX listens to: the finished transmit audio, or the mic after
-    // the rack (no delay).
-    std::atomic<bool>      monFinished_{true};
+    std::atomic<int>       monSource_{int(MonSource::Finished)};
+    lyra::dsp::MonitorFilter monFilter_;         // Quick; TX pump thread
     std::atomic<int>       monTxMode_{1};        // WDSP TXA mode (1 = USB)
     std::atomic<bool>      monTestTone_{false};  // TUN / two-tone / CW carrier
     // Session recorder's copy of the finished TX audio (setTxRecordTap).

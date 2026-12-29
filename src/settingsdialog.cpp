@@ -555,22 +555,26 @@ QWidget *SettingsDialog::buildAudioTab() {
 
     // What the TX monitor listens to.
     auto *monSrc = new QComboBox(page);
-    monSrc->addItem(tr("Transmitted audio (short delay)"), true);
-    monSrc->addItem(tr("Mic after the DSP rack (no delay)"), false);
+    using MonSource = lyra::dsp::WdspEngine::MonSource;
+    monSrc->addItem(tr("Transmitted audio (short delay)"), int(MonSource::Finished));
+    monSrc->addItem(tr("Quick: mic with TX filter (no delay)"), int(MonSource::Quick));
+    monSrc->addItem(tr("Mic after the DSP rack (no delay)"), int(MonSource::Mic));
     monSrc->setToolTip(tr(
         "Transmitted audio is what Lyra sends to the radio: after mic gain, "
         "leveler, TX filter and ALC.  You hear yourself about a tenth of a "
-        "second late.  Mic after the DSP rack has no such delay but leaves "
-        "those stages out, so it is quieter.\n\nTransmitted audio works on "
-        "SSB and digital; other modes use the mic."));
+        "second late.\n\nQuick has no such delay.  It is the mic after the DSP "
+        "rack, with your mic gain and TX filter width added, but no leveler "
+        "or ALC.\n\nMic after the DSP rack leaves all of those out.\n\n"
+        "Transmitted audio works on SSB and digital; other modes use the "
+        "mic."));
     auto loadSrc = [this, monSrc]() {
         if (!engine_) return;
         QSignalBlocker b(monSrc);
-        monSrc->setCurrentIndex(monSrc->findData(engine_->monitorFinished()));
+        monSrc->setCurrentIndex(monSrc->findData(int(engine_->monitorSource())));
     };
     loadSrc();
     connect(monSrc, &QComboBox::activated, engine_, [this, monSrc](int idx) {
-        engine_->setMonitorFinished(monSrc->itemData(idx).toBool());
+        engine_->setMonitorSource(MonSource(monSrc->itemData(idx).toInt()));
     });
     connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged, monSrc, loadSrc);
     form->addRow(tr("TX monitor hears"), monSrc);
