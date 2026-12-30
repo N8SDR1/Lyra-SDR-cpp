@@ -1711,7 +1711,7 @@ The strip across the top, between the menu bar and the panels:
   [Audio Scope](#audio-scope).
   **Tools ▾** holds **Tuner** (the manual-ATU
   [tuning memory](#tuner-manual-atu-memory)), **CW**, **CW Dec**, **Voice
-  Keyer**, **Freq Cal**, **Amp View**, **DIV** (two-converter radios only)
+  Keyer**, **Freq Cal**, [**SWR Sweep**](#swr-sweep), **Amp View**, **DIV** (two-converter radios only)
   and **QRV** (the floating [QRV board](#qrv-board) roster; publishing stays
   opt-in in Settings → Network). Click a name to open or close its panel.
   - **On the row** — tick this beside a name to give it its own button on the
@@ -6344,6 +6344,43 @@ still leave the radio, so for sensitive gear unplug the key as well.
   on until you consciously clear it.
 - While it's active a red **⛔ TX INHIBIT** badge shows in the top toolbar so
   you always know why keying is dead.
+
+### SWR Sweep
+
+**Tools ▾ → SWR Sweep** plots the SWR of your antenna across part of a band.
+**It transmits by itself:** a steady carrier that steps from one end of the
+range to the other. Listen first, and stay inside what your license allows.
+
+1. Pick the **band**, and set **From** and **to**, for example 3.500 to
+   3.700. **Whole band** and **Around my dial** fill them in. Each band
+   remembers its range.
+2. Set the **Power**. It is only for the sweep; Drive and Tune are not
+   changed, and your Max Drive limit still counts. Start low. Below about
+   1 watt the reading is less steady, and SWR protection does not act.
+3. Put an amplifier in **standby**, so you measure the antenna. With a manual
+   tuner in line you see the tuner and antenna together.
+4. Press **Start sweep**.
+
+The line is **green** up to 1.5, **amber** up to 2.5 and **red** from there.
+The text below gives the best frequency, and how wide the antenna is under
+1.5 and under 2.0. Point at the line to read it. Click it to tune there.
+
+**How it protects your radio**
+
+- It starts at your dial, or in the middle, and works outward. When the SWR
+  reaches **Stop at**, it goes no further that way. If you have SWR
+  protection on, it always turns back just before that limit.
+- **Stop**, your foot switch, MOX, tuning, or closing the window ends it. TX
+  Inhibit, the TX timeout and SWR protection work as usual.
+- It stays inside the ham bands of your region. 60 m is left out, because it
+  is channels.
+- Your dial does not move. If you pick a band you are not on, Lyra goes there
+  first so the right filters are in, and comes back afterwards.
+
+**Save** keeps a sweep with its band, antenna name (from the Tuner panel),
+power and date. Choose one under **Compare with** to see it in gray behind
+the next one. To see whether the SWR changes with power, save a low-power
+sweep and compare it with one at higher power.
 
 ### SWR protection & TX power limiting
 

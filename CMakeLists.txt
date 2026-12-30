@@ -477,6 +477,10 @@ qt_add_executable(lyra
     src/mainwindow.cpp
     src/dockdragcontroller.h
     src/dockdragcontroller.cpp
+    src/swrsweeppanel.h
+    src/swrsweeppanel.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
     src/audioscopepanel.h
     src/audioscopepanel.cpp
     src/dsp/AudioScope.h
@@ -1063,6 +1067,23 @@ target_include_directories(test_oc_control PRIVATE src)
 target_link_libraries(test_oc_control PRIVATE Qt6::Core)
 if(MSVC)
     target_compile_options(test_oc_control PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# SWR sweep — every stop, against a pretend radio.  EXCLUDE_FROM_ALL.
+add_executable(test_swr_sweep EXCLUDE_FROM_ALL
+    scratch/test_swr_sweep.cpp
+    src/swrsweeppanel.h
+    src/swrsweeppanel.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+    src/bands.h
+    src/bands.cpp
+)
+target_include_directories(test_swr_sweep PRIVATE src)
+target_link_libraries(test_swr_sweep PRIVATE Qt6::Widgets)
+set_target_properties(test_swr_sweep PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_swr_sweep PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Audio Scope — maths and panel, no radio.  EXCLUDE_FROM_ALL.

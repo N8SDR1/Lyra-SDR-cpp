@@ -59,6 +59,7 @@
 #include "recorder/RecorderEngine.h" // #201 — session recorder engine
 #include "playerdialog.h"              // recording player
 #include "recorder/SessionConverter.h" // #201 — offline MP4 converter
+#include <QCheckBox>
 #include <QImage>                    // #201 — panadapter snapshot grab
 #include "tx/VoiceKeyer.h"
 #include "wire/CMaster.h"             // SendpTxClip
@@ -72,6 +73,7 @@
 #include "dockdragcontroller.h"
 #include "audioscopepanel.h"
 #include "chipmenu.h"
+#include "swrsweeppanel.h"
 #include "panelrack.h"
 #include "usb_bcd.h"
 
@@ -273,6 +275,7 @@ inline bool isChipSummonedPanel(const QString &objectName) {
         || objectName == QLatin1String("txplate")
         || objectName == QLatin1String("rxeq")
         || objectName == QLatin1String("audioscope")
+        || objectName == QLatin1String("swrsweep")
         || objectName == QLatin1String("cwconsole")
         || objectName == QLatin1String("cwdecoder")
         || objectName == QLatin1String("voicekeyer")
@@ -3443,6 +3446,86 @@ void MainWindow::buildDocks() {
                  QStringLiteral("RxEqPanel.qml"),
                  QStringLiteral("rxeq"), Qt::BottomDockWidgetArea,
                  /*resizable=*/true);
+    // SWR Sweep — transmits by itself, so it keys through the same funnel and
+    // the same checks as the Tune button.
+    if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+        auto *sw = new lyra::ui::SwrSweepPanel(this);
+        lyra::ui::SwrSweepPanel::Host h;
+        h.radio.refuse = [this, st]() -> QString {
+            if (desk_ && desk_->deskSide())
+                return tr("The sweep runs at the shack, not from a remote desk.");
+            if (!radioRunning()) return tr("Start the radio first.");
+            if (p2Bridge_ && p2Bridge_->isRunning()
+                && (!p2Bridge_->txBenchArmed() || p2Bridge_->txFaultLatched()))
+                return tr("Transmit is not enabled for this radio.");
+            if (st->txInhibit()) return tr("TX Inhibit is on.");
+            if (st->keyRequested()) return tr("You are transmitting. Unkey first.");
+            if (st->splitEnabled()) return tr("Turn SPLIT off first.");
+            if (xvtr_ && xvtr_->matchingSlot(qint64(st->rx1FreqHz())) >= 0)
+                return tr("You are on a transverter band. Go to an HF band first.");
+            return {};
+        };
+        h.radio.carrier = [st](bool on) {
+            if (st->tuneEnabled() != on) st->setTuneEnabled(on);
+        };
+        h.radio.power = [st](int pct) {
+            // Only when it differs: Protocol 2 resends the whole transmit
+            // command on every call, and the sweep asks at every step.
+            const int raw = std::clamp(int(std::lround(pct * 2.55)), 0, 255);
+            if (st->tuneDriveOverride() != raw) st->setTuneDriveOverride(raw);
+        };
+        h.radio.txHz   = [st](quint32 hz) { st->setSweepTxHz(hz); };
+        h.radio.key    = [st](bool on) { st->requestMox(on); };
+        h.radio.wanted = [st]() { return st->moxRequested(); };
+        h.radio.onAir  = [st]() { return st->moxActive(); };
+        h.radio.fwdW   = [st]() { return st->fwdPowerCalW(); };
+        h.radio.revW   = [st]() {       // same scale as fwdW, so the ratio holds
+            const double raw = st->fwdPowerW();
+            return raw > 0.0 ? st->revPowerW() * st->fwdPowerCalW() / raw : 0.0;
+        };
+        h.radio.protection = [st]() {
+            return st->swrProtectTripped() ? st->swrProtectReason() : QString();
+        };
+        h.inHamBand = [this](double hz) {
+            return prefs_ && lyra::ui::amateurBandContains(
+                prefs_->bandPlanRegion(), prefs_->bandPlanCountry(), hz);
+        };
+        h.dialHz  = [st]() { return st->rx1FreqHz(); };
+        h.tune    = [st](quint32 hz) { st->setRx1FreqHz(hz); };
+        h.antenna = [this]() {
+            return tuner_ ? tuner_->antennaNames().value(tuner_->activeAntenna())
+                          : QString();
+        };
+        h.maxPowerPct = [st]() { return st->maxDrivePct(); };
+        h.protectLimit = [st]() {
+            return st->swrProtectEnabled() && st->swrProtectDuringTune()
+                ? st->swrProtectLimit() : 0.0;
+        };
+        h.confirm = [this](const QString &text) {
+            static bool skip = false;           // until Lyra is restarted
+            if (skip) return true;
+            QMessageBox box(QMessageBox::Warning, tr("SWR Sweep"), text,
+                            QMessageBox::NoButton, this);
+            auto *go = box.addButton(tr("Transmit"), QMessageBox::AcceptRole);
+            box.setDefaultButton(box.addButton(QMessageBox::Cancel));
+            auto *again = new QCheckBox(tr("Don't ask again until I restart Lyra"));
+            box.setCheckBox(again);
+            box.exec();
+            if (box.clickedButton() != go) return false;
+            skip = again->isChecked();
+            return true;
+        };
+        sw->setHost(std::move(h));
+        connect(st, &lyra::ipc::HL2Stream::moxIntentPulse, sw,
+                &lyra::ui::SwrSweepPanel::onKeyIntent);
+        connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, sw,
+                &lyra::ui::SwrSweepPanel::onDialMoved);
+        if (prefs_)
+            connect(prefs_, &Prefs::modeChanged, sw,
+                    &lyra::ui::SwrSweepPanel::onDialMoved);
+        addWidgetDock(QStringLiteral("swrsweep"), tr("SWR Sweep"), sw,
+                      QStringLiteral("swrsweep"), Qt::BottomDockWidgetArea);
+    }
     // Audio Scope — looks at the receive audio, or your own while keyed.
     {
         auto *scope = new lyra::ui::AudioScopePanel(&s_scopeFeed, this);
@@ -3595,7 +3678,7 @@ void MainWindow::buildDocks() {
     // remembers what's open + where.  restoreLayout() below overrides this
     // with the operator's saved arrangement when one exists.
     for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate",
-                           "rxeq", "audioscope", "ps", "ampview", "diversity"}) {
+                           "rxeq", "audioscope", "swrsweep", "ps", "ampview", "diversity"}) {
         if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
             d->setFloating(true);
             d->hide();
@@ -3605,7 +3688,7 @@ void MainWindow::buildDocks() {
     // size-hint next time. Position often survived; size did not
     // (PureSignal is a short strip, Amp View a tall plot). Same helper
     // Diversity already used.
-    for (const char *nm : {"ps", "ampview", "diversity", "audioscope"}) {
+    for (const char *nm : {"ps", "ampview", "diversity", "audioscope", "swrsweep"}) {
         if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
             new FloatingDockMemory(
                 d, QStringLiteral("ui/%1Dock").arg(QLatin1String(nm)),
@@ -5029,6 +5112,8 @@ void MainWindow::buildToolbar() {
                               "(WWV / CHU) and measure your radio's ppm error.  "
                               "Right-click for help."));
             toolsMenu_->add(QStringLiteral("freqcal"), fc);
+            toolsMenu_->add(QStringLiteral("swrsweep"),
+                            dockChip("swrsweep", QString()), false);
             connect(fc, &QToolButton::toggled, this, [d](bool on) {
                 if (on) {
                     d->setFloating(true);

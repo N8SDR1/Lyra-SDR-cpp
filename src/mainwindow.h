@@ -87,6 +87,7 @@ class NcdxfFollow;
 class DockDragController;
 class AudioScopePanel;
 class ChipMenu;
+class SwrSweepPanel;
 class PanelRack;
 
 class MainWindow : public QMainWindow {

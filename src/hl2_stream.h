@@ -1159,6 +1159,7 @@ public:
     void    setConvertLockout(bool on);
     // A key-down has been accepted and not yet released (true from the
     // request, before moxActive).
+    bool    moxRequested()          const { return requestedMox_; }
     bool    keyRequested()          const { return requestedMox_ || moxActive_; }
     // The intent alone: false as soon as a release is asked for, even while
     // the key-up tail is still on the air.
@@ -1412,6 +1413,16 @@ public slots:
     // carrier uses this raw 0..255 instead of the Drive slider. -1
     // means Tune follows the Drive slider. Does not move or save Drive.
     void setTuneDriveOverride(int raw);
+    int  tuneDriveOverride() const {
+        return tuneDriveOverrideRaw_.load(std::memory_order_relaxed);
+    }
+    // SWR sweep: puts the tune carrier at `hz` and leaves the dial alone.
+    // Only while the tune carrier is armed; disarming it, however that
+    // happens, gives the dial's frequency back.  0 = back to the dial now.
+    void setSweepTxHz(quint32 hz);
+    bool sweepingTx() const {
+        return sweepTxHz_.load(std::memory_order_relaxed) != 0;
+    }
     void setTxStepAttnDb(int db);
     // HL2: TX step-att. Brick/Hermes P2: ADC0 coupler pad (0..31, seed 0).
     void bindPsAttnWriter(std::function<void(int)> fn,
@@ -2437,6 +2448,7 @@ private:
     std::atomic<int>     ctuneFiltLoHz_{0};   // #174 CTUNE Stage2 — signed RX filter low edge (Hz)
     std::atomic<int>     ctuneFiltHiHz_{3000};// #174 CTUNE Stage2 — signed RX filter high edge (Hz)
     std::atomic<int>     txDriveLevel_{0};      // 0..255 operator setpoint
+    std::atomic<quint32> sweepTxHz_{0};             // 0 = transmit at the dial
     std::atomic<int>     tuneDriveOverrideRaw_{-1}; // -1 = Tune uses Drive
     std::atomic<int>     txEmittedDriveByte_{0}; // applyTxPower_ output (wire)
     std::atomic<bool>    p2DrivePath_{false};   // P2 analog drive vs HL2 P1

@@ -2219,6 +2219,12 @@ void HL2Stream::setFreqCorrection(double factor) {
     emit freqCorrectionChanged(factor);
 }
 
+void HL2Stream::setSweepTxHz(quint32 hz) {
+    if (hz != 0 && !tuneEnabled_.load(std::memory_order_relaxed)) return;
+    if (sweepTxHz_.exchange(hz, std::memory_order_relaxed) == hz) return;
+    pushEffectiveTxFreq();
+}
+
 void HL2Stream::pushEffectiveTxFreq() {
     // The ONE TX-freq writer for the split-aware paths.  Effective TX freq
     // = VFO B when split is on, else VFO A (rx1).  Stores txFreqHz_ and
@@ -2232,7 +2238,8 @@ void HL2Stream::pushEffectiveTxFreq() {
     const qint64 base = splitEnabled_.load(std::memory_order_relaxed)
                             ? vfoBHz_.load(std::memory_order_relaxed)
                             : rx1FreqHz_.load(std::memory_order_relaxed);
-    const quint32 eff = static_cast<quint32>(base
+    const quint32 sweep = sweepTxHz_.load(std::memory_order_relaxed);
+    const quint32 eff = sweep != 0 ? sweep : static_cast<quint32>(base
         + (xitEnabled_.load(std::memory_order_relaxed)
                ? xitOffsetHz_.load(std::memory_order_relaxed) : 0));
     txFreqHz_.store(eff, std::memory_order_relaxed);
@@ -3885,6 +3892,7 @@ void HL2Stream::setTuneEnabled(bool on) {
         }
         if (fwd) fwd(on);
     }
+    if (!on) setSweepTxHz(0);       // tone is off: back to the dial
     // P4.b TUN zero-beat: re-push the TX NCO so the ∓cw_pitch DDS offset
     // is applied (on) / removed (off) — txDdsHzForTune reads the
     // tuneEnabled_ just set above.  Pairs with the ±cw_pitch postgen tone
@@ -6617,7 +6625,8 @@ void HL2Stream::evalSwrProtect() {
     // watts for the live TX band + remember the drive level it was taken at,
     // so "Calibrate this band" can compute the trim (and, at full drive, set
     // Full Output) off a held sample without a second key-down.
-    if (fwd >= swrFwdFloorW_) {
+    // Not in an SWR sweep: its power is its own, not the Drive set point.
+    if (fwd >= swrFwdFloorW_ && !sweepingTx()) {
         const int cb = lyra::paPowerBandIndexForFreq(
             ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed)));
         if (cb >= 0 && cb < kNumPaGainBands) {
@@ -6652,7 +6661,7 @@ void HL2Stream::evalSwrProtect() {
     // Stage B — in TUN with the cap on, AUTO-LEARN this band's drive ceiling
     // (walk it up to the cap from below + lock). SSB uses the locked ceiling
     // statically.
-    if (capActive_() && tunLearn)
+    if (capActive_() && tunLearn && !sweepingTx())
         tickCapServo_(fwdCal);
 
     // #169 SWR protect — operator opt-out for a deliberate ATU tune carrier
