@@ -1969,6 +1969,9 @@ signals:
     void voxEnabledChanged(bool on);  // #91
     void voxKeyingChanged(bool on);   // #91
     void p2CwKeyerChanged();
+    // Protocol 2 paddle: on = tell the radio to transmit now, ahead of
+    // moxActiveChanged; off = that key-down was cancelled before it settled.
+    void p2EarlyKeyChanged(bool on);
     void voxLimitDbfsChanged(double dbfs); // anti-VOX: what the mic must beat now
     void voxMicDbfsChanged(double dbfs); // #91 — live mic level for threshold
     void voxRxDbfsChanged(double dbfs);  // #91 — live RX-audio level for anti-VOX
@@ -2077,6 +2080,8 @@ private:
                               //   (Thetis AudioMOXChanged) + startFn()
                               //   (Thetis SetChannelState(id(1,0),1,0))
                               //   + emit moxActiveChanged(true).
+    void withdrawEarlyKey();  // cancelled before moxActiveChanged(true)
+    bool p2EarlyKey_ = false;
     void fsmKeyupPostSpace(); // after spaceMoxDelayMs — stopFn()
                               //   BLOCKING (Thetis SetChannelState(
                               //   id(1,0),0,1)).  Schedules fsmKeyupTxOff

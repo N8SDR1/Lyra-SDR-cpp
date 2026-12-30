@@ -4279,9 +4279,9 @@ does not play on PC speakers: they lag too far behind to send by ear.
 
 On **Protocol 2** radios (Bricks, ANAN) the key jack is **new and so far
 tried only on a Brick3**. Start with a dummy load and the amplifier out of
-line. The radio starts sending a moment before it is fully in transmit, so
-the first dit can be cut short at higher speeds. With an amplifier, use
-**Manual** break-in: hold the foot switch first, then send.
+line. The radio can hold the first dit back only briefly (28 ms at 32 WPM,
+50 ms at 18 WPM), which may be too short for an amplifier's relay. With an
+amplifier, use **Manual** break-in: hold the foot switch first, then send.
 
 **1b — CW key over a COM port.** If your straight key, bug, or external
 keyer's key line is wired to a **serial port pin** instead of the KEY jack,

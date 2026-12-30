@@ -197,6 +197,7 @@ public:
     bool txTransportReady() const { return txTransportReady_; }
     bool txTransmitting() const { return txTransmitting_; }
     bool txFaultLatched() const { return txFaultLatched_; }
+    bool earlyKeySent_ = false;   // paddle key-down already on the wire
     QString txStatus() const;
     double meterCalibrationOffset() const { return meterCalOffset_; }
     double displayCalibrationOffset() const { return displayCalOffset_; }

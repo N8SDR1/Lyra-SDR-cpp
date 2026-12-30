@@ -1222,6 +1222,7 @@ void HL2Stream::open(const QString &ip) {
         setTuneEnabled(false);
     requestedMox_  = false;
     fsmRunning_    = false;
+    withdrawEarlyKey();
     if (moxActive_) { moxActive_ = false; emit moxActiveChanged(false); }
     if (txSafetyTimer_ && txSafetyTimer_->isActive()) txSafetyTimer_->stop();
     emit tuneEnabledChanged(false);// TX panel UI follows
@@ -1662,6 +1663,7 @@ void HL2Stream::close() {
         setTuneEnabled(false);
     requestedMox_  = false;
     fsmRunning_    = false;
+    withdrawEarlyKey();
     if (moxActive_) {
         moxActive_ = false;
         emit moxActiveChanged(false);
@@ -4803,6 +4805,16 @@ void HL2Stream::fsmAdvance() {
             }
             if (prep) prep();
         }
+        // Protocol 2 paddle: the radio's own keyer is already timing the
+        // first dit, and holds it back by at most 900/WPM ms.  Waiting for
+        // the delays below would cut it short.  Lyra's own signal is held at
+        // silence here (keyPrepare), so only the radio's keyer makes power.
+        if (p2Keyer_.on && pttSource() == PttSource::HwPtt) {
+            p2EarlyKey_ = true;
+            emit p2EarlyKeyChanged(true);
+            safetyLog(QStringLiteral(
+                "TX: paddle - radio told to transmit at once"));
+        }
         savedTxStepAttn_ = txStepAttnDb_.load(std::memory_order_relaxed);
         // §15.31: operator-gated ATT-on-TX.  Enabled → force the
         // configured protective value (default 31 dB → wire min LNA
@@ -4863,11 +4875,18 @@ void HL2Stream::fireKeyRelease() {
     if (rel) rel();
 }
 
+void HL2Stream::withdrawEarlyKey() {
+    if (!p2EarlyKey_) return;
+    p2EarlyKey_ = false;
+    emit p2EarlyKeyChanged(false);
+}
+
 void HL2Stream::fsmKeydownPostMox() {
     if (!requestedMox_) {
         // Operator cancelled mid-keydown (before the wire MOX bit
         // even went on) — restore the saved step-att + OC RX pattern
         // and exit clean.  Symmetric with the fsmAdvance keydown raise.
+        withdrawEarlyKey();   // radio back to receive first
         setTxStepAttnDb(savedTxStepAttn_);
         updateOcPattern(/*transmitting=*/false);
         fireKeyRelease();
@@ -4951,6 +4970,7 @@ void HL2Stream::fsmKeydownSettled() {
         }
         if (startFn) startFn();
     }
+    p2EarlyKey_ = false;      // the normal signal takes over
     moxActive_ = true;
     emit moxActiveChanged(true);
     safetyLog(QStringLiteral("TX: MOX_TX (wire MOX + TXA settled)"));
@@ -4967,6 +4987,12 @@ void HL2Stream::fsmKeyupPostSpace() {
         // Re-key during the space window — collapse: stay TX, do not
         // flip the wire bit.  mox_ is still true on the wire,
         // moxActive_ remains true, no events emitted.
+        if (!moxActive_) {
+            // The key-down was cancelled before it settled, then keyed
+            // again: finish it, so the timeout and SWR protection arm.
+            fsmKeydownSettled();
+            return;
+        }
         emit logLine(QStringLiteral(
             "TX: re-keyed during space_mox window — staying TX"));
         fsmRunning_ = false;
@@ -5101,6 +5127,7 @@ void HL2Stream::fsmKeyupSettled() {
     // being emitted.  Mirror of the fsmAdvance keydown raise; symmetric
     // hot-switch safety.
     updateOcPattern(/*transmitting=*/false);
+    p2EarlyKey_ = false;
     moxActive_ = false;
     emit moxActiveChanged(false);
     // After transmit has dropped (P2: the HP transmit=0 is sent from the

@@ -17,6 +17,7 @@
 #include "rig/RigScope.h"
 #include "wdsp_engine.h"
 
+#include <utility>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QSettings>
@@ -429,6 +430,15 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 });
         connect(stream_, &lyra::ipc::HL2Stream::moxActiveChanged, this,
                 [this](bool on) {
+                    // A paddle key was already sent (below); do not write
+                    // the same key-down to the radio twice.
+                    const bool sent = std::exchange(earlyKeySent_, false);
+                    if (open_ && !(on && sent))
+                        syncTxIntentToSession(on);
+                });
+        connect(stream_, &lyra::ipc::HL2Stream::p2EarlyKeyChanged, this,
+                [this](bool on) {
+                    earlyKeySent_ = on && open_;
                     if (open_)
                         syncTxIntentToSession(on);
                 });
