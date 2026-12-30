@@ -33,6 +33,8 @@
 #include "profile/ProfileManager.h"  // complete type for setContextProperty(QObject*)
 #include "profile/CompanionLauncher.h" // #193 launch digital app on explicit profile pick
 #include "appsstore.h"
+#include "webreceivers.h"
+#include "kiwidialog.h"
 #include "eqmodel.h"                  // complete type for new EqModel + context property
 #include "speechmodel.h"              // complete type for new SpeechModel + context property
 #include "combinatormodel.h"          // complete type for new CombinatorModel + context property
@@ -2903,6 +2905,86 @@ namespace {
 std::atomic<bool> g_snapWriteBusy{false};
 } // namespace
 
+lyra::kiwi::Tune MainWindow::webTune() const
+{
+    // The receiver you are working with: RX1, or RX2 when it has the focus.
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    auto *en = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+    if (!st || !en) return {};
+    const bool rx2 = st->focusedRx() == 2;
+    return rx2
+        ? lyra::kiwi::tuneFor(st->rx2FreqHz(), en->modeRx2(),
+                              en->passbandLowHzRx2(), en->passbandHighHzRx2(),
+                              en->markerOffsetHzRx2())
+        : lyra::kiwi::tuneFor(st->rx1FreqHz(), en->mode(),
+                              en->passbandLowHz(), en->passbandHighHz(),
+                              en->markerOffsetHz());
+}
+
+void MainWindow::openWebPage(const lyra::WebReceiver &r)
+{
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    const bool rx2 = st && st->focusedRx() == 2;
+    const qint64 hz = !st ? 0 : rx2 ? st->rx2FreqHz() : st->rx1FreqHz();
+    const QString mode = !prefs_ ? QString()
+        : rx2 ? prefs_->modeRx2() : prefs_->mode();
+    bool tuned = false;
+    const QUrl u = lyra::WebReceivers::link(r, hz, mode, &tuned);
+    const QString nm = lyra::WebReceivers::displayName(r);
+    if (!QDesktopServices::openUrl(u))
+        statusBar()->showMessage(
+            tr("Couldn't open %1 in your browser.").arg(nm), 8000);
+    else if (tuned)
+        statusBar()->showMessage(
+            tr("Opened %1 on %2 kHz %3. Pick it again after you tune.")
+                .arg(nm).arg(double(hz) / 1000.0, 0, 'f', 2).arg(mode), 8000);
+    else
+        statusBar()->showMessage(
+            tr("Opened %1. Tune it on its own page.").arg(nm), 8000);
+}
+
+void MainWindow::openKiwi(const lyra::WebReceiver &r)
+{
+    if (!kiwiDlg_) {
+        kiwiDlg_ = new KiwiDialog(this);
+        KiwiDialog *k = kiwiDlg_;
+        k->setBrowserOpener(
+            [this](const lyra::WebReceiver &w) { openWebPage(w); });
+        k->setTuneProvider([this] { return webTune(); });
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        auto *en = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+        if (st) {
+            using S = lyra::ipc::HL2Stream;
+            connect(st, &S::rx1FreqChanged, k, &KiwiDialog::tuneChanged);
+            connect(st, &S::rx2FreqChanged, k, &KiwiDialog::tuneChanged);
+            connect(st, &S::focusedRxChanged, k, &KiwiDialog::tuneChanged);
+            // CW can key without MOX on the HL2, so both count.
+            auto tx = [this, st, k] {
+                k->setTransmitting(st->moxActive() || st->cwKeyingActive()
+                                   || (desk_ && desk_->moxLit()));
+            };
+            connect(st, &S::moxActiveChanged, k, tx);
+            connect(st, &S::cwKeyingActiveChanged, k, tx);
+            if (desk_) connect(desk_, &DeskLink::changed, k, tx);
+            tx();
+        }
+        if (en) {
+            using E = lyra::dsp::WdspEngine;
+            connect(en, &E::modeChanged, k, &KiwiDialog::tuneChanged);
+            connect(en, &E::modeRx2Changed, k, &KiwiDialog::tuneChanged);
+            connect(en, &E::passbandChanged, k, &KiwiDialog::tuneChanged);
+            connect(en, &E::passbandRx2Changed, k, &KiwiDialog::tuneChanged);
+            connect(k, &KiwiDialog::radioQuiet, en, &E::setListenAway);
+            connect(k, &KiwiDialog::speakerLevel, en,
+                    &E::setOtherSpeakerLevel);
+        }
+    }
+    kiwiDlg_->show();
+    kiwiDlg_->raise();
+    kiwiDlg_->activateWindow();
+    kiwiDlg_->listenTo(r);
+}
+
 void MainWindow::openPlayer(const QString &dir)
 {
     using lyra::recorder::RecorderEngine;
@@ -5113,7 +5195,8 @@ void MainWindow::buildToolbar() {
         appsBtn->setPopupMode(QToolButton::InstantPopup);
         appsBtn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
         appsBtn->setToolTip(tr(
-            "Launch named programs (FLDigi, SSTV, …).\n"
+            "Launch named programs (FLDigi, SSTV, …), or open a web "
+            "receiver on your frequency and mode.\n"
             "Add them in Settings → Apps. Auto-start is optional and off "
             "unless you tick it."));
         auto *appsMenu = new QMenu(appsBtn);
@@ -5137,6 +5220,24 @@ void MainWindow::buildToolbar() {
             if (n == 0) {
                 QAction *empty = appsMenu->addAction(
                     tr("No apps yet — add them in Settings → Apps"));
+                empty->setEnabled(false);
+            }
+            appsMenu->addSection(tr("Web receivers"));
+            int w = 0;
+            for (const auto &r : lyra::WebReceivers::load()) {
+                if (lyra::WebReceivers::link(r, 0, QString()).isEmpty())
+                    continue;
+                QAction *a = appsMenu->addAction(
+                    lyra::WebReceivers::displayName(r));
+                connect(a, &QAction::triggered, this, [this, r]() {
+                    if (r.kind == lyra::WebReceiver::Kiwi) openKiwi(r);
+                    else                                   openWebPage(r);
+                });
+                ++w;
+            }
+            if (w == 0) {
+                QAction *empty = appsMenu->addAction(
+                    tr("None yet — add them in Settings → Apps"));
                 empty->setEnabled(false);
             }
             appsMenu->addSeparator();

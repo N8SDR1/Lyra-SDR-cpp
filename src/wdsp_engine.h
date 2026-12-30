@@ -566,6 +566,15 @@ public:
     // setAudioOutputDevice: switch output device live (restarts sink).
     Q_INVOKABLE void setVolume(double v);
     Q_INVOKABLE void setMuted(bool m);
+    // The operator is listening to a web receiver instead: speakers quiet,
+    // Mute itself, VAC, TCI and the recorder unchanged.  Not saved.
+    void setListenAway(bool on) {
+        listenAway_.store(on, std::memory_order_relaxed);
+    }
+    // Speaker level of other sound Lyra plays, so Anti-VOX hears it too.
+    void setOtherSpeakerLevel(double rms) {
+        otherSpeakerLin_.store(rms, std::memory_order_relaxed);
+    }
     Q_INVOKABLE void setVolumeRx2(double v);
     Q_INVOKABLE void setMutedRx2(bool m);
     // Auto-mute-on-TX driver: setTxMuted is wired to HL2Stream's
@@ -1826,6 +1835,8 @@ private:
     std::vector<qint16>    monSepPcm_;        // audio-thread scratch
     QString                monOutPref_;       // "" / "radio" / "pc:<device>"
     std::atomic<int>       monRoute_{0};      // MonRoute
+    std::atomic<bool>      listenAway_{false};
+    std::atomic<double>    otherSpeakerLin_{0.0};
     std::atomic<bool>      radioToneFeed_{false};
     void feedRadioTone(int nsamples);
     std::atomic<bool>      radioLive_{false}; // radioSink_ is set

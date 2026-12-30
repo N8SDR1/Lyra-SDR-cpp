@@ -435,6 +435,16 @@ qt_add_executable(lyra
     src/profile/CompanionLauncher.cpp
     src/appsstore.h
     src/appsstore.cpp
+    src/webreceivers.h
+    src/webreceivers.cpp
+    src/kiwidialog.h
+    src/kiwidialog.cpp
+    src/kiwi/KiwiProtocol.h
+    src/kiwi/KiwiProtocol.cpp
+    src/kiwi/KiwiAudio.h
+    src/kiwi/KiwiAudio.cpp
+    src/kiwi/KiwiReceiver.h
+    src/kiwi/KiwiReceiver.cpp
     src/profileui.h
     src/profileui.cpp
     # #158 DL-5 — src/ivac_audio.{h,cpp} (the Qt two-stream device layer)
@@ -1111,6 +1121,33 @@ add_test(NAME hl2_ioboard_publish_paths_static
 add_test(NAME oc_swl_seed_paths_static
          COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/src
                  -P ${CMAKE_SOURCE_DIR}/scratch/oc_swl_seed_paths.cmake)
+
+add_executable(test_kiwi EXCLUDE_FROM_ALL
+    scratch/test_kiwi.cpp
+    src/kiwi/KiwiProtocol.h
+    src/kiwi/KiwiProtocol.cpp
+    src/kiwi/KiwiAudio.h
+    src/kiwi/KiwiAudio.cpp
+    src/kiwi/KiwiReceiver.h
+    src/kiwi/KiwiReceiver.cpp
+)
+target_include_directories(test_kiwi PRIVATE src)
+target_link_libraries(test_kiwi PRIVATE Qt6::Core Qt6::Network
+    Qt6::WebSockets Qt6::Multimedia)
+if(MSVC)
+    target_compile_options(test_kiwi PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_web_receivers EXCLUDE_FROM_ALL
+    scratch/test_web_receivers.cpp
+    src/webreceivers.h
+    src/webreceivers.cpp
+)
+target_include_directories(test_web_receivers PRIVATE src)
+target_link_libraries(test_web_receivers PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_web_receivers PRIVATE /utf-8 /Zc:preprocessor)
+endif()
 
 add_executable(test_band_jump EXCLUDE_FROM_ALL
     scratch/test_band_jump.cpp

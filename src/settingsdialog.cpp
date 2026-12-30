@@ -34,6 +34,7 @@
 #include "keys/KeysPage.h"
 
 #include "appsstore.h"
+#include "webreceivers.h"
 #include "backup.h"
 #include "rig/RigScope.h"       // multi-rig Stage 3 — per-rig key routing (cal/)
 #include "rig/RigRegistry.h"    // multi-rig — discovery→rig auto-create/remove
@@ -12638,6 +12639,76 @@ QWidget *SettingsDialog::buildAppsTab() {
     }
 
     outer->addLayout(grid);
+
+    // Web receivers (KiwiSDR / WebSDR) — same chip, opened in the browser.
+    auto *webGrp = new QGroupBox(tr("Web receivers (KiwiSDR / WebSDR)"), page);
+    auto *webV = new QVBoxLayout(webGrp);
+    auto *webHint = new QLabel(
+        tr("For when your own noise is bad. Pick one on the <b>Apps</b> chip "
+           "and you are on Lyra's frequency and mode. A <b>KiwiSDR</b> plays "
+           "inside Lyra, follows your tuning and mutes when you transmit. A "
+           "<b>WebSDR</b> opens in your browser: pick it again after you "
+           "tune, and mute it before you transmit. Find receivers: "
+           "<a href=\"http://rx.kiwisdr.com/\">KiwiSDR list</a>, "
+           "<a href=\"http://websdr.org/\">WebSDR list</a>."), webGrp);
+    webHint->setWordWrap(true);
+    webHint->setTextFormat(Qt::RichText);
+    webHint->setOpenExternalLinks(true);
+    webV->addWidget(webHint);
+    struct WebRow {
+        QLineEdit *name = nullptr;
+        QLineEdit *address = nullptr;
+        QComboBox *kind = nullptr;
+    };
+    auto webRows = std::make_shared<QVector<WebRow>>();
+    auto webPersist = [webRows]() {
+        QVector<lyra::WebReceiver> list;
+        for (const WebRow &w : *webRows)
+            list.append({w.name->text().trimmed(),
+                         w.address->text().trimmed(),
+                         w.kind->currentIndex()});
+        lyra::WebReceivers::save(list);
+    };
+    auto *webGrid = new QGridLayout();
+    webGrid->setHorizontalSpacing(8);
+    webGrid->setVerticalSpacing(6);
+    webGrid->addWidget(new QLabel(tr("Name")), 0, 0);
+    webGrid->addWidget(new QLabel(tr("Address")), 0, 1);
+    webGrid->addWidget(new QLabel(tr("Type")), 0, 2);
+    webGrid->setColumnStretch(1, 1);
+    const auto webSaved = lyra::WebReceivers::load();
+    for (int i = 0; i < lyra::WebReceivers::kMax; ++i) {
+        const lyra::WebReceiver w = webSaved.value(i);
+        auto *name = new QLineEdit(w.name, webGrp);
+        name->setPlaceholderText(tr("e.g. Kiwi nearby"));
+        name->setMinimumWidth(110);
+        auto *address = new QLineEdit(w.address, webGrp);
+        address->setPlaceholderText(tr("Paste the address from your browser"));
+        auto *kind = new QComboBox(webGrp);
+        kind->addItems({tr("KiwiSDR"), tr("WebSDR"), tr("Other (page only)")});
+        kind->setCurrentIndex(w.kind);
+        kind->setFocusPolicy(Qt::StrongFocus);
+        kind->setToolTip(tr("Decides how Lyra passes the frequency. Other "
+                            "just opens the page."));
+        webGrid->addWidget(name, i + 1, 0);
+        webGrid->addWidget(address, i + 1, 1);
+        webGrid->addWidget(kind, i + 1, 2);
+        webRows->append(WebRow{name, address, kind});
+        connect(name, &QLineEdit::editingFinished, this, webPersist);
+        connect(address, &QLineEdit::editingFinished, this,
+                [address, kind, webPersist]() {
+            if (address->isModified()) {
+                address->setModified(false);
+                const int k = lyra::WebReceivers::guessKind(address->text());
+                if (k >= 0) kind->setCurrentIndex(k);
+            }
+            webPersist();
+        });
+        connect(kind, qOverload<int>(&QComboBox::currentIndexChanged), this,
+                webPersist);
+    }
+    webV->addLayout(webGrid);
+    outer->addWidget(webGrp);
 
     auto *recGrp = new QGroupBox(tr("Tested with and recommended"), page);
     QFont recFont = recGrp->font();

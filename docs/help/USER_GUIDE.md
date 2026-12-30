@@ -7526,6 +7526,44 @@ Lyra does not ship an in-radio RTTY decoder. **CW** paddle / keyboard /
 TCI send and the **CW Dec** reader stay native — do not look for Morse
 decode under Apps.
 
+### Web receivers (KiwiSDR / WebSDR)
+
+When your local noise is bad, you can listen on someone else's receiver.
+Save up to eight in **Settings → Apps → Web receivers**: a name, the
+address copied from your browser, and the type (Lyra guesses it for the
+usual addresses). The two links there list public receivers.
+
+They appear on the header **Apps** chip under **Web receivers**.
+
+**A KiwiSDR plays inside Lyra.** Pick it and the **Web receiver** panel
+opens and connects.
+
+- **Listen to** switches your ears: **My radio**, **Web receiver** or
+  **Both**. Your Mute button, recordings, VAC and TCI are not changed. If
+  the connection drops, your own radio comes back by itself.
+- **Follow** keeps it on Lyra's frequency, mode and filter as you tune
+  (RX1, or RX2 when it has the focus). Untick it to leave the web receiver
+  where it is. RIT is not followed.
+- **Mute it while I transmit** is on by default. After you unkey it waits
+  a moment, so the end of your own over does not come back.
+- **Volume** and **Play on** belong to the web receiver only. It plays on
+  a PC sound device, not in the radio's headphone jack.
+- **Name to show** is what the owner and other listeners see. Empty =
+  "Lyra SDR". Many owners like to see a callsign.
+- **Open in browser** shows its own page with the waterfall.
+- Closing the panel disconnects.
+
+What you hear is about a second late. KiwiSDR receivers cover up to
+30 MHz (a few go to 32); above that you hear your own radio.
+
+An owner can block other programs, limit listening time or have all
+listening slots taken. Lyra tells you which. The browser may still work.
+
+**A WebSDR opens in your browser** on Lyra's frequency and mode. It does
+not follow while you tune: pick it again, and close the old tab. Lyra
+cannot mute it, so **mute it before you transmit**. Some sites ignore the
+frequency, and in CW some land a tone away.
+
 ### Tested with and recommended
 
 Lyra does **not** bundle these. Install them yourself, then **Browse** to

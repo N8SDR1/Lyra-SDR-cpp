@@ -43,6 +43,8 @@ namespace lyra::profile { class ProfileManager; class CompanionLauncher; }
 namespace lyra::cat { class SerialPtt; class SerialCwKey; class CatServer; }
 namespace lyra::tx { class ClipBank; class VoiceKeyer; }
 namespace lyra::recorder { class RecorderEngine; class SessionConverter; }
+namespace lyra::kiwi { struct Tune; }
+namespace lyra { struct WebReceiver; }
 namespace lyra::ui {
 
 class ProfileUi;
@@ -61,6 +63,7 @@ class HelpCard;
 class HelpDialog;
 class LogDialog;
 class PlayerDialog;
+class KiwiDialog;
 class Bands;
 class BandPlan;
 class StatusBus;
@@ -377,6 +380,10 @@ private:
     lyra::recorder::RecorderEngine *recorder_ = nullptr;
     PlayerDialog *playerDlg_ = nullptr;                       // recording player
     void openPlayer(const QString &dir);
+    KiwiDialog *kiwiDlg_ = nullptr;                           // web receiver
+    void openKiwi(const lyra::WebReceiver &r);
+    void openWebPage(const lyra::WebReceiver &r);
+    lyra::kiwi::Tune webTune() const;
     lyra::recorder::SessionConverter *converter_ = nullptr;   // #201 offline MP4
     QToolButton                    *recChip_  = nullptr;
     QAction                        *replayAct_     = nullptr;  // Replay chip

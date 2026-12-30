@@ -6000,7 +6000,8 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     // memory_order_relaxed because the gain calc tolerates a
     // one-block stale read (worst case = one ~21 ms output
     // block of pre-edge audio, ear-imperceptible).
-    const bool m_manual = muted_.load(std::memory_order_relaxed);
+    const bool m_away   = listenAway_.load(std::memory_order_relaxed);
+    const bool m_manual = muted_.load(std::memory_order_relaxed) || m_away;
     const bool m_tx     = txMuted_.load(std::memory_order_relaxed) &&
                           autoMuteOnTx_.load(std::memory_order_relaxed);
     double gain =
@@ -6041,7 +6042,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         } else if (subMix) {
             // SUB: L = RX1, R = RX2.  Per-RX Vol/Mute, then Bal pans 1 vs 2.
             // Skip BIN (that is a single-RX Hilbert nicety).
-            const bool m2 = mutedRx2_.load(std::memory_order_relaxed);
+            const bool m2 = mutedRx2_.load(std::memory_order_relaxed) || m_away;
             const double gL = (m_manual || m_tx)
                 ? 0.0
                 : posToGain(volume_.load(std::memory_order_relaxed));
@@ -6078,7 +6079,9 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     // and balance (the louder side).  Before volume it is useless: the AGC
     // brings an empty band up to nearly full scale.
     if (nframes > 0) {
-        const double rms  = std::sqrt(std::max(sumL, sumR) / nframes);
+        const double rms  = std::max(
+            std::sqrt(std::max(sumL, sumR) / nframes),
+            otherSpeakerLin_.load(std::memory_order_relaxed));
         const double prev = voxRxRmsLin_.load(std::memory_order_relaxed);
         voxRxRmsLin_.store(prev + 0.2 * (rms - prev),
                            std::memory_order_relaxed);
