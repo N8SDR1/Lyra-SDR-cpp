@@ -1707,7 +1707,8 @@ The strip across the top, between the menu bar and the panels:
   "Disconnected"** when not, and **amber "Connecting…/Scanning…"** during a
   connect attempt.
 - **Audio and Tools menus** — the panel buttons, in two drop-downs.
-  **Audio ▾** holds TX Speech, TX EQ, TX Combinator, TX Plating and RX EQ.
+  **Audio ▾** holds TX Speech, TX EQ, TX Combinator, TX Plating, RX EQ and the
+  [Audio Scope](#audio-scope).
   **Tools ▾** holds **Tuner** (the manual-ATU
   [tuning memory](#tuner-manual-atu-memory)), **CW**, **CW Dec**, **Voice
   Keyer**, **Freq Cal**, **Amp View**, **DIV** (two-converter radios only)
@@ -3964,6 +3965,41 @@ remembered, exactly like the TX DSP panels.
 - **Separate from TX** — the RX EQ is a standalone listening setting (its own
   bands + bypass + makeup, remembered across sessions). It is **not** part of
   a TX profile — switching TX profiles never touches your receive EQ.
+
+### Audio Scope
+
+A picture of the audio: the **waveform** on top and the **spectrum** below.
+It shows what you are receiving, and your own finished transmit audio while
+you are keyed. It only looks. Nothing you hear or send is changed, and it
+only runs while it is open.
+
+Open it from **DSP Rack**, or from **Audio ▾ → Audio Scope** when the DSP
+panels are not grouped.
+
+- **Spectrum** — lows on the left, highs on the right. The shaded part is
+  your filter: RX while you listen, TX while you transmit. The frequency
+  scale follows that filter.
+- **Peaks** — the gold line keeps the highest level at each frequency, and
+  the strongest peaks get a dot and their frequency. **Options → Peak line →
+  Stays until cleared** holds them.
+- **Under the spectrum** — the strongest frequency, and how low and how high
+  the audio reaches (to 40 dB below the strongest part).
+- **Mouse** — point at the spectrum to read a frequency and level. The wheel
+  stretches or squeezes the level scale. A click holds the picture; click
+  again to carry on. A right-click opens the options.
+- **Compare** — keeps the spectrum you see as a gray line behind the live
+  one, to compare two TX profiles or two stations.
+- **Time** — how much time is across the waveform.
+- **Options** — what to show, receive or transmit only, the peak line,
+  smoothing, how many peaks are named, and the level scale.
+
+Receive levels do not change with the AF gain. On transmit, SSB and digital
+show the audio after your TX filter and ALC. AM and FM show the mic audio
+after mic gain. CW and tune have no audio to show. With SUB on, it shows the
+receiver that has the focus.
+
+It shows audio inside Lyra, before the amplifier and antenna. It cannot show
+splatter or how clean your signal is on the air.
 
 ### TX Speech — Noise Gate → Auto-AGC → De-esser
 

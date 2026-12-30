@@ -66,6 +66,7 @@ const QHash<QString, QString> &topicHeads() {
         {QStringLiteral("ps"),        QStringLiteral("PureSignal")},
         {QStringLiteral("ampview"),   QStringLiteral("Amp View")},
         {QStringLiteral("txeq"),      QStringLiteral("TX EQ — 10-band parametric")},
+        {QStringLiteral("audioscope"), QStringLiteral("Audio Scope")},
         {QStringLiteral("rxeq"),      QStringLiteral("RX EQ — receive parametric EQ")},
         {QStringLiteral("txspeech"),
          QStringLiteral("TX Speech — Noise Gate → Auto-AGC → De-esser")},

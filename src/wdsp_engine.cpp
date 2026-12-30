@@ -5347,11 +5347,15 @@ void WdspEngine::txOutMonitorTapCb(int nsamples, int rate, const double *buff)
     const bool mon = self->monEnabled_.load(std::memory_order_relaxed)
                   && self->monitorFromFinished();
     const bool rec = self->txRecordKeyed() && self->txIsPlainAudio();
-    if (!mon && !rec) return;
+    const bool scope = self->txScopeOn_.load(std::memory_order_relaxed)
+                    && self->txMuted_.load(std::memory_order_relaxed)
+                    && self->txIsPlainAudio();
+    if (!mon && !rec && !scope) return;
     double mono[lyra::dsp::TxAudioTap::kMaxFrames];
     const int n = self->txAudioTap_.process(buff, nsamples, rate, mono);
     if (n <= 0) return;
     if (rec) self->recordTxBlock(mono, n);
+    if (scope && self->txScopeTap_) self->txScopeTap_(mono, n);
     if (mon) self->takeMonitorBlock(mono, n);
 }
 
@@ -5384,7 +5388,10 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     // Session recorder, for the modes the finished-signal tap does not cover:
     // AM / FM get the mic audio at its transmit level.  Test tones and CW get
     // silence, because the mic is not what is going out.
-    if (self->txRecordKeyed() && !self->txIsPlainAudio()) {
+    const bool recMic = self->txRecordKeyed();
+    const bool scopeMic = self->txScopeOn_.load(std::memory_order_relaxed)
+                       && self->txMuted_.load(std::memory_order_relaxed);
+    if ((recMic || scopeMic) && !self->txIsPlainAudio()) {
         double rec[lyra::dsp::TxAudioTap::kMaxFrames];
         const int n = std::min(nsamples, lyra::dsp::TxAudioTap::kMaxFrames);
         const int m = self->monTxMode_.load(std::memory_order_relaxed);
@@ -5394,7 +5401,8 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
             : self->txRecordMicGain_.load(std::memory_order_relaxed);
         for (int i = 0; i < n; ++i)
             rec[i] = std::clamp(buff[2 * i] * g, -1.0, 1.0);
-        self->recordTxBlock(rec, n);
+        if (recMic) self->recordTxBlock(rec, n);
+        if (scopeMic && !silent && self->txScopeTap_) self->txScopeTap_(rec, n);
     }
     // Only fill the ring when MON is on — saves the copy on every TX block
     // when the operator isn't monitoring, and keeps the ring from

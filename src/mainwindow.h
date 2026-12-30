@@ -85,6 +85,7 @@ class UpdateChecker;
 class WxIndicator;
 class NcdxfFollow;
 class DockDragController;
+class AudioScopePanel;
 class ChipMenu;
 class PanelRack;
 

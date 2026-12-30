@@ -477,6 +477,10 @@ qt_add_executable(lyra
     src/mainwindow.cpp
     src/dockdragcontroller.h
     src/dockdragcontroller.cpp
+    src/audioscopepanel.h
+    src/audioscopepanel.cpp
+    src/dsp/AudioScope.h
+    src/dsp/AudioScope.cpp
     src/chipmenu.h
     src/chipmenu.cpp
     src/panelrack.h
@@ -1059,6 +1063,21 @@ target_include_directories(test_oc_control PRIVATE src)
 target_link_libraries(test_oc_control PRIVATE Qt6::Core)
 if(MSVC)
     target_compile_options(test_oc_control PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Audio Scope — maths and panel, no radio.  EXCLUDE_FROM_ALL.
+add_executable(test_audio_scope EXCLUDE_FROM_ALL
+    scratch/test_audio_scope.cpp
+    src/audioscopepanel.h
+    src/audioscopepanel.cpp
+    src/dsp/AudioScope.h
+    src/dsp/AudioScope.cpp
+)
+target_include_directories(test_audio_scope PRIVATE src)
+target_link_libraries(test_audio_scope PRIVATE Qt6::Widgets)
+set_target_properties(test_audio_scope PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_audio_scope PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Top-row chip menus — no radio.  EXCLUDE_FROM_ALL.

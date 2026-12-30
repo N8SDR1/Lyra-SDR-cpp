@@ -1092,6 +1092,12 @@ public:
     }
     void setTxRecordOn(bool on) { txRecordOn_.store(on, std::memory_order_relaxed); }
     void setTxRecordMicGainDb(double db);
+    // The same finished audio for the Audio Scope, only while it is on screen.
+    // Same rules: a copy, on the TX thread, tap set once before it runs.
+    void setTxScopeTap(std::function<void(const double *, int)> tap) {
+        txScopeTap_ = std::move(tap);
+    }
+    void setTxScopeOn(bool on) { txScopeOn_.store(on, std::memory_order_relaxed); }
     // True while those overs replace the receive audio in the recording.
     bool txRecordKeyed() const {
         return txRecordOn_.load(std::memory_order_relaxed)
@@ -1827,6 +1833,8 @@ private:
     std::atomic<bool>      monTestTone_{false};  // TUN / two-tone / CW carrier
     // Session recorder's copy of the finished TX audio (setTxRecordTap).
     std::function<void(const double *, int)> txRecordTap_;
+    std::function<void(const double *, int)> txScopeTap_;
+    std::atomic<bool>      txScopeOn_{false};
     std::atomic<bool>      txRecordOn_{false};
     std::atomic<double>    txRecordMicGain_{1.0};
     bool txIsPlainAudio() const;                 // SSB / digital, no test tone

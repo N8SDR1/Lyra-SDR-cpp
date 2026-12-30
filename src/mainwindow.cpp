@@ -70,6 +70,7 @@
 #include "qrv/QrvPanel.h"
 #include "qrv/QrvProtocol.h"
 #include "dockdragcontroller.h"
+#include "audioscopepanel.h"
 #include "chipmenu.h"
 #include "panelrack.h"
 #include "usb_bcd.h"
@@ -171,6 +172,10 @@
 
 namespace lyra::ui {
 
+// The Audio Scope's copy of the audio.  Static: the audio threads may still be
+// calling when the window goes.
+static lyra::dsp::AudioScopeFeed s_scopeFeed;
+
 namespace {
 // Standard feature set for an UNlocked dock: drag, float, close.
 constexpr QDockWidget::DockWidgetFeatures kUnlockedFeatures =
@@ -267,6 +272,7 @@ inline bool isChipSummonedPanel(const QString &objectName) {
         || objectName == QLatin1String("txcombinator")
         || objectName == QLatin1String("txplate")
         || objectName == QLatin1String("rxeq")
+        || objectName == QLatin1String("audioscope")
         || objectName == QLatin1String("cwconsole")
         || objectName == QLatin1String("cwdecoder")
         || objectName == QLatin1String("voicekeyer")
@@ -1025,6 +1031,10 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         auto *sessionRec = recorder_;
         we->setRxRecordTap(
             [clipRec, sessionRec, we](const double *audio, int n) {
+                // Audio Scope: a copy with the AF gain taken back out, so its
+                // levels do not follow the volume.
+                if (s_scopeFeed.on())
+                    s_scopeFeed.feedRx(audio, n, std::pow(10.0, -we->afGainDb() / 20.0));
                 if (clipRec) clipRec->feedRxStereoDup(audio, n);
                 // While the operator's own overs are being recorded they take
                 // the place of whatever the receiver hears during transmit.
@@ -1043,6 +1053,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
             connect(sessionRec, &RecorderEngine::recordingChanged, we, sync);
             connect(sessionRec, &RecorderEngine::recordTxOnChanged, we, sync);
         }
+        we->setTxScopeTap([](const double *mono, int n) { s_scopeFeed.feedTx(mono, n); });
         // Mic gain for the recorder's AM / FM audio and the quick TX monitor.
         if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
             we->setTxRecordMicGainDb(st->micGainDb());
@@ -3432,6 +3443,36 @@ void MainWindow::buildDocks() {
                  QStringLiteral("RxEqPanel.qml"),
                  QStringLiteral("rxeq"), Qt::BottomDockWidgetArea,
                  /*resizable=*/true);
+    // Audio Scope — looks at the receive audio, or your own while keyed.
+    {
+        auto *scope = new lyra::ui::AudioScopePanel(&s_scopeFeed, this);
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        auto *we = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+        scope->setStateSource([this, st, we]() {
+            lyra::ui::AudioScopePanel::State n;
+            if (!st || !we || !prefs_) return n;
+            n.tx  = st->moxActive();
+            n.rx2 = st->subEnabled() && st->focusedRx() == 2;
+            n.txMode = prefs_->mode();
+            n.rxMode = n.rx2 ? we->modeRx2() : we->mode();
+            const double a = n.rx2 ? we->passbandLowHzRx2()  : we->passbandLowHz();
+            const double b = n.rx2 ? we->passbandHighHzRx2() : we->passbandHighHz();
+            const double lo = std::abs(a), hi = std::abs(b);
+            n.rxLoHz = a < 0.0 && b > 0.0 ? 0 : int(std::min(lo, hi));
+            n.rxHiHz = int(std::max(lo, hi));
+            const bool side = n.txMode == QLatin1String("USB")
+                || n.txMode == QLatin1String("LSB")
+                || n.txMode.startsWith(QLatin1String("DIG"));
+            n.txLoHz = side ? prefs_->txFilterLow() : 0;
+            n.txHiHz = side ? prefs_->txBandwidth() : prefs_->txBandwidth() / 2;
+            return n;
+        });
+        if (we)
+            connect(scope, &lyra::ui::AudioScopePanel::runningChanged, we,
+                    [we](bool on) { we->setTxScopeOn(on); });
+        addWidgetDock(QStringLiteral("audioscope"), tr("Audio Scope"), scope,
+                      QStringLiteral("audioscope"), Qt::BottomDockWidgetArea);
+    }
     // TX Combinator (#51) — 5-band multiband comp + SBC.  Own dock (see TX
     // Speech) — after the EQ in the chain (mic → Speech → EQ → Combinator).
     addQuickDock(QStringLiteral("txcombinator"), tr("TX Combinator"),
@@ -3554,7 +3595,7 @@ void MainWindow::buildDocks() {
     // remembers what's open + where.  restoreLayout() below overrides this
     // with the operator's saved arrangement when one exists.
     for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate",
-                           "rxeq", "ps", "ampview", "diversity"}) {
+                           "rxeq", "audioscope", "ps", "ampview", "diversity"}) {
         if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
             d->setFloating(true);
             d->hide();
@@ -3564,7 +3605,7 @@ void MainWindow::buildDocks() {
     // size-hint next time. Position often survived; size did not
     // (PureSignal is a short strip, Amp View a tall plot). Same helper
     // Diversity already used.
-    for (const char *nm : {"ps", "ampview", "diversity"}) {
+    for (const char *nm : {"ps", "ampview", "diversity", "audioscope"}) {
         if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
             new FloatingDockMemory(
                 d, QStringLiteral("ui/%1Dock").arg(QLatin1String(nm)),
@@ -4779,6 +4820,8 @@ void MainWindow::buildToolbar() {
         for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate"})
             audioMenu_->add(QString::fromLatin1(nm), dockChip(nm, QString()));
         audioMenu_->add(QStringLiteral("rxeq"), dockChip("rxeq", tr("RX EQ")));
+        audioMenu_->add(QStringLiteral("audioscope"),
+                        dockChip("audioscope", QString()), false);
         } else {
             // Grouped: one chip opens the DSP Rack window holding the whole set.
             tb->addSeparator();
@@ -4792,7 +4835,8 @@ void MainWindow::buildToolbar() {
                                                 QStringLiteral("txeq"),
                                                 QStringLiteral("txcombinator"),
                                                 QStringLiteral("txplate"),
-                                                QStringLiteral("rxeq") });
+                                                QStringLiteral("rxeq"),
+                                                QStringLiteral("audioscope") });
             dspRack_ = dr.first; dspRackChip_ = dr.second;
         }
         tb->addSeparator();

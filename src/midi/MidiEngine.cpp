@@ -140,6 +140,7 @@ QVector<Action> buildActions() {
     add("panel_txcombinator", "Panel: TX Combinator", B, 0, 0, "", "lyra_panel:txcombinator;");
     add("panel_txplate", "Panel: TX Plating", B, 0, 0, "", "lyra_panel:txplate;");
     add("panel_rxeq", "Panel: RX EQ", B, 0, 0, "", "lyra_panel:rxeq;");
+    add("panel_audioscope", "Panel: Audio Scope", B, 0, 0, "", "lyra_panel:audioscope;");
     // Display
     add("zoom", "Panadapter zoom (knob)", K, 1, 16, "", "lyra_zoom:");
     add("zoom_encoder", "Panadapter zoom (wheel)", W, 1, 16,
