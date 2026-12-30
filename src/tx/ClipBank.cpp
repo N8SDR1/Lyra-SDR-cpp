@@ -69,6 +69,10 @@ const ClipBank::Entry *ClipBank::find(const QString &id) const {
 
 bool ClipBank::contains(const QString &id) const { return find(id) != nullptr; }
 
+int ClipBank::kindOf(const QString &id) const {
+    const Entry *e = find(id);
+    return e ? e->kind : Voice;
+}
 double ClipBank::gainDbOf(const QString &id) const {
     const Entry *e = find(id);
     return e ? e->gainDb : 0.0;

@@ -4063,7 +4063,9 @@ you arm it, the keyer can only Review locally — so you can build and audition
 your clips with no risk of keying up. With it armed, a clip is injected at
 the **mic input with MOX**, so it runs your full TX DSP chain (EQ, speech,
 compression, ALC) and is **PureSignal-safe** exactly like your live voice.
-The **Bypass DSP** toggle sends the clip as-recorded instead. The keyer keys
+The **Bypass DSP** toggle skips the EQ, speech, compressor and plate. **RX**
+clips always go out that way, and without your mic gain, so the other
+station hears what you heard. Clips work on every radio and with a PC mic. The keyer keys
 with its own priority and **never overrides** a manual, foot-switch, or VOX
 key.
 
@@ -4220,6 +4222,29 @@ hear only the recording. Recordings play on the PC only: they are never sent
 over the air, and **playback stops as soon as you transmit**. Closing the
 window also stops it. The session being recorded right now is not in the
 list until you stop it.
+
+### Sending a recording on the air
+
+To let someone hear how they sound, open the recording with **▶ Play…**, find
+the spot, tick **Enable TX** and press **Send on air**. It transmits from
+there until you press **Stop sending** or it ends, 3 minutes at most. Use a
+voice mode.
+
+- **Enable TX** is off until you tick it. It is the same switch as in the
+  Voice Keyer.
+- **Hear it here while sending** plays it on your own speakers too, on the
+  device under **Play on**. Untick it for silence. With **MON TX** on as well
+  you hear it twice.
+- **TX level** trims how loud it goes out (−20 to +10 dB), also while
+  sending. Lyra levels each recording by itself first, so start at 0 and
+  watch ALC. Your Mic Gain has no effect on it.
+- It skips your EQ, speech processing and mic gain. Your leveler (if on),
+  TX filter and ALC still apply.
+- Your foot switch or MOX always wins: the recording stops. TX Inhibit, the
+  transmit timeout and SWR protection work as usual.
+- To record both sides of a contact, tick **My TX audio** on the Recorder
+  panel. It keeps recording through transmit and receive until you stop it.
+- Only send amateur stations, and tell them you are recording.
 
 ### Making an MP4 (the Convert button)
 

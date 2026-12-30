@@ -1,6 +1,7 @@
 // Recording player test: real RecorderEngine session -> SessionReader ->
 // PlayerDialog on the default sound device, silent (volume 0).
 // Build + run:  cmake --build build --target test_player
+#include <QCheckBox>
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -121,6 +122,32 @@ int main(int argc, char **argv) {
     CHECK(QDir().rename(dir, dir + "_x")); p.refreshList();
     p.openSession(dir + "_x"); p.play(); p.hide(); CHECK(!p.playing());
     for (int i = 0; i < 60; ++i) { p.play(); p.seek(i % 11); QCoreApplication::processEvents(); }
+    {   // sending on the air, with and without the local sound
+        p.show(); p.seek(2.0); p.pause();
+        bool air = false, en = false; int stops = 0; size_t got = 0; double lvl = 0; QString why;
+        lyra::ui::PlayerDialog::OnAir a;
+        a.enabled = [&] { return en; }; a.enable = [&](bool on) { en = on; };
+        a.send = [&](std::vector<float> v) { if (!why.isEmpty()) return why; got = v.size(); air = true; return QString(); };
+        a.sending = [&] { return air; }; a.stop = [&] { air = false; ++stops; };
+        a.levelDb = [&] { return -3.0; }; a.setLevelDb = [&](double d) { lvl = d; }; a.maxSec = 5;
+        p.setOnAir(a); CHECK(lvl == -3.0);
+        QPushButton *send = nullptr; QCheckBox *hear = nullptr, *tx = nullptr;
+        for (auto *b : p.findChildren<QPushButton *>()) if (b->text() == "Send on air") send = b;
+        for (auto *c : p.findChildren<QCheckBox *>()) { if (c->text().startsWith("Hear")) hear = c; if (c->text() == "Enable TX") tx = c; }
+        CHECK(send && hear && tx); if (!send || !hear || !tx) return 1;
+        CHECK(!send->isEnabled()); tx->setChecked(true); CHECK(en && send->isEnabled());
+        hear->setChecked(true); send->click(); spin(300);
+        CHECK(got == 5u * 48000u && p.playing());                       // heard here too, 5 s cap
+        p.stopForTransmit(); CHECK(p.playing());                        // our own over does not stop it
+        hear->setChecked(false); CHECK(!p.playing() && air);            // silent, still sending
+        hear->setChecked(true);  CHECK(p.playing()); p.play(); p.seek(9.0); CHECK(air && p.playing());
+        air = false; spin(150); CHECK(!p.playing() && stops == 0);      // foot switch: quiet at once
+        CHECK(p.positionSec() > 2.2 && p.positionSec() < 3.5);
+        hear->setChecked(false); send->click(); spin(100); CHECK(air && !p.playing());
+        send->click(); CHECK(!air && stops == 1 && !p.playing());       // Stop sending
+        hear->setChecked(true); why = "no"; send->click(); CHECK(!air && !p.playing());
+        why.clear(); send->click(); p.hide(); CHECK(!air && stops == 2 && !p.playing());
+    }
     { auto *q = new lyra::ui::PlayerDialog; q->setRootProvider([&]{return root;}); q->openSession(dir + "_x"); q->show(); q->play(); spin(50); delete q; spin(200); }
     p.hide();
     std::printf(g_fail ? "test_player: %d FAILURE(S)\n" : "test_player: ALL PASS\n", g_fail);

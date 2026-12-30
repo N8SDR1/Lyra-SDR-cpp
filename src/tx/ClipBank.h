@@ -50,6 +50,8 @@ public:
     QString addFromSamples(const QString &label, int kind,
                            const std::vector<float> &mono, int sampleRate = 48000);
 
+    int     kindOf(const QString &id) const;      // Voice when unknown
+
     // Import an external WAV (any common format, normalised to 48 kHz mono).
     // Returns the new id, or "" on read/write failure.
     Q_INVOKABLE QString importWav(const QString &label, int kind,

@@ -61,7 +61,7 @@
 #include "recorder/SessionConverter.h" // #201 — offline MP4 converter
 #include <QImage>                    // #201 — panadapter snapshot grab
 #include "tx/VoiceKeyer.h"
-#include "wire/Ep6RecvThread.h"       // #89 B1 — ep6Thread().set_tx_clip_source(...)
+#include "wire/CMaster.h"             // SendpTxClip
 #include "wire/P2RxBridge.h"          // Saturn / ANAN G2 Protocol 2 RX path
 #include "wire/RadioNet.h"            // prn — refuse Start until create_rnet
 #include "hardware/ActiveFrontEndModel.h"
@@ -971,40 +971,48 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     clipBank_   = new lyra::tx::ClipBank(this);
     voiceKeyer_ = new lyra::tx::VoiceKeyer(clipBank_, this);
 
-    // #89 B1 — wire the injector into the live TX path.  Done ONCE here, in the
-    // ctor, which runs before any connect starts the Ep6 reader thread, so
-    // Ep6RecvThread::set_tx_clip_source satisfies its set-once-before-start
-    // contract (the sink persists across reconnects; never cleared).  All three
-    // seams are ALWAYS installed — but nothing keys until the operator opts in
-    // (VoiceKeyer.live, default OFF) AND deliberately triggers OTA / an F-key.
+    // Voice keyer on the air.  Clips join the transmit audio right after the
+    // mic source is chosen, on every radio and mic, so they run the normal
+    // chain with ALC and PureSignal.  Nothing keys until the operator turns
+    // Enable TX on (default off) AND starts a clip.
     if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
         auto *player = voiceKeyer_->player();
         using PttSource = lyra::ipc::HL2Stream::PttSource;
-        // Key via PttSource::Keyer — own-key discipline (same posture as VOX):
-        // OTA asserts/releases only ITS key; a manual key / Stop aborts.
-        player->setKeyFn([st](bool on) { st->requestMox(on, PttSource::Keyer); });
-        // Never key over — and never drop — a higher-priority (Manual / HW-PTT /
-        // TCI / Serial) key: blocked when the radio is already keyed by a
-        // non-Keyer source.
+        // Own-key discipline, same as VOX.  The clip can end on the audio
+        // thread, so the key moves on the stream's own thread, and only while
+        // it is still the keyer's.
+        player->setKeyFn([st](bool on) {
+            QMetaObject::invokeMethod(st, [st, on]() {
+                if (on || st->pttSource() == PttSource::Keyer)
+                    st->requestMox(on, PttSource::Keyer);
+            });
+        });
+        // Never key over, and never drop, somebody else's key.
         player->setBlockedFn([st]() {
             return st->moxActive() && st->pttSource() != PttSource::Keyer;
         });
-        // Mic-funnel injection: while a clip transmits, feed its samples in
-        // place of the live mic at the reference's mic→TX hand-off, so the clip
-        // runs the full TXA chain (PS-safe).  Idle → the lock-free gate returns
-        // false and the live mic flows unchanged (RX byte-identical to pre-#89).
-        st->ep6Thread().set_tx_clip_source(
-            [player](int n, double *buf) -> bool {
-                if (!player->active()) return false;   // no lock on the idle path
-                return player->fillBlock(n, buf);
-            });
-        // #89 Stage C — mic-record tap: HL2 EP6 jack (before VAC/TCI select).
-        // PARKED: follow the live mic source (see VoiceKeyer.h).
-        auto *recorder = voiceKeyer_->recorder();
-        st->ep6Thread().set_mic_record_tap(
-            [recorder](int n, const double *iq) { recorder->feedMicPairs(iq, n); });
-        // #89 C2 — mic-path voice-keyer recorder is HL2-only (EP6 mic).
-        // The RX session-recorder tap is installed below for both P1 and P2.
+        player->setOnAirFn([st]() { return st->moxActive(); });
+        voiceKeyer_->setKeyWantedFn([st]() { return st->keyRequested(); });
+        voiceKeyer_->setMicGainDbFn([st]() { return st->micGainDb(); });
+        voiceKeyer_->setModeOkFn([this]() {
+            const QString m = prefs_ ? prefs_->mode().toUpper() : QString();
+            return m == QLatin1String("USB") || m == QLatin1String("LSB")
+                || m == QLatin1String("AM") || m == QLatin1String("SAM")
+                || m == QLatin1String("DSB") || m == QLatin1String("FM");
+        });
+        // Both live as long as the program; the hook is a plain function.
+        static lyra::tx::ClipRecorderPlayer *s_player;
+        static lyra::tx::ClipRecorder *s_recorder;
+        s_player   = player;
+        s_recorder = voiceKeyer_->recorder();
+        lyra::wire::SendpTxClip([](int n, double *buf) -> int {
+            s_recorder->feedMicPairs(buf, n);       // no-op unless recording
+            if (!s_player->active()) return 0;      // no lock when idle
+            const bool plain = s_player->activeBypassDsp();
+            return s_player->fillBlock(n, buf) ? (plain ? 2 : 1) : 0;
+        });
+        connect(qApp, &QCoreApplication::aboutToQuit, this,
+                [] { lyra::wire::SendpTxClip(nullptr); });
     }
 
     // #201 session recorder + #89 RX-clip tap: post-RX-DSP "what you heard".
@@ -3001,6 +3009,26 @@ void MainWindow::openPlayer(const QString &dir)
             });
             connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, p,
                     [p](bool on) { if (on) p->stopForTransmit(); });
+        }
+        if (voiceKeyer_) {
+            lyra::tx::VoiceKeyer *vk = voiceKeyer_;
+            PlayerDialog::OnAir a;
+            a.enabled = [vk] { return vk->live(); };
+            a.enable  = [vk](bool on) { vk->setLive(on); };
+            a.send    = [this, vk](std::vector<float> m) {
+                if (desk_ && desk_->deskSide())
+                    return tr("Not from the remote desk: the radio is at the "
+                              "other end.");
+                return vk->sendRecording(std::move(m));
+            };
+            a.sending = [vk] { return vk->sendingRecording(); };
+            a.stop    = [vk] { vk->stop(); };
+            a.levelDb = [vk] { return vk->sendLevelDb(); };
+            a.setLevelDb = [vk](double db) { vk->setSendLevelDb(db); };
+            a.maxSec  = lyra::tx::VoiceKeyer::kSendMaxSec;
+            p->setOnAir(std::move(a));
+            connect(vk, &lyra::tx::VoiceKeyer::liveChanged, p,
+                    &PlayerDialog::syncOnAir);
         }
         // Remote desk: the radio that transmits is at the other end.
         if (desk_)

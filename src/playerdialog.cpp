@@ -5,6 +5,7 @@
 #include <QAudioDevice>
 #include <QAudioFormat>
 #include <QAudioSink>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
@@ -177,6 +178,59 @@ PlayerDialog::PlayerDialog(QWidget *parent) : QDialog(parent) {
     row->addWidget(device_);
     outer->addLayout(row);
 
+    auto *air = new QHBoxLayout;
+    enableTx_ = new QCheckBox(tr("Enable TX"));
+    enableTx_->setToolTip(tr("Allows recordings and voice keyer clips to "
+                             "transmit. The same switch as in the Voice "
+                             "Keyer."));
+    sendBtn_ = new QPushButton(tr("Send on air"));
+    sendBtn_->setAutoDefault(false);
+    sendBtn_->setFocusPolicy(Qt::NoFocus);      // Space must never key it
+    sendBtn_->setToolTip(tr("Transmits this recording from here on, so the "
+                            "other station hears how it sounds."));
+    air->addWidget(enableTx_);
+    air->addWidget(sendBtn_);
+    hear_ = new QCheckBox(tr("Hear it here while sending"));
+    hear_->setToolTip(tr("Plays it on the device under Play on, at the "
+                         "Volume above, while it goes out. Your mic is off "
+                         "the air meanwhile. With MON TX on as well you hear "
+                         "it twice."));
+    hear_->setChecked(QSettings().value(
+        QStringLiteral("recorder/hearSending"), true).toBool());
+    connect(hear_, &QCheckBox::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("recorder/hearSending"), on);
+        hearSending();
+    });
+    level_ = new QSlider(Qt::Horizontal);
+    level_->setRange(-20, 10);
+    level_->setFixedWidth(140);
+    level_->setToolTip(tr("Transmit level of the recording. Lyra levels each "
+                          "one by itself; this trims it, also while sending. "
+                          "Watch ALC. Your Mic Gain is not used."));
+    levelLbl_ = new QLabel;
+    levelLbl_->setMinimumWidth(100);
+    air->addSpacing(16);
+    air->addWidget(levelLbl_);
+    air->addWidget(level_);
+    air->addSpacing(16);
+    air->addWidget(hear_);
+    air->addStretch(1);
+    outer->addLayout(air);
+    for (QWidget *w : std::initializer_list<QWidget *>{
+             enableTx_, sendBtn_, level_, levelLbl_, hear_})
+        w->hide();
+    connect(level_, &QSlider::valueChanged, this, [this](int v) {
+        if (onAir_.setLevelDb) onAir_.setLevelDb(v);
+        levelLbl_->setText(tr("TX level %1 dB").arg(v > 0
+            ? QStringLiteral("+%1").arg(v) : QString::number(v)));
+    });
+    connect(sendBtn_, &QPushButton::clicked, this, &PlayerDialog::toggleSend);
+    connect(enableTx_, &QCheckBox::toggled, this, [this](bool on) {
+        if (onAir_.enable) onAir_.enable(on);
+        if (!on) endSend();
+        syncOnAir();
+    });
+
     status_ = new QLabel;
     status_->setWordWrap(true);
     outer->addWidget(status_);
@@ -215,7 +269,8 @@ PlayerDialog::PlayerDialog(QWidget *parent) : QDialog(parent) {
     connect(device_, &QComboBox::activated, this, [this](int i) {
         QSettings().setValue(QStringLiteral("recorder/playDevice"),
                              device_->itemData(i).toString());
-        if (playing()) { pause(); play(); }
+        if (sending_)       hearSending();
+        else if (playing()) { pause(); play(); }
     });
     fillDevices();
     loadSession(QString());
@@ -269,6 +324,7 @@ void PlayerDialog::openSession(const QString &dir) {
 }
 
 void PlayerDialog::loadSession(const QString &dir) {
+    endSend();
     stopSink();
     ++picGen_;
     wantPic_ = shownPic_ = -1;
@@ -286,6 +342,7 @@ void PlayerDialog::loadSession(const QString &dir) {
     for (QWidget *w : std::initializer_list<QWidget *>{
              slider_, playBtn_, backBtn_, fwdBtn_})
         w->setEnabled(ok);
+    syncOnAir();
     if (!err.isEmpty()) setStatus(err, true);
     else                setStatus(QString());
     showPosition(0.0);
@@ -297,8 +354,100 @@ void PlayerDialog::releaseSession(const QString &dir) {
     loadSession(QString());
 }
 
+// ---- sending on the air --------------------------------------------------
+
+void PlayerDialog::setOnAir(OnAir a) {
+    onAir_ = std::move(a);
+    for (QWidget *w : std::initializer_list<QWidget *>{
+             enableTx_, sendBtn_, level_, levelLbl_, hear_})
+        w->show();
+    {
+        const QSignalBlocker b(level_);
+        level_->setValue(qRound(onAir_.levelDb()));
+    }
+    emit level_->valueChanged(level_->value());     // writes the label
+    syncOnAir();
+}
+
+void PlayerDialog::syncOnAir() {
+    if (!onAir_.send) return;
+    const bool on = onAir_.enabled();
+    {
+        const QSignalBlocker b(enableTx_);
+        enableTx_->setChecked(on);
+    }
+    sendBtn_->setText(sending_ ? tr("Stop sending") : tr("Send on air"));
+    sendBtn_->setStyleSheet(sending_
+        ? QStringLiteral("QPushButton{background:#a02020;color:white;}")
+        : QString());
+    sendBtn_->setEnabled(sending_ || (on && reader_.totalFrames() > 0));
+    playBtn_->setEnabled(!sending_ && reader_.totalFrames() > 0);
+}
+
+void PlayerDialog::toggleSend() {
+    if (sending_) { endSend(tr("Stopped sending.")); return; }
+    if (!onAir_.send || reader_.totalFrames() <= 0) return;
+    if (reader_.sampleRate() != 48000) {
+        setStatus(tr("Only recordings made at 48 kHz can be sent."), true);
+        return;
+    }
+    pause();
+    if (restSec_ >= reader_.durationSec() - 0.1) restSec_ = 0.0;
+    const double from = restSec_;
+    std::vector<float> mono, lr(2 * 48000);
+    qint64 at = qint64(from * 48000);
+    const qint64 end = std::min(reader_.totalFrames(),
+                                at + qint64(onAir_.maxSec) * 48000);
+    mono.reserve(size_t(std::max<qint64>(0, end - at)));
+    while (at < end) {
+        const int n = reader_.read(at, lr.data(),
+                                   int(std::min<qint64>(48000, end - at)));
+        if (n <= 0) break;
+        for (int i = 0; i < n; ++i)
+            mono.push_back(0.5f * (lr[size_t(2 * i)] + lr[size_t(2 * i + 1)]));
+        at += n;
+    }
+    const double len = double(mono.size()) / 48000.0;
+    const QString why = onAir_.send(std::move(mono));
+    if (!why.isEmpty()) { setStatus(why, true); return; }
+    sending_ = true;
+    sendFrom_ = from;
+    sendLen_ = len;
+    sendClock_.start();
+    poll_->start();
+    setStatus(tr("Sending on the air."));
+    hearSending();
+    syncOnAir();
+}
+
+double PlayerDialog::sendPosition() const {
+    return std::min(sendFrom_ + std::min(sendLen_, sendClock_.elapsed() / 1000.0),
+                    reader_.durationSec());
+}
+
+void PlayerDialog::hearSending() {
+    if (!sending_) return;
+    stopSink();
+    if (hear_->isChecked()) {
+        restSec_ = sendPosition();
+        if (restSec_ < reader_.durationSec() - 0.1) startSink();
+    }
+    poll_->start();             // stopSink() ended it; the sending needs it
+}
+
+void PlayerDialog::endSend(const QString &note) {
+    if (!sending_) return;
+    sending_ = false;
+    if (onAir_.sending()) onAir_.stop();
+    stopSink();                 // the local copy too
+    restSec_ = sendPosition();
+    showPosition(restSec_);
+    setStatus(note);
+    syncOnAir();
+}
+
 void PlayerDialog::stopForTransmit() {
-    if (!playing()) return;
+    if (!playing() || sending_) return;     // our own transmission
     pause();
     setStatus(tr("Stopped because you are transmitting.  Press Play to go on."));
 }
@@ -313,13 +462,21 @@ double PlayerDialog::positionSec() const {
 }
 
 void PlayerDialog::play() {
+    if (sending_) return;
     if (playing() || reader_.totalFrames() <= 0) return;
     if (txActive_ && txActive_()) {
         setStatus(tr("Can't play while you are transmitting."), true);
         return;
     }
     if (restSec_ >= reader_.durationSec() - 0.1) restSec_ = 0.0;
+    if (!startSink()) return;
+    playBtn_->setText(tr("❚❚ Pause"));
+    setStatus(tr("The radio keeps playing as well; use Mute if you want only "
+                 "the recording."));
+    poll_->start();
+}
 
+bool PlayerDialog::startSink() {
     QAudioDevice dev = QMediaDevices::defaultAudioOutput();
     const QString want = device_->currentData().toString();
     if (!want.isEmpty()) {
@@ -328,12 +485,12 @@ void PlayerDialog::play() {
             if (d.description() == want) { dev = d; found = true; break; }
         if (!found) {
             setStatus(tr("%1 is not connected.  Pick another device.").arg(want), true);
-            return;
+            return false;
         }
     }
     if (dev.isNull()) {
         setStatus(tr("No PC sound device was found."), true);
-        return;
+        return false;
     }
     QAudioFormat fmt;
     fmt.setSampleRate(reader_.sampleRate());
@@ -351,12 +508,9 @@ void PlayerDialog::play() {
         stopSink();
         setStatus(tr("Couldn't open %1.  Another program may be using it on its own.")
                       .arg(dev.description()), true);
-        return;
+        return false;
     }
-    playBtn_->setText(tr("❚❚ Pause"));
-    setStatus(tr("The radio keeps playing as well; use Mute if you want only "
-                 "the recording."));
-    poll_->start();
+    return true;
 }
 
 void PlayerDialog::pause() {
@@ -380,6 +534,7 @@ void PlayerDialog::stopSink() {
 }
 
 void PlayerDialog::seek(double sec) {
+    if (sending_) return;       // the piece on the air is fixed
     const bool was = playing();
     stopSink();
     restSec_ = std::clamp(sec, 0.0, reader_.durationSec());
@@ -388,6 +543,17 @@ void PlayerDialog::seek(double sec) {
 }
 
 void PlayerDialog::poll() {
+    if (sending_) {
+        if (!onAir_.sending()) {
+            endSend(sendClock_.elapsed() / 1000.0 < sendLen_ - 0.5
+                        ? tr("It stopped early: the transmission ended.")
+                        : tr("Sent."));
+            return;
+        }
+        if (!slider_->isSliderDown())
+            showPosition(sendPosition());
+        return;
+    }
     if (!sink_) return;
     if (sink_->state() == QAudio::StoppedState) {     // device pulled or failed
         restSec_ = std::max(restSec_, positionSec());
@@ -465,6 +631,7 @@ void PlayerDialog::setStatus(const QString &text, bool bad) {
 }
 
 void PlayerDialog::hideEvent(QHideEvent *e) {
+    endSend();
     pause();
     QDialog::hideEvent(e);
 }

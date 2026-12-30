@@ -89,6 +89,11 @@
 #include "wire/P2TxCmaster.h" // p2TxMicHeld
 #include "wire/TxGain.h"      // create_txgain/destroy_txgain/xtxgain (TX power gain block)
 
+#include <atomic>
+
+// Voice keyer clip hook (SendpTxClip).  Not in the pcm struct: it outlives it.
+static std::atomic<int (*)(int, double*)> g_txClip{nullptr};
+
 namespace lyra::wire {
 
 // Reference cmaster.c:29-30 (verbatim):
@@ -394,7 +399,7 @@ void xcmaster (int stream)
 	switch (stype (stream))
 	{
 #pragma warning(suppress: 4101)  // verbatim text wins: rx/j/k/disp serve the DEFERRED case-0 body below
-	int rx, tx, j, k, disp;
+	int rx, tx, j, k, disp, clip;
 
 	case 0:  // standard receiver
 		// DEFERRED [WdspEngine hybrid — operator-approved]: the RX
@@ -459,6 +464,11 @@ void xcmaster (int stream)
 			lyra::tx::voxMicLevel().hold();
 		else
 			lyra::tx::voxMicLevel().feed(reinterpret_cast<const double *>(pcm->in[stream]), pcm->xcm_insize[stream]);
+		// Voice keyer: records the chosen mic, or replaces it with a clip.
+		// After the VOX level, so a clip never counts as speech.
+		clip = 0;
+		if (auto *txClip = g_txClip.load(std::memory_order_acquire))
+			clip = txClip(pcm->xcm_insize[stream], reinterpret_cast<double *>(pcm->in[stream]));
 		// DEFERRED [pipe unported — diagnostic tap]:
 		//   xpipe (stream, 0, pcm->in);
 		// DEFERRED [dexp/VOX v0.2.3]:
@@ -469,7 +479,7 @@ void xcmaster (int stream)
 		// skipped when tx_rack_bypass is set (digital modes DIGU/DIGL) so the
 		// mic DSP never touches digital audio; each hook is also a no-op when
 		// its stage is unset / bypassed (the registered cb checks).
-		if (!_InterlockedAnd (&pcm->tx_rack_bypass, 1)) {
+		if (clip != 2 && !_InterlockedAnd (&pcm->tx_rack_bypass, 1)) {
 			if (pcm->TxSpeechProcess)
 				(*pcm->TxSpeechProcess)(pcm->xcm_insize[stream], pcm->in[stream]);
 			if (pcm->TxEqProcess)
@@ -604,6 +614,12 @@ PORT
 void SendpTxOutMonitorTap (void (*Tap)(int nsamples, int rate, const double* buff))
 {
 	pcm->TxOutMonitorTap = Tap;
+}
+
+PORT
+void SendpTxClip (int (*Clip)(int nsamples, double* buff))
+{
+	g_txClip.store(Clip, std::memory_order_release);
 }
 
 PORT
