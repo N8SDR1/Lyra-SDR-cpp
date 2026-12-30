@@ -983,6 +983,22 @@ void P2Session::setMicInput(bool micBoost, bool lineIn, int lineInGain) {
     sendDucSpecificIfOpen();
 }
 
+void P2Session::setCwKeyer(const lyra::tx::CwKeyerConfig &k) {
+    applyCwKeyer(ducConfig_, k);
+    sendDucSpecificIfOpen();
+    emit logLine(QStringLiteral(
+        "P2 CW keyer: %1, %2 WPM, %3%4, break-in %5, hang %6 ms, RF delay %7 ms, "
+        "sidetone %8")
+        .arg(k.on ? QStringLiteral("ON") : QStringLiteral("off"))
+        .arg(k.speedWpm)
+        .arg(!k.iambic ? QStringLiteral("straight")
+                       : k.modeB ? QStringLiteral("iambic B")
+                                 : QStringLiteral("iambic A"),
+             k.reverse ? QStringLiteral(" reversed") : QString())
+        .arg(k.breakIn ? 1 : 0).arg(k.hangMs).arg(ducConfig_.rfDelayMs)
+        .arg(ducConfig_.sidetoneLevel));
+}
+
 void P2Session::setPsFeedbackAttn(int db) {
     psFeedbackAttnDb_ = std::clamp(db, 0, 31);
     sendDucSpecificIfOpen();
@@ -1479,6 +1495,8 @@ void P2Session::open(const QString &ip) {
     // onto the air. Zeroing head/count and clearing primed makes the ring
     // re-prime from fresh packets; the seq trackers reset so the first mic
     // packet doesn't log a spurious seqErr.
+    keyLogLast_    = -1;
+    keyLogCount_   = 0;
     micFifoHead_   = 0;
     micFifoCount_  = 0;
     micPrimed_     = false;
@@ -2100,6 +2118,7 @@ void P2Session::parseStatus(const QByteArray &d) {
 
     ++statusCount_;
     lastStatusSeq_ = seq;
+    const qint64 keyLogGap = statusAge_.isValid() ? statusAge_.elapsed() : -1;
     statusAge_.restart();
     txSafety_.telemetryHealthy = true;
 
@@ -2131,6 +2150,20 @@ void P2Session::parseStatus(const QByteArray &d) {
             emit logLine(QStringLiteral(
                 "P2 TX: radio DUC FIFO underflow bit (stream kept running)"));
     }
+
+    // Issue #30 — what the radio reports from its key jack: byte 4 (PTT, dot,
+    // dash) and byte 59 (user inputs).  Changes only, and capped, so a
+    // chattering input cannot flood the log.
+    const int keys = (u[4] & 0x07) | (u[59] << 8);
+    if (keys != keyLogLast_ && keyLogCount_ < 500) {
+        ++keyLogCount_;
+        emit logLine(QStringLiteral(
+            "P2 key: PTT=%1 dot=%2 dash=%3 inputs=0x%4 (%5 ms since last status)")
+            .arg(u[4] & 1).arg((u[4] >> 1) & 1).arg((u[4] >> 2) & 1)
+            .arg(int(u[59]), 2, 16, QLatin1Char('0'))
+            .arg(keyLogGap));
+    }
+    keyLogLast_ = keys;
 
     emit statusReceived(seq,
                         u[4],                 // PTT / key bits

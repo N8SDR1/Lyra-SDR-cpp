@@ -257,6 +257,7 @@ public:
     // rear line input instead of the mic jack, and line-in gain
     // (0..31 = -34.5..+12 dB in 1.5 dB steps).
     void setMicInput(bool micBoost, bool lineIn, int lineInGain);
+    void setCwKeyer(const lyra::tx::CwKeyerConfig &k);   // paddle in the radio's jack
     // PureSignal feedback input while keyed (deskHPSDR PS menu):
     // 0 = Internal coupler, 1 = Ext1, 2 = ByPass (RX BYPASS jack).
     void setPsFeedbackInput(int input);
@@ -428,6 +429,8 @@ private:
     quint32      lastStatusSeq_ = 0;
     quint32      statusCount_   = 0;
     QElapsedTimer statusAge_;
+    int           keyLogLast_ = -1;   // issue #30: key jack changes in the log
+    int           keyLogCount_ = 0;
     int          hpTickCount_   = 0;     // paces DDC-specific / general refresh
     quint32      openEpoch_     = 0;     // invalidates delayed open handshake
     std::array<quint32, 10> ddcFreqHz_{};

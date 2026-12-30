@@ -11,6 +11,8 @@
 
 #include <array>
 
+#include "tx/CwKeyerConfig.h"
+
 namespace lyra::wire {
 
 struct P2DucConfig {
@@ -46,6 +48,10 @@ struct P2DucConfig {
     // ADC0, ADC1, ADC2. The safe Thetis default is maximum attenuation.
     std::array<quint8, 3> txAttenuationDb{{31, 31, 31}};
 };
+
+// Put the paddle settings into the packet config.  Everything CW stays zero
+// while the keyer is off.
+void applyCwKeyer(P2DucConfig &duc, const lyra::tx::CwKeyerConfig &k);
 
 struct P2TxIqSample {
     double i = 0.0;

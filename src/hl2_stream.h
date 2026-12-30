@@ -96,6 +96,8 @@
 #include "wire/Router.h"
 #include "oc/OcControl.h"   // #199 — editable per-band OC table + emit choke
 // #91 VOX — pure mic-RMS gate (hardware-free decision core).
+#include "tx/CwKeyerConfig.h"
+#include "tx/PaddleKey.h"
 #include "tx/VoxDetector.h"
 #include "tx/VoxKeyGate.h"
 #include "tx/CwSwrDwell.h"
@@ -1597,6 +1599,9 @@ public slots:
     // Protocol 2 is the open radio. CW-chip edges then key with MOX
     // plus the postgen carrier. HL2 leaves this false and keeps cwx.
     void setP2CwHost(bool on);
+    // Paddle in a Protocol 2 radio's key jack (main thread).
+    const lyra::tx::CwKeyerConfig &p2CwKeyer() const { return p2Keyer_; }
+    void onP2KeyLines(int bits);   // status: 1 PTT, 2 dot, 4 dash
     void setSuppressLocalTxBadge(bool on);
 
     // #175 bench (increment 2a) — render `callsign` as a waterfall-ID raster
@@ -1963,6 +1968,7 @@ signals:
     void txInhibitChanged(bool on);   // #94
     void voxEnabledChanged(bool on);  // #91
     void voxKeyingChanged(bool on);   // #91
+    void p2CwKeyerChanged();
     void voxLimitDbfsChanged(double dbfs); // anti-VOX: what the mic must beat now
     void voxMicDbfsChanged(double dbfs); // #91 — live mic level for threshold
     void voxRxDbfsChanged(double dbfs);  // #91 — live RX-audio level for anti-VOX
@@ -3021,6 +3027,9 @@ private:
     std::atomic<bool> p2CwHost_{false};
     int               p2CwTone_ = -1;       // stream thread: -1 off, 0 hold, 1 element
     bool              p2CwRaisedMox_ = false;
+    lyra::tx::CwKeyerConfig p2Keyer_;       // as last sent to the radio
+    lyra::tx::PaddleKey     p2Paddle_;
+    void              updateP2Keyer();
     std::atomic<bool> suppressLocalTxBadge_{false};
     // #105 — set the UI-facing CW keyed state (cwKeyingActive_) + emit the
     // change.  Call on this QObject's thread only (the CwKeyer onState hook

@@ -928,6 +928,12 @@ public:
     // to it while output index 0 is selected, and the TX monitor while it
     // is routed there.  Called on the RX feeder thread or the TX pump
     // thread, so the sink must be thread-safe.
+    // Protocol 2 CW: the radio adds its own sidetone to the audio stream it
+    // gets from the PC, and stays silent without one.  On = send it silence
+    // whenever nothing else is playing there.
+    void setRadioToneFeed(bool on) {
+        radioToneFeed_.store(on, std::memory_order_relaxed);
+    }
     void setRadioAudioSink(
         std::function<void(const qint16 *lr, int nframes)> sink);
     // Lyra-to-Lyra desk tee. Pre-volume receiver audio (doubles,
@@ -1820,6 +1826,8 @@ private:
     std::vector<qint16>    monSepPcm_;        // audio-thread scratch
     QString                monOutPref_;       // "" / "radio" / "pc:<device>"
     std::atomic<int>       monRoute_{0};      // MonRoute
+    std::atomic<bool>      radioToneFeed_{false};
+    void feedRadioTone(int nsamples);
     std::atomic<bool>      radioLive_{false}; // radioSink_ is set
     std::mutex             monPcMtx_;         // guards the four below
     AudioRing             *monPcRing_ = nullptr;

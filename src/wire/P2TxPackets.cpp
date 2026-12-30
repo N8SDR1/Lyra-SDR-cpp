@@ -31,6 +31,33 @@ void putSample24(QByteArray &packet, int offset, double sample) {
 
 } // namespace
 
+void applyCwKeyer(P2DucConfig &duc, const lyra::tx::CwKeyerConfig &k) {
+    duc.cwEnabled     = k.on;
+    duc.reverseKeys   = k.on && k.reverse;
+    duc.iambic        = k.on && k.iambic;
+    duc.modeB         = k.on && k.iambic && k.modeB;
+    duc.strictSpacing = k.on && k.strictSpacing;
+    duc.breakIn       = k.on && k.breakIn;
+    duc.sidetone      = k.on && k.sidetone && k.sidetoneLevel > 0;
+    if (!k.on) {
+        duc.sidetoneLevel = duc.keyerSpeedWpm = duc.keyerWeight = 0;
+        duc.rfDelayMs = 0;
+        duc.sidetoneFrequencyHz = duc.hangDelayMs = 0;
+        return;
+    }
+    const int wpm = std::clamp(k.speedWpm, 1, 60);
+    duc.sidetoneLevel = static_cast<quint8>(std::clamp(k.sidetoneLevel, 0, 127));
+    duc.sidetoneFrequencyHz =
+        static_cast<quint16>(std::clamp(k.sidetoneHz, 200, 1500));
+    duc.keyerSpeedWpm = static_cast<quint8>(wpm);
+    duc.keyerWeight   = static_cast<quint8>(std::clamp(k.weight, 33, 66));
+    duc.hangDelayMs   = static_cast<quint16>(std::clamp(k.hangMs, 0, 1000));
+    // The radio's iambic keyer misbehaves when the delay is longer than
+    // about 3/4 of a dit.
+    duc.rfDelayMs = static_cast<quint8>(
+        std::clamp(k.rfDelayMs, 0, std::min(900 / wpm, 255)));
+}
+
 QByteArray P2TxPackets::encodeDucSpecific(const P2DucConfig &config) {
     QByteArray packet(kDucSpecificLength, char{0});
 

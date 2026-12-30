@@ -7861,9 +7861,9 @@ QWidget *SettingsDialog::buildCwTab() {
         auto *st = new QCheckBox(tr("Sidetone  (radio hardware)"), grp);
         st->setChecked(stream_->cwSidetoneOn());
         st->setToolTip(tr(
-            "Enable the HL2's FPGA-generated CW sidetone on the phones "
-            "jack while keying — no host audio path needed; the tone is "
-            "made in the radio at the CW pitch above."));
+            "The radio makes this tone itself, at the CW pitch above, so it "
+            "has no delay.  You hear it in the radio's own headphone jack, "
+            "not on PC speakers."));
         form->addRow(st);
 
         auto *stl = new QSpinBox(grp);
@@ -7876,6 +7876,12 @@ QWidget *SettingsDialog::buildCwTab() {
         connect(stream_, &lyra::ipc::HL2Stream::cwSidetoneLevelChanged, stl,
                 [stl](int v) { if (stl->value()!=v) stl->setValue(v); });
         form->addRow(tr("Sidetone level:"), stl);
+        auto *stNote = new QLabel(tr(
+            "The tone comes out of the radio's own headphone jack. It does "
+            "not play on PC speakers."), grp);
+        stNote->setWordWrap(true);
+        stNote->setStyleSheet("color: palette(mid);");
+        form->addRow(QString(), stNote);
 
         connect(st, &QCheckBox::toggled, grp, [this, stl](bool on) {
             stream_->setCwSidetoneOn(on);
@@ -7894,7 +7900,7 @@ QWidget *SettingsDialog::buildCwTab() {
     {
         auto *note = new QLabel(
             tr("<b>External keyer / Winkeyer (paddle):</b> connect its KEY "
-               "output to the HL2 <b>KEY jack</b> and turn <b>Iambic OFF</b> "
+               "output to the radio's <b>KEY jack</b> and turn <b>Iambic OFF</b> "
                "above — the keyer does its own timing, so the radio passes the "
                "key straight through (Iambic ON would re-key it as a paddle).  "
                "A Winkeyer's USB/COM port is for its own config app (WK3tools, "
@@ -7917,7 +7923,7 @@ QWidget *SettingsDialog::buildCwTab() {
         en->setToolTip(tr(
             "A straight key, bug, or external keyer's KEY output wired to a "
             "COM port's CTS or DSR pin keys Lyra's CW (the host keys via CWX).  "
-            "CW mode only.  For the tightest timing on a paddle, prefer the HL2 "
+            "CW mode only.  For the tightest timing on a paddle, prefer the radio's "
             "KEY jack above — a host-polled serial line adds a little jitter."));
         form->addRow(en);
 

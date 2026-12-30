@@ -1075,6 +1075,12 @@ int main(int argc, char *argv[])
                          stream->setCwPitchHz(wdspEngine->cwPitchHz());
                      });
     stream->setCwPitchHz(wdspEngine->cwPitchHz());   // seed from persisted RX pitch
+    // Protocol 2: the radio's own CW sidetone needs its audio stream running.
+    QObject::connect(stream, &lyra::ipc::HL2Stream::p2CwKeyerChanged,
+                     wdspEngine, [stream, wdspEngine] {
+                         const auto &k = stream->p2CwKeyer();
+                         wdspEngine->setRadioToneFeed(k.on && k.sidetone);
+                     });
 
     // #91 VOX anti-VOX — feed the stream's VOX gate the live "what the
     // operator hears" RX-audio RMS from the engine.  Pulled on the Qt

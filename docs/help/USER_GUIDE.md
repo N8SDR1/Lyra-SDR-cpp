@@ -4261,20 +4261,27 @@ own country's amateur regulations.
 Set the mode to **CWU** or **CWL** and your tuned carrier sits on the
 marker, offset into the passband by your **CW Pitch** (the single pitch
 shared by the RX beat note, the marker, the keyed carrier, and the
-sidetone — set it on the Tuning panel or the CW console). The HL2's
-gateware makes the carrier envelope and the hardware sidetone; Lyra just
-tells it when to key. There are **three ways to key**:
+sidetone — set it on the Tuning panel or the CW console). There are **three ways to key**:
 
-**1 — Paddle / straight key (into the HL2 KEY jack).** The radio's
+**1 — Paddle / straight key (into the radio's KEY jack).** The radio's
 built-in iambic keyer reads your paddle and keys the carrier + sidetone
 on its own — the host stays out of the timing, so it's crisp regardless
 of PC load. Speed, weight, iambic A/B, and reverse are in **Settings →
 CW**. This is also where an **external keyer or Winkeyer** goes: plug its
-**KEY output** into the HL2 KEY jack and turn **Iambic OFF** in Settings →
+**KEY output** into the radio's KEY jack and turn **Iambic OFF** in Settings →
 CW — the keyer already does its own timing, so the radio passes the key
 straight through (leaving Iambic ON would re-key it as a paddle). A
 Winkeyer's USB/COM port is for its own config app (WK3tools, your logger),
-not Lyra.
+not Lyra. Touching the paddle stops a macro that is running.
+
+Your own tone also comes from the radio, in **its own headphone jack**. It
+does not play on PC speakers: they lag too far behind to send by ear.
+
+On **Protocol 2** radios (Bricks, ANAN) the key jack is **new and so far
+tried only on a Brick3**. Start with a dummy load and the amplifier out of
+line. The radio starts sending a moment before it is fully in transmit, so
+the first dit can be cut short at higher speeds. With an amplifier, use
+**Manual** break-in: hold the foot switch first, then send.
 
 **1b — CW key over a COM port.** If your straight key, bug, or external
 keyer's key line is wired to a **serial port pin** instead of the KEY jack,
@@ -4357,9 +4364,8 @@ through Lyra — see [CW keying over TCI](#cw-keying-over-tci).
   RX.
 
 **Sidetone level** — the **CW MON** slider on the **Audio panel** (it
-appears only in CW) sets how loud you hear your own keying. It's the
-hardware-generated CW sidetone and is independent of the **MON** monitor
-used for SSB.
+appears only in CW) sets how loud you hear your own keying in the radio's
+headphone jack. It is separate from the **MON TX** monitor used for SSB.
 
 ### Reading CW — the RX decoder
 

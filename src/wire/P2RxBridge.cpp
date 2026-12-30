@@ -233,11 +233,14 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
 
                 // Saturn status byte 4 bit 0 is physical PTT OR keyer
                 // activity (GetP2PTTKeyInputs). Feed edges into Lyra's
-                // existing source-aware MOX FSM, behind its opt-in.
+                // existing source-aware MOX FSM, behind its opt-in.  In CW,
+                // with the radio's keyer on, the paddle path decides.
+                if (stream_) stream_->onP2KeyLines(pttBits & 0x07);
                 const bool hwPtt = (pttBits & 0x01u) != 0;
                 if (hwPtt != lastHardwarePtt_) {
                     lastHardwarePtt_ = hwPtt;
-                    if (stream_ && stream_->hwPttEnabled())
+                    if (stream_ && stream_->hwPttEnabled()
+                            && !(hwPtt && stream_->p2CwKeyer().on))
                         stream_->requestMoxFromHwPtt(hwPtt);
                 }
                 emit telemetryChanged();
@@ -456,6 +459,13 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 [this](bool) { pushRx2GroundToSession(); });
         connect(stream_, &lyra::ipc::HL2Stream::psFeedbackInputChanged,
                 this, [this](int) { pushPsFeedbackToSession(); });
+        connect(stream_, &lyra::ipc::HL2Stream::p2CwKeyerChanged, this,
+                [this]() {
+                    if (!session_ || !stream_) return;
+                    auto *s = session_;
+                    const auto k = stream_->p2CwKeyer();
+                    QMetaObject::invokeMethod(s, [s, k]() { s->setCwKeyer(k); });
+                });
         connect(stream_, &lyra::ipc::HL2Stream::micBoostChanged,
                 this, [this](bool) { pushMicInputToSession(); });
         connect(stream_, &lyra::ipc::HL2Stream::lineInChanged,

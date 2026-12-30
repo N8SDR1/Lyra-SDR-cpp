@@ -5379,6 +5379,8 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     if (self == nullptr || buff == nullptr || nsamples <= 0) {
         return;
     }
+    if (self->radioToneFeed_.load(std::memory_order_relaxed))
+        self->feedRadioTone(nsamples);
     // Session recorder, for the modes the finished-signal tap does not cover:
     // AM / FM get the mic audio at its transmit level.  Test tones and CW get
     // silence, because the mic is not what is going out.
@@ -5406,14 +5408,40 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     constexpr int kMaxMono = 4096;
     if (nsamples > kMaxMono) nsamples = kMaxMono;
     double mono[kMaxMono];
+    // In CW the mic is not what goes out, so the monitor stays silent (it
+    // would put room noise over the sidetone).
+    const int monMode = self->monTxMode_.load(std::memory_order_relaxed);
+    const bool cw = monMode == 3 || monMode == 4;
     for (int i = 0; i < nsamples; ++i) {
-        mono[i] = buff[2 * i];
+        mono[i] = cw ? 0.0 : buff[2 * i];
     }
     if (self->monitorSource() == MonSource::Quick)
         self->monFilter_.process(
             mono, nsamples,
             self->txRecordMicGain_.load(std::memory_order_relaxed));
     self->takeMonitorBlock(mono, nsamples);
+}
+
+// Runs on the TX pump, which keeps going in receive AND transmit; the receive
+// side stops on these radios while keyed.
+void WdspEngine::feedRadioTone(int nsamples)
+{
+    const bool keyed  = txMuted_.load(std::memory_order_relaxed);
+    const bool rxLive = monNowUs()
+        - lastDispatchUs_.load(std::memory_order_relaxed) <= kMonDirectIdleUs;
+    if (hl2Out_ && (!keyed || rxLive)) return;     // receive audio feeds it
+    const auto route =
+        static_cast<MonRoute>(monRoute_.load(std::memory_order_relaxed));
+    if (keyed && monEnabled_.load(std::memory_order_relaxed)
+            && (route == MonRoute::Radio
+                || (route == MonRoute::Same && hl2Out_)))
+        return;                                    // the monitor feeds it
+    static constexpr int kBlock = 256;
+    static const qint16 kSilence[2 * kBlock] = {};
+    std::lock_guard<std::mutex> lk(radioSinkMtx_);
+    if (!radioSink_) return;
+    for (int left = nsamples; left > 0; left -= kBlock)
+        radioSink_(kSilence, std::min(left, kBlock));
 }
 
 void WdspEngine::takeMonitorBlock(const double *mono, int nsamples)

@@ -378,6 +378,8 @@ qt_add_executable(lyra
     src/tx/VoxDetector.cpp
     src/tx/VoxKeyGate.h
     src/tx/MicLevelMeter.h
+    src/tx/CwKeyerConfig.h
+    src/tx/PaddleKey.h
     src/tx/ClipRecorderPlayer.h
     src/tx/ClipRecorderPlayer.cpp
     src/tx/WavIo.h
@@ -1431,6 +1433,13 @@ add_executable(test_monitor_filter EXCLUDE_FROM_ALL scratch/test_monitor_filter.
 target_include_directories(test_monitor_filter PRIVATE src)
 if(MSVC)
     target_compile_options(test_monitor_filter PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+add_executable(test_paddle_key EXCLUDE_FROM_ALL scratch/test_paddle_key.cpp
+    src/tx/PaddleKey.h src/wire/P2TxPackets.cpp src/wire/P2TxPackets.h)
+target_include_directories(test_paddle_key PRIVATE src)
+target_link_libraries(test_paddle_key PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_paddle_key PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 add_executable(test_vox EXCLUDE_FROM_ALL scratch/test_vox_detector.cpp
     src/tx/VoxDetector.cpp src/tx/VoxDetector.h src/tx/VoxKeyGate.h

@@ -763,6 +763,8 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
         -12, 3);
     txSafetyTimer_ = new QTimer(this);
     txSafetyTimer_->setSingleShot(true);
+    connect(this, &HL2Stream::moxActiveChanged, this,
+            [this](bool) { queueP2CwCarrier(); });
     connect(txSafetyTimer_, &QTimer::timeout,
             this, &HL2Stream::onTxSafetyTimeout);
     // Self-wire keydown/keyup edges to arm/cancel the safety timer.
@@ -3788,6 +3790,7 @@ void HL2Stream::setCwPitchHz(int hz) {
     const int c = std::clamp(hz, 200, 1500);
     if (c == cwPitchHz_.load(std::memory_order_relaxed)) return;
     cwPitchHz_.store(c, std::memory_order_relaxed);
+    updateP2Keyer();
     if (auto* p = lyra::wire::prn) {
         // One pitch: the gateware HW sidetone runs at the CW pitch (no
         // separate sidetone-freq control).
@@ -4746,6 +4749,7 @@ void HL2Stream::requestMox(bool on, PttSource source) {
     // After a CW cut, a deliberate key-down is "I have fixed it, try again".
     if (on && source != PttSource::HwPtt) endCwCut("operator keyed again");
     requestedMox_ = on;
+    queueP2CwCarrier();   // Protocol 2 CW: mic silent, keyer on or off
     // Task #33 — Thetis-faithful PTT-source tracking (working
     // reference at TCIServer.cs:3537 routes TCI MOX through a
     // separate TCIPTT property; Lyra records the source as metadata
@@ -5736,6 +5740,7 @@ void HL2Stream::setDigitalDrivePct(int pct) {
 // the FPGA only acts on it in CW).
 // =========================================================================
 void HL2Stream::applyCwConfigToPrn() {
+    updateP2Keyer();
     auto* p = lyra::wire::prn;
     if (!p) return;                         // radio not created yet
     p->cw.keyer_speed    = cwKeyerSpeedWpm_;
@@ -5773,6 +5778,7 @@ void HL2Stream::applyCwConfigToPrn() {
 // round-robin re-emits every full cycle, ~ms — fine for a mode-change arm,
 // which is not keydown-timing-critical).
 void HL2Stream::applyCwKeyerEnable() {
+    updateP2Keyer();
     auto* p = lyra::wire::prn;
     if (!p) return;                         // radio not created yet
     const int tm = txMode_.load(std::memory_order_relaxed);
@@ -5892,6 +5898,55 @@ void HL2Stream::setP2CwHost(bool on) {
     const bool prev = p2CwHost_.exchange(on, std::memory_order_relaxed);
     if (prev == on) return;
     if (!on) releaseP2CwCarrier();
+    p2Paddle_.reset();
+    updateP2Keyer();
+}
+
+// Protocol 2: the radio's own keyer reads the paddle, times the elements and
+// makes the sidetone.  It is on in CW only, and off while Lyra itself makes
+// the carrier (macros, keyboard, serial key, Tune), because the radio would
+// otherwise replace that carrier with its own.
+void HL2Stream::updateP2Keyer() {
+    const int tm = txMode_.load(std::memory_order_relaxed);
+    lyra::tx::CwKeyerConfig k;
+    k.on = p2CwHost_.load(std::memory_order_relaxed) && cwFwKeyer_
+        && (tm == 3 || tm == 4) && !radioTxBlocked()
+        && !cwxKeyDown_.load(std::memory_order_relaxed)
+        && !cwxPttDown_.load(std::memory_order_relaxed)
+        && !tuneEnabled_.load(std::memory_order_relaxed)
+        && !twoToneEnabled_.load(std::memory_order_relaxed)
+        && !noiseEnabled_.load(std::memory_order_relaxed);
+    k.iambic        = cwIambic_;
+    k.modeB         = cwModeB_;
+    k.reverse       = cwRevPaddle_;
+    k.strictSpacing = cwStrictSpacing_;
+    k.breakIn       = cwBreakInMode_ != 2;
+    k.speedWpm      = cwKeyerSpeedWpm_;
+    k.weight        = cwKeyerWeight_;
+    k.hangMs        = cwHangDelayMs_;
+    k.rfDelayMs     = moxDelayMs_ + rfDelayMs_;
+    k.sidetone      = cwSidetoneOn_;
+    k.sidetoneLevel = cwSidetoneLevel_;
+    k.sidetoneHz    = cwPitchHz_.load(std::memory_order_relaxed);
+    if (k == p2Keyer_) return;
+    const bool tell = k.on || p2Keyer_.on;
+    p2Keyer_ = k;
+    if (tell) emit p2CwKeyerChanged();
+}
+
+void HL2Stream::onP2KeyLines(int bits) {
+    if (!p2CwHost_.load(std::memory_order_relaxed)) return;
+    const auto r = p2Paddle_.tick(bits, p2Keyer_.on, hwPttEnabled(),
+                                  QDateTime::currentMSecsSinceEpoch());
+    // Touching the paddle stops a macro, like on any keyer.
+    if (r.touched && cwKeyer_ && cwKeyer_->busy()) abortCw();
+    if (r.act == lyra::tx::PaddleKey::Act::Press) {
+        if (!requestedMox_) requestMox(true, PttSource::HwPtt);
+    } else if (r.act == lyra::tx::PaddleKey::Act::Release) {
+        // Only a key the paddle raised; MOX or a foot switch stays.
+        if (requestedMox_ && pttSource() == PttSource::HwPtt)
+            requestMox(false, PttSource::HwPtt);
+    }
 }
 
 void HL2Stream::releaseP2CwCarrier() {
@@ -5921,6 +5976,7 @@ void HL2Stream::applyP2CwCarrier() {
         releaseP2CwCarrier();
         return;
     }
+    updateP2Keyer();
     const bool key = cwxKeyDown_.load(std::memory_order_relaxed);
     const bool ptt = cwxPttDown_.load(std::memory_order_relaxed);
     const bool hold = key || ptt;
@@ -5935,7 +5991,9 @@ void HL2Stream::applyP2CwCarrier() {
             tone = txControl_.setCwCarrier;
         }
         if (tone) {
-            const int want = !hold ? -1 : (key ? 1 : 0);
+            // While the radio keys, Lyra sends silence, not the microphone.
+            const bool quiet = p2Keyer_.on && (requestedMox_ || moxActive_);
+            const int want = hold ? (key ? 1 : 0) : (quiet ? 0 : -1);
             if (want != p2CwTone_) {
                 tone(want);
                 p2CwTone_ = want;
