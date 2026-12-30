@@ -477,6 +477,8 @@ qt_add_executable(lyra
     src/mainwindow.cpp
     src/dockdragcontroller.h
     src/dockdragcontroller.cpp
+    src/chipmenu.h
+    src/chipmenu.cpp
     src/panelrack.h
     src/panelrack.cpp
     src/prefs.h
@@ -1057,6 +1059,19 @@ target_include_directories(test_oc_control PRIVATE src)
 target_link_libraries(test_oc_control PRIVATE Qt6::Core)
 if(MSVC)
     target_compile_options(test_oc_control PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Top-row chip menus — no radio.  EXCLUDE_FROM_ALL.
+add_executable(test_chipmenu EXCLUDE_FROM_ALL
+    scratch/test_chipmenu.cpp
+    src/chipmenu.h
+    src/chipmenu.cpp
+)
+target_include_directories(test_chipmenu PRIVATE src)
+target_link_libraries(test_chipmenu PRIVATE Qt6::Widgets)
+set_target_properties(test_chipmenu PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_chipmenu PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Keyboard shortcuts — no radio.  EXCLUDE_FROM_ALL.

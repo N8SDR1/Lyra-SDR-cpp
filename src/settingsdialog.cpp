@@ -11389,9 +11389,9 @@ QWidget *SettingsDialog::buildVisualsTab() {
     optGrp->setChecked(prefs_->optionsPanelsGrouped());
     optGrp->setToolTip(tr("Off: Tuner / CW / CW Dec / Voice Keyer each float "
                           "from their own chip.  On: one \"Options\" chip opens "
-                          "a single window holding them all.  (CTUN, Freq Cal "
-                          "and WF-ID always stay on their own chips.)  Applies "
-                          "on the next launch."));
+                          "a single window holding them all.  (CTUN, WF-ID and "
+                          "the rest of the Tools menu are not part of it.)  "
+                          "Applies on the next launch."));
     connect(optGrp, &QCheckBox::toggled, prefs_, &Prefs::setOptionsPanelsGrouped);
     connect(prefs_, &Prefs::optionsPanelsGroupedChanged, page, [this, optGrp]() {
         if (optGrp->isChecked() != prefs_->optionsPanelsGrouped())

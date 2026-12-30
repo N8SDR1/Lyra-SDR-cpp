@@ -85,6 +85,7 @@ class UpdateChecker;
 class WxIndicator;
 class NcdxfFollow;
 class DockDragController;
+class ChipMenu;
 class PanelRack;
 
 class MainWindow : public QMainWindow {
@@ -428,7 +429,6 @@ private:
     void setLayoutUseFactory(bool on);
     QAction                    *startStopAction_ = nullptr;   // header Start/Stop
     QToolButton                *startStopBtn_ = nullptr;      // its backing button (green/red)
-    QToolButton                *freqCalBtn_ = nullptr;        // hidden while this Lyra is the desk
     bool                        deskMenuShown_ = false;       // Rig menu rebuilt on role change
     bool                        deskCwLatched_ = false;        // host is holding a desk CW edge
     QLabel                     *connStatus_ = nullptr;        // header conn status
@@ -467,6 +467,8 @@ private:
     // Closing a rack HIDES it (its members go with it — nothing spills onto the
     // screen); the rack chip re-summons it.  Individual mode is byte-identical
     // to the classic chip-per-panel behaviour.
+    ChipMenu    *audioMenu_        = nullptr;   // null while DSP is grouped
+    ChipMenu    *toolsMenu_        = nullptr;
     PanelRack   *dspRack_          = nullptr;
     PanelRack   *optionsRack_      = nullptr;
     QToolButton *dspRackChip_      = nullptr;   // header chip toggling the DSP rack

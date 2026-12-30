@@ -1706,18 +1706,25 @@ The strip across the top, between the menu bar and the panels:
 - **Connection status** — **green "Connected to …"** while streaming, **red
   "Disconnected"** when not, and **amber "Connecting…/Scanning…"** during a
   connect attempt.
-- **DSP / Options chips** — labelled groups of toggle chips: **TX DSP:**
-  (the mic-rack panels — EQ / Speech / Combinator / Plating), **RX DSP:**
-  (RX EQ), and **Options:** — **CTUN** (centre-tune lock), **Tuner** (the
-  manual-ATU [tuning memory](#tuner-manual-atu-memory)), **CW** / **CW Dec**
-  (the CW console and the RX decoder), **WF-ID** (arm the waterfall
-  callsign ID), **PureSignal** (the compact PS dock), and **Amp View**
-  (the PS transfer-curve plot). A lit chip means that panel is open, or
-  that toggle is on. **PureSignal** and **Amp View** sit at the **end**
-  of the Options row. **Apps** sits after Amp View — named companion
-  programs (not CW; CW uses **CW** / **CW Dec**). **QRV** sits immediately
-  after Apps — click to open the floating [QRV board](#qrv-board) roster
-  (publishing stays opt-in in Settings → Network).
+- **Audio and Tools menus** — the panel buttons, in two drop-downs.
+  **Audio ▾** holds TX Speech, TX EQ, TX Combinator, TX Plating and RX EQ.
+  **Tools ▾** holds **Tuner** (the manual-ATU
+  [tuning memory](#tuner-manual-atu-memory)), **CW**, **CW Dec**, **Voice
+  Keyer**, **Freq Cal**, **Amp View**, **DIV** (two-converter radios only)
+  and **QRV** (the floating [QRV board](#qrv-board) roster; publishing stays
+  opt-in in Settings → Network). Click a name to open or close its panel.
+  - **On the row** — tick this beside a name to give it its own button on the
+    row, or untick it to keep it only in the menu. Lyra remembers your
+    choice. Everything starts ticked, so untick what you seldom use.
+  - A menu lights up and shows a number, such as **Tools (1)**, when that
+    many panels are open without a button on the row.
+  - Keyboard and MIDI shortcuts work either way.
+  - With **Group DSP panels into one window** on (Settings → Visuals), a
+    single **DSP Rack** button replaces the Audio menu.
+- **Always on the row** — **CTUN** (centre-tune lock), **WF-ID** (arm the
+  waterfall callsign ID), **PureSignal**, **Recorder**, **Replay** and
+  **Apps** (companion programs and web receivers). A lit button means that
+  panel is open, or that switch is on.
 - **● TCI** — the TCI-server indicator, just after the connection status.
   Green **● TCI: N** when one or more programs (logger, cluster, etc.) are
   connected, showing the client count; amber **● TCI** when the server is
@@ -2225,7 +2232,7 @@ to put a station right on frequency for clean copy.
 
 ### CTUN — centre-tune lock
 
-The **CTUN** chip (top toolbar, in the **Options** group) freezes the
+The **CTUN** chip (on the top row) freezes the
 panadapter / waterfall on its current
 centre so you can tune the VFO **within** the displayed span without the
 waterfall scrolling. Click it (it lights **green**) and the band stays put
@@ -2340,8 +2347,7 @@ on those radios. It shows on **Brick3SDR** and on **ANAN-100D /
 
 ### Where it is
 
-The **DIV** chip sits with **PureSignal** and **Amp View** on the
-Options row. It only opens and closes the dock. The dock remembers
+The **DIV** chip is on the top row, and in **Tools ▾**. It only opens and closes the dock. The dock remembers
 its size and place the next time you open it.
 
 **ON** inside the dock arms the mix. Opening the dock does not.
@@ -3621,7 +3627,7 @@ transmitted SSB waterfall — a **courtesy ID** the receiving station can
 read on their own waterfall. It's a visual nicety, not a substitute for
 identifying by voice.
 
-- **Arm it** with the **WF-ID** chip (top toolbar, **Options** group).
+- **Arm it** with the **WF-ID** chip (on the top row).
   Armed (amber) = it sends one ID now and then repeats every N minutes.
 - **Set it up** on the **TX panel → Waterfall ID** section: the repeat
   **interval**, the **Level** (how strong the image is in the passband —
@@ -3699,8 +3705,8 @@ PC dies.
 |---|---|
 | **Settings → TX** | **Coupler installed** (default **off**). First **ON** on the PureSignal dock sets this for you, same as Thetis. Uncheck to disable PS on a radio with no tap. Drive / watts cap / ATT-on-TX stay separate. |
 | **Settings → Hardware → Transmit** | **PureSignal feedback input** (Protocol 2), **PureSignal correction hold**, **Warn when PureSignal sees the amplifier over-driven**, and **PureSignal diagnostic log**. See below. |
-| Header **Options → PureSignal** | Opens the compact **PURESIGNAL** dock |
-| Header **Options → Amp View** | Opens the **AMP VIEW** plot (last two chips on the Options row) |
+| **PureSignal** on the top row | Opens the compact **PURESIGNAL** dock |
+| **Amp View** on the top row, or **Tools ▾ → Amp View** | Opens the **AMP VIEW** plot |
 | PureSignal dock **2-tone** | Two equal tones that **key MOX**. Same generator as the TX dock. Average power reads about half of TUN. |
 | PureSignal dock **Voice** | Male-voice shaped noise that **keys MOX**. The level spin next to it is **−12 to +3 dB**. |
 
@@ -3727,7 +3733,7 @@ still uses the mic rack, but PureSignal stays off.
 
 ### Compact PureSignal dock
 
-Header **Options → PureSignal** opens a **floating** strip. Where you
+**PureSignal** on the top row opens a **floating** strip. Where you
 put it **and how large you make it** are remembered when you close the
 chip or Lyra (same as Amp View and Diversity).
 
@@ -4031,7 +4037,7 @@ by" — and send them on the air from a labelled button or an **F-key**. It
 also doubles as a recorder for **what you hear** (RX), so you can grab a
 weak signal or an odd bit of traffic to a WAV file.
 
-Open it from the **Voice Keyer** chip in the header **Options** group — it's
+Open it with **Tools ▾ → Voice Keyer** on the top row — it's
 a floating panel you can dock or leave floating, laid out like the CW
 console's macro chips.
 
@@ -4323,7 +4329,7 @@ only in CWU/CWL; outside CW the send controls dim, so switch to CW first.
 The **WPM** slider sets the speed; **Esc** or the red **Stop · Esc** button
 aborts whatever is sending. The bottom **type-and-send** line keys a line
 live — type and press **Enter**. Lyra also has a separate **RX CW
-decoder** panel (the **CW Dec** toolbar chip) that reads the other station
+decoder** panel (**Tools ▾ → CW Dec** on the top row) that reads the other station
 and can drop their call straight into your macros — see
 [Reading CW — the RX decoder](#reading-cw--the-rx-decoder).
 
@@ -4524,7 +4530,7 @@ copy well on typical signals; reach for the rest only when copy is rough:
 If you run a **manual antenna tuner** (the kind you set by hand with
 Input / Output / Inductor controls), the **Tuner** panel remembers your
 settings so you can return to a known-good match without starting from
-scratch. Open it from the header — **Options: → Tuner**. It's a floating
+scratch. Open it with **Tuner** on the top row, or **Tools ▾ → Tuner**. It's a floating
 panel; drag it anywhere. (Pure tuning memory — it doesn't drive or read your
 tuner, it just remembers what *you* dialled in.)
 
@@ -4594,7 +4600,7 @@ you like:
 
 ### The guided panel (Freq Cal chip)
 
-Open **Options: → Freq Cal** in the header. A floating instrument appears:
+Open **Tools ▾ → Freq Cal** on the top row. A floating instrument appears:
 
 1. **Tap a time station chip** (only the ones your region can actually hear
    are shown — see [Band plan (Region)](#band-plan-region)). Lyra saves your

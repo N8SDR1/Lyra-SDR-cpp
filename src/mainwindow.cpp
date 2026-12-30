@@ -70,6 +70,7 @@
 #include "qrv/QrvPanel.h"
 #include "qrv/QrvProtocol.h"
 #include "dockdragcontroller.h"
+#include "chipmenu.h"
 #include "panelrack.h"
 #include "usb_bcd.h"
 
@@ -3862,7 +3863,7 @@ void MainWindow::togglePanel(const QString &name) {
     QDockWidget *d = docks_.value(name);
     if (!d) return;
     if (name == QLatin1String("freqcal")) {          // float-only: use its button
-        if (freqCalBtn_ && !freqCalBtn_->isHidden()) freqCalBtn_->click();
+        if (toolsMenu_) toolsMenu_->press(name);
         return;
     }
     if (name == QLatin1String("qrv")) {
@@ -4755,47 +4756,29 @@ void MainWindow::buildToolbar() {
             return { rack, chip };
         };
 
-        // ---- DSP panels: individual chips, OR one "DSP Rack" chip ----
-        if (!dspGrouped) {
-        tb->addSeparator();
-        auto *txDspLabel = new QLabel(tr("TX DSP:"), tb);
-        txDspLabel->setContentsMargins(8, 0, 4, 0);
-        txDspLabel->setToolTip(tr("Mic-rack panels — click to open one as a "
-                                  "movable window; layout is remembered."));
-        tb->addWidget(txDspLabel);
-        for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate"}) {
+        // A chip that IS a dock's toggleViewAction: both stay in step.
+        auto dockChip = [&](const char *nm, const QString &label) {
+            auto *btn = new QToolButton(tb);
+            btn->setObjectName(QStringLiteral("txDspChip"));
+            btn->setFocusPolicy(Qt::NoFocus);
+            btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
             if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
                 QAction *act = d->toggleViewAction();
-                tb->addAction(act);
-                if (auto *btn = qobject_cast<QToolButton *>(
-                        tb->widgetForAction(act))) {
-                    btn->setObjectName(QStringLiteral("txDspChip"));
-                    btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-                }
+                if (!label.isEmpty()) act->setText(label);
+                btn->setDefaultAction(act);
             }
-        }
-        // (CW / CW Dec / Tuner chips live in the Options group below — they
-        // are operating launchers, not part of the mic rack.)
-        // RX DSP launcher (#59) — the RX EQ pops as a floating window, same
-        // chip idiom as the TX DSP strip (the chip IS the dock's
-        // toggleViewAction, so open/close stays in sync + rides Save-layout).
-        // Its own labelled group since it shapes RX audio, not the mic rack.
+            return btn;
+        };
+
+        // ---- DSP panels: individual chips, OR one "DSP Rack" chip ----
+        if (!dspGrouped) {
+        // The Audio menu holds them all; the ticked ones are on the row too.
         tb->addSeparator();
-        auto *rxDspLabel = new QLabel(tr("RX DSP:"), tb);
-        rxDspLabel->setContentsMargins(8, 0, 4, 0);
-        rxDspLabel->setToolTip(tr("Receive-side panels — click to open one as "
-                                  "a movable window; layout is remembered."));
-        tb->addWidget(rxDspLabel);
-        if (QDockWidget *d = docks_.value(QStringLiteral("rxeq"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("RX EQ"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
+        audioMenu_ = new lyra::ui::ChipMenu(QStringLiteral("audio"), tr("Audio"),
+                                            QString::fromLatin1(kTxDspChipQss), tb);
+        for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate"})
+            audioMenu_->add(QString::fromLatin1(nm), dockChip(nm, QString()));
+        audioMenu_->add(QStringLiteral("rxeq"), dockChip("rxeq", tr("RX EQ")));
         } else {
             // Grouped: one chip opens the DSP Rack window holding the whole set.
             tb->addSeparator();
@@ -4926,13 +4909,8 @@ void MainWindow::buildToolbar() {
         // labelled group with a leading separator so they don't read as
         // "RX DSP" functions sitting under that label.
         tb->addSeparator();
-        auto *optsLabel = new QLabel(tr("Options:"), tb);
-        optsLabel->setContentsMargins(8, 0, 4, 0);
-        optsLabel->setToolTip(tr("Operating tools — center-tune lock (CTUN), the "
-                                 "Tuner memory, the CW console / decoder, "
-                                 "waterfall callsign ID (WF-ID), PureSignal, "
-                                 "and Amp View."));
-        tb->addWidget(optsLabel);
+        toolsMenu_ = new lyra::ui::ChipMenu(QStringLiteral("tools"), tr("Tools"),
+                                            QString::fromLatin1(kTxDspChipQss), tb);
         // CTUN (#174) — Center-tune lock.  NOT a dock; a state toggle on the
         // stream (lock the panadapter/DDC centre, tune the VFO within the
         // captured span — no waterfall scroll).  Same boxed chip as the row
@@ -4977,51 +4955,11 @@ void MainWindow::buildToolbar() {
         // (Tuner / CW / CW Dec / Voice Keyer.  CTUN, Freq Cal and WF-ID always
         // stay individual — they are not part of the grouped set.)
         if (!optGrouped) {
-        // Tuner launcher — manual-ATU memory panel (operating tool, not a DSP
-        // rack), so it sits in Options.  The chip IS the dock's toggleViewAction.
-        if (QDockWidget *d = docks_.value(QStringLiteral("tuner"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("Tuner"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
-        // CW console launcher (#105 CW-3b) — floating CW Console (keyboard send).
-        if (QDockWidget *d = docks_.value(QStringLiteral("cwconsole"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("CW"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
-        // CW Decoder launcher (#173 CW-5b) — floating CW Decoder panel (RX-only).
-        if (QDockWidget *d = docks_.value(QStringLiteral("cwdecoder"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("CW Dec"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
-        // Voice Keyer launcher (#89 Build 1) — floating clip-message panel.
-        if (QDockWidget *d = docks_.value(QStringLiteral("voicekeyer"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("Voice Keyer"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
+            toolsMenu_->add(QStringLiteral("tuner"), dockChip("tuner", tr("Tuner")));
+            toolsMenu_->add(QStringLiteral("cwconsole"), dockChip("cwconsole", tr("CW")));
+            toolsMenu_->add(QStringLiteral("cwdecoder"), dockChip("cwdecoder", tr("CW Dec")));
+            toolsMenu_->add(QStringLiteral("voicekeyer"),
+                            dockChip("voicekeyer", tr("Voice Keyer")));
         } else {
             // Grouped: one chip opens the Options Rack window.
             auto orr = makeRackChip(QStringLiteral("optionsrack"), tr("Options"),
@@ -5038,7 +4976,6 @@ void MainWindow::buildToolbar() {
         // dock's visibility directly.
         if (QDockWidget *d = docks_.value(QStringLiteral("freqcal"))) {
             auto *fc = new QToolButton(tb);
-            freqCalBtn_ = fc;
             fc->setText(tr("Freq Cal"));
             fc->setCheckable(true);
             fc->setChecked(d->isVisible());
@@ -5047,7 +4984,7 @@ void MainWindow::buildToolbar() {
             fc->setToolTip(tr("Frequency calibration — tap a time station "
                               "(WWV / CHU) and measure your radio's ppm error.  "
                               "Right-click for help."));
-            tb->addWidget(fc);
+            toolsMenu_->add(QStringLiteral("freqcal"), fc);
             connect(fc, &QToolButton::toggled, this, [d](bool on) {
                 if (on) {
                     d->setFloating(true);
@@ -5066,6 +5003,10 @@ void MainWindow::buildToolbar() {
                 const QSignalBlocker block(fc);
                 fc->setChecked(vis);
             });
+            // The chip is set silently above, so tell the menu separately.
+            // Queued: this dock crashed when re-entered here (GitHub #21).
+            connect(d, &QDockWidget::visibilityChanged, toolsMenu_,
+                    &lyra::ui::ChipMenu::refresh, Qt::QueuedConnection);
             attachChipHelp(fc, QStringLiteral("freqcal"));  // right-click → guide
         }
         // Waterfall ID (#175) ARM chip — NOT a dock, NOT a popup; a state
@@ -5176,44 +5117,28 @@ void MainWindow::buildToolbar() {
         // PureSignal + Amp View sit at the end of Options (not TX DSP).
         // Stay individual chips even when Options is grouped — they are
         // not rack members.
-        auto addOptDockChip = [&](const char *nm, const QString &label) {
-            if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
-                QAction *act = d->toggleViewAction();
-                act->setText(label);
-                tb->addAction(act);
-                if (auto *btn = qobject_cast<QToolButton *>(
-                        tb->widgetForAction(act))) {
-                    btn->setObjectName(QStringLiteral("txDspChip"));
-                    btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-                }
-            }
-        };
-        addOptDockChip("ps", tr("PureSignal"));
-        addOptDockChip("ampview", tr("Amp View"));
-        addOptDockChip("diversity", tr("DIV"));
+        tb->addWidget(dockChip("ps", tr("PureSignal")));
+        toolsMenu_->add(QStringLiteral("ampview"), dockChip("ampview", tr("Amp View")));
+        auto *divChip = dockChip("diversity", tr("DIV"));
         if (QDockWidget *divDock = docks_.value(QStringLiteral("diversity"))) {
-            if (QAction *act = divDock->toggleViewAction()) {
-                if (auto *btn = qobject_cast<QToolButton *>(
-                        tb->widgetForAction(act))) {
-                    auto *divSt = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
-                    btn->setToolTip(tr(
-                        "Two converters, same frequency. Second RF is the "
-                        "RX2 jack (Ext1), not ANT2. Off while transmitting "
-                        "or PureSignal is live."));
-                    auto syncDivChip = [btn, divDock, divSt]() {
-                        const bool show = divSt && divSt->diversityCapable();
-                        btn->setVisible(show);
-                        if (!show)
-                            divDock->hide();
-                    };
-                    if (divSt) {
-                        connect(divSt,
-                                &lyra::ipc::HL2Stream::diversityCapableChanged,
-                                btn, syncDivChip);
-                    }
-                    syncDivChip();
-                }
+            auto *divSt = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+            divChip->setToolTip(tr(
+                "Two converters, same frequency. Second RF is the "
+                "RX2 jack (Ext1), not ANT2. Off while transmitting "
+                "or PureSignal is live."));
+            toolsMenu_->add(QStringLiteral("diversity"), divChip);
+            auto syncDivChip = [this, divDock, divSt]() {
+                const bool show = divSt && divSt->diversityCapable();
+                toolsMenu_->setAvailable(QStringLiteral("diversity"), show);
+                if (!show)
+                    divDock->hide();
+            };
+            if (divSt) {
+                connect(divSt,
+                        &lyra::ipc::HL2Stream::diversityCapableChanged,
+                        divChip, syncDivChip);
             }
+            syncDivChip();
         }
 
         auto *appsBtn = new QToolButton(tb);
@@ -5286,7 +5211,7 @@ void MainWindow::buildToolbar() {
             qrvChip->setToolTip(tr("QRV board — who is on the air. "
                                    "Click to open the roster. Publishing "
                                    "stays opt-in in Settings → Network."));
-            tb->addWidget(qrvChip);
+            toolsMenu_->add(QStringLiteral("qrv"), qrvChip);
             connect(qrvChip, &QToolButton::toggled, this, [this, d](bool on) {
                 if (on)
                     showQrvPanel();
@@ -5298,6 +5223,8 @@ void MainWindow::buildToolbar() {
                 const QSignalBlocker block(qrvChip);
                 qrvChip->setChecked(vis);
             });
+            connect(d, &QDockWidget::visibilityChanged, toolsMenu_,
+                    &lyra::ui::ChipMenu::refresh, Qt::QueuedConnection);
         }
     }
 
@@ -6014,8 +5941,8 @@ void MainWindow::updateConnState() {
                     ? QStringLiteral("QLabel{color:#7ec8e3;font-weight:bold;}")
                     : QStringLiteral("QLabel{color:#e53935;font-weight:bold;}"));
     }
-    if (freqCalBtn_)
-        freqCalBtn_->setVisible(!deskRole);
+    if (toolsMenu_)
+        toolsMenu_->setAvailable(QStringLiteral("freqcal"), !deskRole);
     // A remote desk plays the shack's audio another way, with nothing to replay.
     if (auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_))
         eng->setReplayArmed(anyRunning && !deskRole);
