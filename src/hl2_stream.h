@@ -97,6 +97,7 @@
 #include "oc/OcControl.h"   // #199 — editable per-band OC table + emit choke
 // #91 VOX — pure mic-RMS gate (hardware-free decision core).
 #include "tx/VoxDetector.h"
+#include "tx/VoxKeyGate.h"
 #include "tx/CwSwrDwell.h"
 #include <memory>
 
@@ -1171,7 +1172,8 @@ public:
     double  voxMicDbfs()            const { return voxMicDbfs_;            }
     double  voxRxDbfs()             const { return voxRxDbfs_;             }
     double  voxThresholdDbfs()      const { return voxThresholdDbfs_;      }
-    double  voxAntiVoxDbfs()        const { return voxAntiVoxDbfs_;        }
+    double  voxAntiVoxDb()          const { return voxAntiVoxDb_;          }
+    double  voxLimitDbfs()          const { return voxLimitDbfs_;          }
     int     voxOpenMs()             const { return voxOpenMs_;             }
     int     voxHangMs()             const { return voxHangMs_;             }
     bool    voxAntiVoxOn()          const { return voxAntiVoxOn_;          }
@@ -1181,7 +1183,7 @@ public:
     // in QML → the front-panel toggle did nothing; only Settings worked.
     Q_INVOKABLE void setVoxEnabled(bool on);
     void    setVoxThresholdDbfs(double dbfs);
-    void    setVoxAntiVoxDbfs(double dbfs);
+    void    setVoxAntiVoxDb(double dbfs);
     void    setVoxOpenMs(int ms);
     void    setVoxHangMs(int ms);
     void    setVoxAntiVoxOn(bool on);
@@ -1961,6 +1963,7 @@ signals:
     void txInhibitChanged(bool on);   // #94
     void voxEnabledChanged(bool on);  // #91
     void voxKeyingChanged(bool on);   // #91
+    void voxLimitDbfsChanged(double dbfs); // anti-VOX: what the mic must beat now
     void voxMicDbfsChanged(double dbfs); // #91 — live mic level for threshold
     void voxRxDbfsChanged(double dbfs);  // #91 — live RX-audio level for anti-VOX
     void attOnTxDbChanged(int db);
@@ -2016,7 +2019,7 @@ private slots:
     // callback with FSM-side polling per `console.cs`-class
     // PTT consumer pattern.  Opt-in gated by hwPttEnabled_.
     void onHwPttPoll();
-    void onVoxPoll();       // #91 — VOX gate tick (own slot on the HW-PTT timer)
+    void onVoxPoll();       // #91 — VOX gate tick (own timer, every radio)
     void applyVoxParams();  // #91 — push the 5 member params into vox_
     void onFatalError(QString reason);
 
@@ -2584,12 +2587,15 @@ private:
     // except voxRxRmsLin_ (written by the audio thread → atomic).
     lyra::tx::VoxDetector vox_;
     bool                 voxEnabled_       = false;   // operator opt-in
-    bool                 voxOwnsKey_       = false;   // this gate holds the key
+    lyra::tx::VoxKeyGate voxGate_;                    // may VOX press / release?
+    QTimer               voxTimer_;                   // runs on P1 and P2
+    void                 stopVox();                   // disconnect: let go, meters to zero
     bool                 voxKeying_        = false;   // mirror for the lamp
     double               voxMicDbfs_       = -200.0;  // live mic level readout
     double               voxRxDbfs_        = -200.0;  // live RX-audio (anti-VOX) readout
     double               voxThresholdDbfs_ = -35.0;
-    double               voxAntiVoxDbfs_   = -45.0;
+    double               voxAntiVoxDb_     = -15.0;
+    double               voxLimitDbfs_     = -200.0;  // mic must beat this (speakers)
     int                  voxOpenMs_        = 10;
     int                  voxHangMs_        = 300;
     bool                 voxAntiVoxOn_     = true;

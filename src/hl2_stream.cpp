@@ -14,6 +14,7 @@
 // callers of the new wire layer for the first time; nothing reads
 // the bound state yet (rxWorkerLoop / txWorkerLoop are still the
 // live RX/TX path until later stages).
+#include "tx/MicLevelMeter.h"   // VOX — level of the chosen mic
 #include "tx/CwKeyer.h"         // #105 CW-3a — host CW keyer (CWX) element pump
 #include "dsp/WaterfallId.h"    // #175 — TX waterfall callsign-ID raster generator
 #include "tci/TciTxBridge.h"    // #175 bench — synthetic TX-audio injection seam
@@ -250,12 +251,12 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     hwPttTimer_.setInterval(50);
     connect(&hwPttTimer_, &QTimer::timeout,
             this, &HL2Stream::onHwPttPoll);
-    // #91 — VOX polls on the SAME 50 ms tick as HW-PTT (its own slot,
-    // not chained inside onHwPttPoll, so onHwPttPoll's early-returns
-    // can't skip it).  Timer start/stop lifecycle is shared (open()/
-    // close()).  The detector is seeded via applyVoxParams() AFTER the
-    // QSettings VOX loads further down (so persisted params take effect).
-    connect(&hwPttTimer_, &QTimer::timeout,
+    // #91 — VOX has its own 50 ms tick, because the HW-PTT timer only runs
+    // on Protocol 1.  Started in open() (P1) and setP2DrivePath() (P2).
+    // The detector is seeded via applyVoxParams() AFTER the QSettings VOX
+    // loads further down (so persisted params take effect).
+    voxTimer_.setInterval(50);
+    connect(&voxTimer_, &QTimer::timeout,
             this, &HL2Stream::onVoxPoll);
     // Radio memory: restore the last tuned RX1 frequency.  QSettings
     // resolves to %APPDATA%\N8SDR\Lyra-cpp\ (org/app set in main()
@@ -455,12 +456,18 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     // surprise auto-keying on a fresh launch).  Params clamped to the
     // same ranges the setters enforce.  applyVoxParams() (called from
     // the ctor after the timer wiring) seeds the detector from these.
+    // Until 0.25.58 an armed VOX did nothing on Protocol 2 or with a PC mic.
+    // Start once with it off, so nobody's radio keys by surprise.
+    if (!QSettings().value(QStringLiteral("tx/voxAllRadios"), false).toBool()) {
+        QSettings().setValue(QStringLiteral("tx/voxEnabled"), false);
+        QSettings().setValue(QStringLiteral("tx/voxAllRadios"), true);
+    }
     voxEnabled_       = QSettings().value(
         QStringLiteral("tx/voxEnabled"), false).toBool();
     voxThresholdDbfs_ = std::clamp(QSettings().value(
         QStringLiteral("tx/voxThresholdDbfs"), -35.0).toDouble(), -80.0, 0.0);
-    voxAntiVoxDbfs_   = std::clamp(QSettings().value(
-        QStringLiteral("tx/voxAntiVoxDbfs"), -45.0).toDouble(), -90.0, 0.0);
+    voxAntiVoxDb_     = std::clamp(QSettings().value(
+        QStringLiteral("tx/voxAntiVoxDb"), -15.0).toDouble(), -60.0, 20.0);
     voxOpenMs_        = std::clamp(QSettings().value(
         QStringLiteral("tx/voxOpenMs"), 10).toInt(), 0, 500);
     voxHangMs_        = std::clamp(QSettings().value(
@@ -1589,6 +1596,7 @@ void HL2Stream::open(const QString &ip) {
     lastHwPttLevel_ = (lyra::wire::prn != nullptr
                     && lyra::wire::prn->ptt_in != 0);
     hwPttTimer_.start();
+    voxTimer_.start();
 }
 
 void HL2Stream::close() {
@@ -1793,6 +1801,7 @@ void HL2Stream::close() {
     persistLastHfTxHz();
     autoLnaTimer_.stop();
     hwPttTimer_.stop();   // Stage 2b2-fix-v2 — HW-PTT poll
+    stopVox();
     if (adcOverloadTier_) { adcOverloadTier_ = 0; emit adcOverloadChanged(); }
     onStatsTick();  // flush the final window so the UI shows true totals
     running_.store(false, std::memory_order_release);
@@ -3095,6 +3104,8 @@ void HL2Stream::setP2DrivePath(bool on) {
     if (on)
         lyra::wire::hl2iob::stop();
     applyTxPower_(txDriveLevel_.load(std::memory_order_relaxed));
+    if (on)       voxTimer_.start();
+    else if (was) stopVox();
     if (was && !on)
         publishIoboardState();
     updateIoboardStatus();
@@ -4372,8 +4383,8 @@ void HL2Stream::onHwPttPoll() {
 }
 
 // #91 — VOX gate tick.  Runs on the Qt main thread (50 ms cadence) as
-// the SOLE owner of vox_ / voxOwnsKey_ / voxKeying_.  Reads the EP6
-// mic RMS (wire thread → atomic) + the anti-VOX RX-audio RMS (audio
+// the SOLE owner of vox_ / voxGate_ / voxKeying_.  Reads the chosen
+// mic's level (TX pump → atomic) + the anti-VOX RX-audio RMS (audio
 // thread → atomic) and drives the funnel via requestMoxFromVox with
 // the multi-source safety Thetis's PollPTT enforces: VOX never opens
 // while another source keys, and releases ONLY a key it raised itself.
@@ -4385,15 +4396,15 @@ void HL2Stream::onVoxPoll() {
     // Publish the live mic level (dBFS) ALWAYS — before any gating — so
     // the Settings VOX meter reads out even with VOX disabled / in CW,
     // giving the operator a reference to dial the threshold against.
-    const double micRms = lyra::wire::ep6_mic_rms_lin();
+    const double micRms = lyra::tx::voxMicLevel().read();
     const double micDb  = micRms > 1e-9 ? 20.0 * std::log10(micRms) : -200.0;
     if (std::abs(micDb - voxMicDbfs_) > 0.1) {   // ~0.1 dB deadband, no spam
         voxMicDbfs_ = micDb;
         emit voxMicDbfsChanged(micDb);
     }
 
-    // Publish the live RX-audio level (dBFS) too — the anti-VOX reference
-    // (the "what the operator hears" RMS the gate compares against).  Same
+    // Publish the live speaker level (dBFS, after volume) too, and the mic
+    // level anti-VOX asks for because of it.  Same
     // always-before-gating treatment as the mic level so the Settings
     // anti-VOX meter stays live for dialing even with VOX off / in CW.
     const double rxRms = voxRxRmsProvider_ ? voxRxRmsProvider_()
@@ -4403,59 +4414,56 @@ void HL2Stream::onVoxPoll() {
         voxRxDbfs_ = rxDb;
         emit voxRxDbfsChanged(rxDb);
     }
-
-    // Reconcile: our key vanished from under us (manual/foot-switch
-    // release, TX-timeout, SWR cut, mode flip) — drop ownership + reset
-    // so the gate restarts clean on the next mic crossing.
-    if (voxOwnsKey_ &&
-        (!mox_.load(std::memory_order_relaxed) || pttSource() != PttSource::Vox)) {
-        voxOwnsKey_ = false;
-        vox_.reset();
-        setKeying(false);
+    const double dtMs = static_cast<double>(voxTimer_.interval());
+    vox_.observeSpeaker(rxRms, dtMs);
+    const double limit = vox_.speakerLimitDbfs();
+    if (std::abs(limit - voxLimitDbfs_) > 0.1) {
+        voxLimitDbfs_ = limit;
+        emit voxLimitDbfsChanged(limit);
     }
 
-    // Gating (mirrors console.cs PollPTT): VOX active only when enabled,
-    // in a voice mode (NOT CW: txMode_ 3=CWL / 4=CWU), and not inhibited.
-    // Any gate off → make safe: release our own key, reset, idle.
-    const int  tm     = txMode_.load(std::memory_order_relaxed);
-    const bool cwMode = (tm == 3 || tm == 4);
-    if (!voxEnabled_ || cwMode || txInhibit_) {
-        if (voxOwnsKey_) {
+    // VOX works in voice modes only: not CW (3/4), not DIGU/DIGL (7/9), and
+    // not while transmit is inhibited.  Any gate off → let go and idle.
+    const int  tm    = txMode_.load(std::memory_order_relaxed);
+    const bool voice = tm != 3 && tm != 4 && tm != 7 && tm != 9;
+    const bool byVox = pttSource() == PttSource::Vox;
+    if (!voxEnabled_ || !voice || txInhibit_) {
+        if (voxGate_.owns() && requestedMox_ && byVox)
             requestMoxFromVox(false);
-            voxOwnsKey_ = false;
-            setKeying(false);
-        }
+        voxGate_.reset();
         vox_.reset();
+        setKeying(false);
         return;
     }
 
-    // Anti-VOX RX level (rxRms computed at top with the readout).
-    const bool   want    = vox_.tick(micRms, rxRms,   // micRms/rxRms at top
-                                     static_cast<double>(hwPttTimer_.interval()));
-
-    if (want && !voxOwnsKey_) {
-        // Open edge — take the key ONLY if nobody else holds it (wire OR
-        // intent).  If another source is keying, stay out of the way; the
-        // reconcile block re-acquires cleanly once they release.
-        if (!mox_.load(std::memory_order_relaxed) && !requestedMox_) {
-            requestMoxFromVox(true);
-            voxOwnsKey_ = true;
-            setKeying(true);
-        }
-    } else if (!want && voxOwnsKey_) {
-        // Close edge — release ONLY a key this gate raised.
-        if (mox_.load(std::memory_order_relaxed) && pttSource() == PttSource::Vox) {
-            requestMoxFromVox(false);
-        }
-        voxOwnsKey_ = false;
-        setKeying(false);
+    const bool want = vox_.tick(micRms, dtMs);
+    // Judge by the REQUEST, not the wire MOX bit: that follows after the MOX
+    // delay, and a delay longer than one tick would orphan the key.
+    switch (voxGate_.tick(want, requestedMox_, byVox,
+                          mox_.load(std::memory_order_relaxed))) {
+    case lyra::tx::VoxKeyGate::Act::Press:   requestMoxFromVox(true);  break;
+    case lyra::tx::VoxKeyGate::Act::Release: requestMoxFromVox(false); break;
+    case lyra::tx::VoxKeyGate::Act::None:    break;
     }
+    setKeying(voxGate_.owns() && requestedMox_);
+}
+
+void HL2Stream::stopVox() {
+    voxTimer_.stop();
+    if (voxGate_.owns() && requestedMox_ && pttSource() == PttSource::Vox)
+        requestMoxFromVox(false);
+    voxGate_.reset();
+    vox_.reset();
+    if (voxKeying_) { voxKeying_ = false; emit voxKeyingChanged(false); }
+    voxMicDbfs_ = voxRxDbfs_ = -200.0;
+    emit voxMicDbfsChanged(voxMicDbfs_);
+    emit voxRxDbfsChanged(voxRxDbfs_);
 }
 
 void HL2Stream::applyVoxParams() {
     lyra::tx::VoxDetector::Params p;
     p.thresholdDbfs = voxThresholdDbfs_;
-    p.antiVoxDbfs   = voxAntiVoxDbfs_;
+    p.antiVoxDb     = voxAntiVoxDb_;
     p.openMs        = voxOpenMs_;
     p.hangMs        = voxHangMs_;
     p.antiVoxOn     = voxAntiVoxOn_;
@@ -4469,11 +4477,9 @@ void HL2Stream::setVoxEnabled(bool on) {
     if (!on) {
         // Turning VOX off must drop a VOX-held key immediately (don't
         // wait for the next poll) so the operator can't be left keyed.
-        if (voxOwnsKey_ && mox_.load(std::memory_order_relaxed)
-            && pttSource() == PttSource::Vox) {
+        if (voxGate_.owns() && requestedMox_ && pttSource() == PttSource::Vox)
             requestMoxFromVox(false);
-        }
-        voxOwnsKey_ = false;
+        voxGate_.reset();
         vox_.reset();
         if (voxKeying_) { voxKeying_ = false; emit voxKeyingChanged(false); }
     }
@@ -4488,11 +4494,11 @@ void HL2Stream::setVoxThresholdDbfs(double dbfs) {
     applyVoxParams();
 }
 
-void HL2Stream::setVoxAntiVoxDbfs(double dbfs) {
-    dbfs = std::clamp(dbfs, -90.0, 0.0);
-    if (voxAntiVoxDbfs_ == dbfs) return;
-    voxAntiVoxDbfs_ = dbfs;
-    QSettings().setValue(QStringLiteral("tx/voxAntiVoxDbfs"), dbfs);
+void HL2Stream::setVoxAntiVoxDb(double db) {
+    db = std::clamp(db, -60.0, 20.0);
+    if (voxAntiVoxDb_ == db) return;
+    voxAntiVoxDb_ = db;
+    QSettings().setValue(QStringLiteral("tx/voxAntiVoxDb"), db);
     applyVoxParams();
 }
 
@@ -4669,6 +4675,12 @@ void HL2Stream::cutTx() {
     if (cwKeyingActive_ && !p2DrivePath_.load(std::memory_order_relaxed)
         && lyra::wire::prn != nullptr)
         cutCw();
+    // A safety cut on a VOX transmission also switches VOX off: the next
+    // word would put the same transmission straight back on the air.
+    if (voxGate_.owns() && requestedMox_ && pttSource() == PttSource::Vox) {
+        safetyLog(QStringLiteral("TX: VOX switched off after a safety cut"));
+        setVoxEnabled(false);
+    }
     requestMox(false);
 }
 

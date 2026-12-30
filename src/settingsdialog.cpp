@@ -10059,6 +10059,7 @@ public:
     QSize sizeHint() const override { return QSize(150, 13); }
     void setLevel(double db)     { level_  = db; update(); }
     void setThreshold(double db) { thresh_ = db; update(); }
+    void setLimit(double db)     { limit_  = db; update(); }   // amber; -200 = none
 protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -10087,10 +10088,14 @@ protected:
             p.drawRoundedRect(QRectF(r.left(), r.top(), w * lf, r.height()),
                               3, 3);
         }
-        // threshold marker — bright cyan vertical line
-        const double tx = r.left() + w * frac(thresh_);
-        p.setPen(QPen(QColor("#00e5ff"), 2));
-        p.drawLine(QPointF(tx, r.top() - 0.5), QPointF(tx, r.bottom() + 0.5));
+        const auto mark = [&](double db, const char *color) {
+            if (db <= -199.0) return;
+            const double x = r.left() + w * frac(db);
+            p.setPen(QPen(QColor(color), 2));
+            p.drawLine(QPointF(x, r.top() - 0.5), QPointF(x, r.bottom() + 0.5));
+        };
+        mark(limit_,  "#ffa726");   // anti-VOX, moves with the speakers
+        mark(thresh_, "#00e5ff");   // threshold
         // border
         p.setPen(QPen(QColor("#2a3a4a"), 1));
         p.setBrush(Qt::NoBrush);
@@ -10098,7 +10103,8 @@ protected:
     }
 private:
     double level_  = -200.0;
-    double thresh_ = -35.0;
+    double thresh_ = -200.0;
+    double limit_  = -200.0;
 };
 }  // namespace
 
@@ -10146,9 +10152,14 @@ QWidget *SettingsDialog::buildVoxTab() {
         auto *bar = new VoxLevelBar(grp);
         bar->setLevel(stream_->voxMicDbfs());
         bar->setThreshold(stream_->voxThresholdDbfs());
+        bar->setLimit(stream_->voxLimitDbfs());
+        connect(stream_, &lyra::ipc::HL2Stream::voxLimitDbfsChanged, bar,
+                [bar](double db) { bar->setLimit(db); });
         bar->setToolTip(tr(
             "Live mic level (−60…0 dBFS).  Green→red as you get louder; the "
-            "cyan line is your Threshold.  Speak normally and set Threshold "
+            "cyan line is your Threshold.  The orange line is Anti-VOX: it "
+            "follows your speakers.  VOX keys when your voice passes both.  "
+            "Speak normally and set Threshold "
             "just below where your voice peaks — but above where the bar "
             "sits when you're silent (desk/room noise)."));
         auto *num = new QLabel(grp);
@@ -10224,27 +10235,23 @@ QWidget *SettingsDialog::buildVoxTab() {
             tr("Anti-VOX  (ignore speaker/monitor bleed)"), grp);
         antiBox->setChecked(stream_->voxAntiVoxOn());
         antiBox->setToolTip(tr(
-            "When ON (recommended if you run open studio monitors instead "
-            "of headphones), VOX will NOT key while the received audio is "
-            "above the anti-VOX level below — so a loud RX signal spilling "
-            "into your mic can't false-trigger transmit."));
+            "When ON (recommended with open speakers), your voice must be "
+            "louder than what your speakers may put into the mic, so a "
+            "received station can't key you.  With the speakers turned down "
+            "it does nothing.  On headphones you can leave it off."));
         connect(antiBox, &QCheckBox::toggled, this, [this](bool on) {
             if (stream_) stream_->setVoxAntiVoxOn(on);
         });
         form->addRow(antiBox);
 
-        // Live RX-audio METER — the anti-VOX reference (the "what the
-        // operator hears" RMS the gate compares against).  Same idiom as
-        // the mic meter above: colored bar (−60…0 dBFS) with the anti-VOX
-        // level marked in cyan.  Reuses fmtMic (in scope).
+        // Live speaker METER — what Lyra sends to the speakers, after Vol
+        // and Mute.  Reuses fmtMic (in scope).
         auto *rxBar = new VoxLevelBar(grp);
         rxBar->setLevel(stream_->voxRxDbfs());
-        rxBar->setThreshold(stream_->voxAntiVoxDbfs());
         rxBar->setToolTip(tr(
-            "Live received-audio level (what you hear on the speaker).  The "
-            "cyan line is the Anti-VOX level below — set that just above "
-            "where this bar sits when the radio is receiving voice, so RX "
-            "bleed into the mic can't false-key VOX."));
+            "What Lyra sends to your speakers, after the Vol slider and "
+            "Mute.  The volume knob on the speakers themselves is not "
+            "included."));
         auto *rxNum = new QLabel(grp);
         rxNum->setMinimumWidth(58);
         rxNum->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -10262,29 +10269,27 @@ QWidget *SettingsDialog::buildVoxTab() {
                     rxBar->setLevel(db);
                     rxNum->setText(fmtMic(db));
                 });
-        form->addRow(tr("RX level:"), rxRow);
+        form->addRow(tr("Speaker level:"), rxRow);
 
         auto *antiSpin = new QDoubleSpinBox(grp);
-        antiSpin->setRange(-90.0, 0.0);
+        antiSpin->setRange(-60.0, 20.0);
         antiSpin->setSingleStep(1.0);
         antiSpin->setDecimals(0);
-        antiSpin->setSuffix(tr(" dBFS"));
+        antiSpin->setSuffix(tr(" dB"));
         antiSpin->setMaximumWidth(kSpinW);
-        antiSpin->setValue(stream_->voxAntiVoxDbfs());
+        antiSpin->setValue(stream_->voxAntiVoxDb());
         antiSpin->setToolTip(tr(
-            "RX audio level above which anti-VOX blocks VOX from keying.  "
-            "Lower (toward −90) = more aggressive (even quiet RX blocks "
-            "VOX); higher = only loud RX blocks it.  Default −45 dBFS.  "
-            "The cyan line on the RX meter above tracks this.  Only used "
-            "when Anti-VOX above is ticked."));
+            "How strongly your speakers hold VOX back.  Higher = your voice "
+            "must be louder; lower = easier to key.  With a station on the "
+            "speakers and nobody talking, raise it until the orange line on "
+            "the Mic level bar sits a little above the bar.  Default −15 dB."));
         connect(antiSpin, qOverload<double>(&QDoubleSpinBox::valueChanged),
-                this, [this, rxBar](double v) {
-                    if (stream_) stream_->setVoxAntiVoxDbfs(v);
-                    rxBar->setThreshold(v);   // move the marker live
+                this, [this](double v) {
+                    if (stream_) stream_->setVoxAntiVoxDb(v);
                 });
-        form->addRow(tr("Anti-VOX level:"), antiSpin);
+        form->addRow(tr("Anti-VOX strength:"), antiSpin);
 
-        // The RX meter + anti-VOX level are only in play when anti-VOX is
+        // The speaker meter + strength are only in play when anti-VOX is
         // on — grey them with the toggle so the panel reads clearly.
         const bool antiOn = stream_->voxAntiVoxOn();
         rxRow->setEnabled(antiOn);
@@ -10302,20 +10307,33 @@ QWidget *SettingsDialog::buildVoxTab() {
         auto *how = new QLabel(page);
         how->setWordWrap(true);
         how->setProperty("lyraColSubtitle", true);   // muted §15.28 style
+        how->setTextFormat(Qt::RichText);
         how->setText(tr(
-            "How to set it:\n"
-            "1.  Pick a voice mode (USB/LSB/AM/FM) — VOX ignores CW/digital.\n"
-            "2.  With VOX off, speak normally and watch \"Mic level\" above. "
-            "Note your speech peaks, and the quiet level when you stop.\n"
-            "3.  Set Threshold BETWEEN the two — a few dB below your speech "
-            "peaks, but above the quiet/room-noise level so breathing, the "
-            "desk fan, or a keyboard can't key you.\n"
-            "4.  Arm VOX and talk. If it clips the start of words, lower "
-            "Open delay; if it drops between words, raise Hang time.\n"
-            "5.  On open speakers, keep Anti-VOX on and set its level just "
-            "above your normal RX audio so received signals can't trip TX.\n"
-            "VOX never overrides a manual MOX or foot-switch — those always "
-            "win."));
+            "<p><b>The markers on the Mic level bar</b><br>"
+            "<span style='color:#00e5ff'><b>▌Cyan</b></span> = your "
+            "<b>Threshold</b>. It stays where you set it.<br>"
+            "<span style='color:#ffa726'><b>▌Orange</b></span> = "
+            "<b>Anti-VOX</b>. It moves with your speakers: louder speakers "
+            "push it right, quiet speakers or headphones leave it at the "
+            "left. <b>Anti-VOX strength</b> shifts it.<br>"
+            "VOX keys when your voice passes <b>both</b> markers.</p>"
+            "<p><b>How to set it</b><br>"
+            "1.  Pick a voice mode (USB/LSB/AM/FM). VOX ignores CW and "
+            "digital. Leave VOX off while you set it up.<br>"
+            "2.  <b>Cyan:</b> turn the speakers down and talk normally. Set "
+            "Threshold so the cyan marker sits a little below your voice "
+            "peaks, but above where the bar rests when you are quiet.<br>"
+            "3.  <b>Orange:</b> play a station at your normal volume and stay "
+            "quiet. Raise Anti-VOX strength until the orange marker sits a "
+            "little above the bar.<br>"
+            "4.  Turn VOX on. The station should not key you, and talking "
+            "over it should. If your voice does not key, lower the strength "
+            "a few dB.<br>"
+            "5.  If the start of words is cut, lower Open delay. If it drops "
+            "between words, raise Hang time.</p>"
+            "<p>Lyra cannot see the volume knob on the speakers themselves. "
+            "If you change it, check step 3 again. MOX and the foot switch "
+            "always win over VOX.</p>"));
         root->addWidget(how);
     } else {
         // No stream — VOX writes through HL2Stream; show a hint instead

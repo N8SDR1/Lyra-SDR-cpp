@@ -1432,8 +1432,8 @@ private:
     std::vector<double> outBuf_;
     int                 fexErr_ = 0;
     std::atomic<double> audioDbFs_{-200.0};
-    // #91 VOX anti-VOX — running RMS (linear [0,1)) of the RX audio the
-    // operator HEARS (post-EQ mono).  Written by the audio thread in
+    // #91 VOX anti-VOX — running RMS (linear [0,1)) of the audio sent
+    // to the speakers (after volume and mute).  Written by the audio thread in
     // dispatchAudioFrame; read via voxRxAudioRmsLin() by the Qt-main VOX
     // poll (HL2Stream, provider-pull).  Studio-monitor bleed into the mic
     // is suppressed by VOX using this level.

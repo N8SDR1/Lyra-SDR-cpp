@@ -3557,7 +3557,7 @@ no matter where you changed it — front panel or Settings.)
   threshold / timing / anti-VOX knobs). Gray = off; **green = armed**
   (listening to your mic); **red ●** = keying right now on your voice.
   Click to arm / disarm — bidirectional with the Settings → VOX tab.
-  VOX keys **voice modes only** (never CW), and **never overrides a
+  VOX keys **voice modes only** (never CW or digital), and **never overrides a
   manual or foot-switch key**. Clicking it off is an **instant kill**:
   it drops a VOX-held transmission immediately. Default OFF.
 - **Tune button** (labelled **Tune**) — single-click gesture: arms a
@@ -6444,17 +6444,21 @@ any time.
 ### The two level meters (dial against these)
 
 dBFS threshold numbers are hard to guess, so the tab shows two live
-colour bars — green at low level rising through yellow to red — with a
-**cyan marker** on each showing the level you've set. They're live even
+colour bars — green at low level rising through yellow to red. The mic
+bar has markers for the levels your voice must pass. The bars are live even
 when VOX is off, so you can set everything up before arming.
 
-- **Mic level** — your live mic level. The cyan marker is your
-  **Threshold**. Speak normally and watch where your voice peaks; set
-  Threshold **just below** those peaks but **above** where the bar sits
+- **Mic level** — the live level of the mic you picked under Settings → TX
+  (radio mic, Line In or a PC mic), before Lyra's own audio processing.
+  The **cyan marker** is your **Threshold**. Speak normally and watch where
+  your voice peaks; set Threshold **just below** those peaks but **above** where the bar sits
   when you're silent (desk / room noise).
-- **RX level** — your live received-audio level (what you hear on the
-  speaker). The cyan marker is the **Anti-VOX level**. This meter greys
-  out when Anti-VOX is off.
+  The **orange marker** is **Anti-VOX**. It moves with your speakers: louder
+  speakers push it right, quiet speakers or headphones leave it at the left.
+  **Anti-VOX strength** shifts it. VOX keys when your voice passes **both**
+  markers.
+- **Speaker level** — what Lyra sends to your speakers, after the **Vol**
+  slider and **Mute**. It greys out when Anti-VOX is off.
 
 ### The knobs
 
@@ -6469,26 +6473,40 @@ when VOX is off, so you can set everything up before arming.
   drops below the threshold. Bridges the gaps between words so VOX
   doesn't chatter mid-sentence. Raise it if VOX drops between words;
   lower it to release faster at the end of a transmission.
-- **Anti-VOX** (toggle + level, default ON / −45 dBFS) — stops your own
-  **received audio** from keying VOX. Essential if you run open speakers
-  instead of headphones (speaker audio bleeds into the mic). When the RX
-  audio is above the Anti-VOX level, VOX won't key. Set the level with
-  the RX-level bar: put the marker **just above** where the bar sits when
-  the radio is receiving voice. On headphones you can leave Anti-VOX off.
+- **Anti-VOX** (toggle + strength, default ON / −15 dB) — stops a received
+  station from keying you through the mic. Your voice has to be louder than
+  what your speakers may put into the mic. With the speakers turned down it
+  does nothing, and you can always talk over a loud station. Raise the
+  strength if a station keys you, lower it if your voice doesn't. It cannot
+  see the volume knob on the speakers themselves, so set it again if you
+  change that. On headphones you can leave Anti-VOX off.
+
+### Good to know
+
+- VOX works on every radio, with the radio's mic, Line In or a PC mic (VAC).
+  It does not work in CW or the digital modes, or with audio from a TCI
+  program.
+- After you release MOX or a foot switch, or if a key is cut off, VOX waits
+  until you pause before it keys again.
+- If the TX timeout or SWR protection ends a VOX transmission, Lyra switches
+  VOX off. Fix the cause, then click the **VOX** button again.
+- The first words can be clipped, because VOX has to hear you first. If you
+  use a **mic hold** on the TX tab, that time is silent as well.
 
 ### Quick setup
 
-1. Untick Anti-VOX for a moment (or use headphones) and watch the
-   **Mic level** bar while speaking normally.
-2. Set **Threshold** a few dB below your speech peaks, above the silent
-   noise floor.
-3. Talk a normal sentence: if VOX drops between words, raise **Hang
-   time**; if stray desk noise keys you, raise **Threshold** or **Open
-   delay**.
-4. On open speakers, turn **Anti-VOX** on and set its level just above
-   where the **RX level** bar sits on received voice.
-5. Arm the **VOX** button and go — the button lamp shows armed (green)
-   and keying (red) at a glance.
+1. Pick a voice mode and leave VOX off while you set it up.
+2. **Cyan marker:** turn the speakers down and talk normally. Set
+   **Threshold** so the cyan marker sits a little below your voice peaks,
+   but above where the **Mic level** bar rests when you are quiet.
+3. **Orange marker:** play a station at your normal volume and stay quiet.
+   Raise **Anti-VOX strength** until the orange marker sits a little above
+   the bar.
+4. Turn **VOX** on. The station should not key you, and talking over it
+   should. If your voice does not key, lower the strength a few dB. The
+   button shows green when armed and red while it keys.
+5. If the start of words is cut, lower **Open delay**. If it drops between
+   words, raise **Hang time**.
 
 All settings persist across sessions.
 

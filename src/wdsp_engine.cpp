@@ -5767,33 +5767,13 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     }
 
     // Instant replay — what the speakers get from here on: the live audio, or
-    // an earlier stretch of it.  Only the output loop and the anti-VOX level
-    // use `heard`; every tee below keeps the live `audio`.
+    // an earlier stretch of it.  Only the output loop uses `heard`; every
+    // tee below keeps the live `audio`.
     const double *heard = replay_.process(
         audio, nframes,
         replayTx_.load(std::memory_order_relaxed)
             || txMuted_.load(std::memory_order_relaxed),
         std::pow(10.0, afGainDb_.load(std::memory_order_relaxed) / 20.0));
-
-    // #91 VOX anti-VOX — running RMS of the RX audio the operator HEARS
-    // (post-EQ, mono-dup: audio[2*f] is the L==R sample).  A studio-
-    // monitor setup can spill this into the mic; the VOX gate reads this
-    // level (WdspEngine::voxRxAudioRmsLin) to suppress opening on it.
-    // EWMA ~40 ms (α=0.2 per block); single writer (this audio thread) →
-    // atomic for the Qt-main VOX poll's provider pull.  One cheap pass,
-    // negligible vs the DSP already run; always computed so the level is
-    // live the instant VOX is enabled.
-    if (nframes > 0) {
-        double sumsq = 0.0;
-        for (int f = 0; f < nframes; ++f) {
-            const double s = heard[2 * f];
-            sumsq += s * s;
-        }
-        const double rms  = std::sqrt(sumsq / nframes);
-        const double prev = voxRxRmsLin_.load(std::memory_order_relaxed);
-        voxRxRmsLin_.store(prev + 0.2 * (rms - prev),
-                           std::memory_order_relaxed);
-    }
 
     // #90 TX monitor — drain the post-rack tap ONCE per block into monScratch_
     // (mono), shared by Route 1 (HL2 jack, in the output loop below) and
@@ -6021,6 +6001,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         monRoute_.load(std::memory_order_relaxed));
     const bool monHere  = monActive && monRoute == MonRoute::Same;
     const bool monApart = monActive && !monHere;
+    double sumL = 0.0, sumR = 0.0;   // anti-VOX, see below
     for (int f = 0; f < nframes; ++f) {
         double l, r;
         if (monHere) {
@@ -6054,6 +6035,8 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         }
         l = std::clamp(l, -1.0, 1.0);
         r = std::clamp(r, -1.0, 1.0);
+        sumL += l * l;
+        sumR += r * r;
         // Processed RX-audio doubles for the verbatim OutBound(0) tee
         // (P4.b); pcm16_ still feeds the PC sound-card ring.
         lrWire_[static_cast<size_t>(2 * f + 0)] = l;
@@ -6062,6 +6045,15 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
             static_cast<qint16>(l * 32767.0);
         pcm16_[static_cast<size_t>(2 * f + 1)] =
             static_cast<qint16>(r * 32767.0);
+    }
+    // Anti-VOX: the level that leaves for the speakers, AFTER volume, mute
+    // and balance (the louder side).  Before volume it is useless: the AGC
+    // brings an empty band up to nearly full scale.
+    if (nframes > 0) {
+        const double rms  = std::sqrt(std::max(sumL, sumR) / nframes);
+        const double prev = voxRxRmsLin_.load(std::memory_order_relaxed);
+        voxRxRmsLin_.store(prev + 0.2 * (rms - prev),
+                           std::memory_order_relaxed);
     }
     // P2 radio: output 0 is its own headphone / speaker stream.
     if (hl2Out_) {

@@ -376,6 +376,8 @@ qt_add_executable(lyra
     # delay + hang + anti-VOX); HL2Stream owns the taps + PttSource::Vox.
     src/tx/VoxDetector.h
     src/tx/VoxDetector.cpp
+    src/tx/VoxKeyGate.h
+    src/tx/MicLevelMeter.h
     src/tx/ClipRecorderPlayer.h
     src/tx/ClipRecorderPlayer.cpp
     src/tx/WavIo.h
@@ -1429,6 +1431,13 @@ add_executable(test_monitor_filter EXCLUDE_FROM_ALL scratch/test_monitor_filter.
 target_include_directories(test_monitor_filter PRIVATE src)
 if(MSVC)
     target_compile_options(test_monitor_filter PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+add_executable(test_vox EXCLUDE_FROM_ALL scratch/test_vox_detector.cpp
+    src/tx/VoxDetector.cpp src/tx/VoxDetector.h src/tx/VoxKeyGate.h
+    src/tx/MicLevelMeter.h)
+target_include_directories(test_vox PRIVATE src)
+if(MSVC)
+    target_compile_options(test_vox PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 add_executable(test_tx_audio_tap EXCLUDE_FROM_ALL scratch/test_tx_audio_tap.cpp
     src/dsp/TxAudioTap.h)

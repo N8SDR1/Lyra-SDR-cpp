@@ -85,6 +85,8 @@
 #include "wire/CMaster.h"
 #include "wire/Router.h"      // create_router/destroy_router (reference: via cmcomm.h)
 #include "wire/wdspcalls.h"   // the operator-approved wdsp.dll linkage seam
+#include "tx/MicLevelMeter.h" // VOX level (read-only)
+#include "wire/P2TxCmaster.h" // p2TxMicHeld
 #include "wire/TxGain.h"      // create_txgain/destroy_txgain/xtxgain (TX power gain block)
 
 namespace lyra::wire {
@@ -449,6 +451,14 @@ void xcmaster (int stream)
 			else
 				memset (pcm->in[stream], 0, pcm->xcm_insize[stream] * sizeof (complex));
 		}
+		// VOX level (Lyra-native, read-only): the mic the operator chose.
+		// Audio from a TCI program never counts as speech.
+		if (_InterlockedAnd (&pcm->xmtr[tx].use_tci_audio, 1))
+			lyra::tx::voxMicLevel().feedSilence();
+		else if (!_InterlockedAnd (&pcm->xmtr[tx].use_vac_audio, 1) && p2TxMicHeld())
+			lyra::tx::voxMicLevel().hold();
+		else
+			lyra::tx::voxMicLevel().feed(reinterpret_cast<const double *>(pcm->in[stream]), pcm->xcm_insize[stream]);
 		// DEFERRED [pipe unported — diagnostic tap]:
 		//   xpipe (stream, 0, pcm->in);
 		// DEFERRED [dexp/VOX v0.2.3]:
