@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57.2
+    VERSION 0.25.57.8
     DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -111,6 +111,8 @@ qt_add_executable(lyra
     src/wdsp_native.cpp
     src/wdsp_engine.h
     src/wdsp_engine.cpp
+    src/dsp/Diversity.h
+    src/dsp/Diversity.cpp
     src/wdsp_engine_rx2.cpp
     src/mic_source.h
     src/mic_source.cpp
@@ -458,6 +460,8 @@ qt_add_executable(lyra
     src/ps/PsCalcThread.cpp
     src/ps/PsFsm.h
     src/ps/PsFsm.cpp
+    src/testcopy.cpp
+    src/testcopy.h
     src/ps/DdcMap.h
     src/ps/DdcMap.cpp
     src/iqstft.h
@@ -727,6 +731,9 @@ target_include_directories(lyra PRIVATE src)
 # -DLYRA_APP_NAME=Lyra-cpp-ASIO so it reads and writes its own registry
 # key and app-data folders and never touches the normal Lyra settings.
 set(LYRA_APP_NAME "Lyra-cpp" CACHE STRING "Settings / app-data name")
+# The DSP engine DLLs to bundle. A test build can point this at another set.
+set(LYRA_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/_native" CACHE PATH
+    "Folder with wdsp.dll and its companions")
 target_compile_definitions(lyra PRIVATE
     LYRA_VERSION="${PROJECT_VERSION}"
     LYRA_VERSION_NAME="M56"
@@ -777,7 +784,7 @@ add_custom_command(TARGET lyra POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_FILE_DIR:lyra>/_native"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/_native"
+        "${LYRA_NATIVE_DIR}"
         "$<TARGET_FILE_DIR:lyra>/_native"
     COMMENT "Bundling WDSP DLLs into _native/"
     VERBATIM)
@@ -908,6 +915,16 @@ add_executable(test_tx_drive_split EXCLUDE_FROM_ALL
 target_include_directories(test_tx_drive_split PRIVATE src)
 if(MSVC)
     target_compile_options(test_tx_drive_split PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_testcopy EXCLUDE_FROM_ALL
+    scratch/test_testcopy.cpp
+    src/testcopy.cpp
+)
+target_include_directories(test_testcopy PRIVATE src)
+target_link_libraries(test_testcopy PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_testcopy PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 add_executable(test_ps_att_hunt EXCLUDE_FROM_ALL
@@ -1400,6 +1417,22 @@ target_link_libraries(test_divext PRIVATE Qt6::Core)
 set_target_properties(test_divext PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 if(MSVC)
     target_compile_options(test_divext PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Automatic diversity: Lyra's DivExt + AutoNull on the shipped wdsp.dll with
+# made-up signals.  No radio.
+add_executable(test_autonull EXCLUDE_FROM_ALL
+    scratch/test_autonull.cpp
+    src/dsp/Diversity.h
+    src/dsp/Diversity.cpp
+    src/wdsp_native.h
+    src/wdsp_native.cpp
+)
+target_include_directories(test_autonull PRIVATE src)
+target_link_libraries(test_autonull PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+set_target_properties(test_autonull PROPERTIES AUTOUIC OFF AUTORCC OFF)
+if(MSVC)
+    target_compile_options(test_autonull PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # #50 / #59 — native parametric EQ engine unit test (Lyra-native RBJ

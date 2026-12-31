@@ -153,6 +153,57 @@ int main(int argc, char **argv) {
                      rateAt(d100, 0) == 96 && rateAt(d100, 1) == 96,
                  "100D uses the same 0x01 overlay as Brick3");
 
+    // 7000DLE / 8000DLE / Anvelina: same layout as the Brick3, plus a second
+    // filter bank that has to follow the dial.
+    for (const char *key : {"ANAN-7000DLE", "ANAN-8000DLE", "ANVELINA-PRO3"}) {
+        const auto *mk2 = p2ProfileForModel(QString::fromLatin1(key));
+        ok &= expect(mk2 && mk2->adcCount == 2 && mk2->angeliaRxDdcSlots,
+                     "7000 class can run diversity");
+        P2Session m;
+        m.setProfile(mk2);
+        m.enablePrimaryRx(192);
+        m.setDdcFrequencyHz(0, 7200000);
+        m.setDdcFrequencyHz(1, 28400000);
+        m.setAdcAttenuation(0, 6);
+        m.setAdcAttenuation(1, 21);
+        const QByteArray d0 = m.diagnosticDdcSpecificPacket();
+        const QByteArray h0 = m.diagnosticHighPriorityPacket(false);
+        ok &= expect(maskOf(d0) == 0x0004 && m.rx1DdcIndex() == 2,
+                     "7000: normal receive is DDC2");
+        m.setDiversityArmed(true);
+        const QByteArray d = m.diagnosticDdcSpecificPacket();
+        const QByteArray h = m.diagnosticHighPriorityPacket(false);
+        ok &= expect(m.diversityOverlayLive() && maskOf(d) == 0x0001 &&
+                         static_cast<quint8>(d[1363]) == 0x02 && d[17] == 0 &&
+                         static_cast<quint8>(d[23]) == 1 &&
+                         rateAt(d, 0) == 192 && rateAt(d, 1) == 192,
+                     "7000: DDC0/ADC0 + DDC1/ADC1, enable 0x01, sync 0x02");
+        ok &= expect(sameWord(h, 9, 13), "7000: both halves on RX1's frequency");
+        ok &= expect(h.mid(1430, 2) == h.mid(1434, 2),
+                     "7000: second filter bank follows the first");
+        ok &= expect(h0.mid(1432, 4) == h.mid(1432, 4),
+                     "7000: main antenna and filters do not change");
+        ok &= expect(static_cast<quint8>(h[1442]) == 6 &&
+                         static_cast<quint8>(h[1443]) == 6,
+                     "7000: one attenuator step for both");
+        // The main receiver's input choice must not reach the RX2 jack:
+        // XVTR's bit 8 would ground it there.
+        for (P2RxInput in : {P2RxInput::Xvtr, P2RxInput::Ext1, P2RxInput::Bypass}) {
+            m.setRxInput(in);
+            const QByteArray hi = m.diagnosticHighPriorityPacket(false);
+            ok &= expect(hi.mid(1430, 2) == h.mid(1430, 2) &&
+                             hi.mid(1434, 2) != h.mid(1434, 2),
+                         "7000: RX2 jack stays connected for every main input");
+        }
+        m.setRxInput(P2RxInput::Trx);
+        m.diagnosticArmHealthyTx(true, true, 20);
+        ok &= expect(!m.diversityOverlayLive(), "7000: transmit drops it");
+        m.diagnosticArmHealthyTx(false, false, 0);
+        m.setDiversityArmed(false);
+        ok &= expect(m.diagnosticDdcSpecificPacket() == d0,
+                     "7000: off is exactly what it was before");
+    }
+
     if (!ok) {
         std::fprintf(stderr, "DIV overlay tests failed\n");
         return 1;

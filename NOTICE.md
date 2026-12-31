@@ -19,10 +19,16 @@ projects.
 
 Lyra-cpp links the pre-built WDSP DLL (`wdsp.dll`) and calls into
 it from native C++ via cffi-equivalent bindings.  The DLL is built
-from WDSP 2.11 with Warren Pratt's original copyright and license
+from WDSP 2.2.0 with Warren Pratt's original copyright and license
 preserved.  Lyra's modifications to the WDSP source are published as
-patches in `third_party/wdsp-patches/` (currently one: a runtime
-setter for the PureSignal deadlock threshold).
+patches in `third_party/wdsp-patches/` (this test copy: a runtime
+setter for the PureSignal deadlock threshold, and two raised limits for
+the low-level correction).
+
+The neural noise reduction models inside WDSP were trained with clean
+speech from the LibriSpeech ASR corpus, Copyright (C) 2014 Vassil
+Panayotov, licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).
 
 Source-level WDSP ports (where Lyra-cpp incorporates WDSP source
 directly rather than calling the DLL — e.g. parts of the

@@ -126,9 +126,12 @@ quint16 classicAlexRxWord(quint32 hz, P2RxInput input, bool hpfBypass) {
     quint16 w = 0;
     switch (input) {
         // DeskHPSDR alex.h: Bypass = K36 bit 11, not EXT2 bit 10.
+        // Bit 9 / 8 picks the jack; bit 11 is the relay that takes the
+        // receiver off the antenna and onto it. Without bit 11 the
+        // receiver stays on the ANT jack.
         case P2RxInput::Bypass: w |= 1u << 11; break;
-        case P2RxInput::Ext1:   w |= 1u << 9;  break;
-        case P2RxInput::Xvtr:   w |= 1u << 8;  break;
+        case P2RxInput::Ext1:   w |= (1u << 9) | (1u << 11); break;
+        case P2RxInput::Xvtr:   w |= (1u << 8) | (1u << 11); break;
         case P2RxInput::Trx:                         break;
     }
     if (hpfBypass || hz < 1'800'000u) return w | (1u << 12);
@@ -204,6 +207,8 @@ const P2HardwareProfile kBrick3Profile = {
     "BRICK3-SDR", "Brick3SDR", 3, 10, 2,
     &classicAlexRxWord, &saturnAlexTxWord,
     false, true, 0x01, true,  // on-air TX: keys like BrickSDR2 (no bench arm)
+    false,  // alex1TxImageInRx
+    true,   // rx2JackOnAdc2
 };
 
 // BrickSDR (Hermes-class P2) has NO Alex front end -- its onboard LPF
@@ -393,6 +398,12 @@ void P2Session::setDdcFrequencyHz(int ddc, quint32 hz) {
 
 bool P2Session::angeliaRxSlots() const {
     return profile_ && profile_->angeliaRxDdcSlots;
+}
+
+bool P2Session::rx1OnRx2Jack() const {
+    // Diversity uses both converters whatever the RX choice is.
+    return profile_ && profile_->rx2JackOnAdc2
+        && rxInput_ == P2RxInput::Ext1 && !diversityOverlayLive();
 }
 
 int P2Session::rx1DdcIndex() const {
@@ -714,7 +725,8 @@ QByteArray P2Session::buildDdcSpecificPacket() const {
         const quint16 rx1Rate = ddcRateKhz_[2] ? ddcRateKhz_[2]
                                 : (ddcRateKhz_[0] ? ddcRateKhz_[0]
                                                  : quint16{192});
-        writeDdcSlot(2, 0, rx1Rate);
+        // The one exception: the main receiver put on a Brick3's RX2 jack.
+        writeDdcSlot(2, rx1OnRx2Jack() ? 1 : 0, rx1Rate);
         if (ddcEnabled_[3]) {
             const quint16 rx2Rate = ddcRateKhz_[3] ? ddcRateKhz_[3]
                                                    : rx1Rate;
@@ -839,8 +851,13 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
         // then ORs in the Ext1 / ByPass route bits. Brick3 rear PS-A is
         // the coupler via ALEX_PS_BIT (bit 18) below. Do not collapse the
         // PS Ext1 route with MAP Ext1 (Brick3 silk RX2, Alex bit 9).
-        const P2RxInput analogIn =
-            isPureSignalLive() ? P2RxInput::Trx : rxInput_;
+        // Classic Alex boards also let go of the receive jack for the whole
+        // key, so its relay is never held over while transmitting.
+        // An RX2 jack that is wired to converter 2 has no relay to throw.
+        const bool dropInput = isPureSignalLive() ||
+            (profile_->rx2JackOnAdc2 && rxInput_ == P2RxInput::Ext1) ||
+            (transmit && profile_->alexRxWord == &classicAlexRxWord);
+        const P2RxInput analogIn = dropInput ? P2RxInput::Trx : rxInput_;
         const bool mkiiOrSaturn =
             profile_->alexRxWord == &orionMkiiAlexRxWord ||
             profile_->alexRxWord == &saturnAlexRxWord;
@@ -882,8 +899,11 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
             const quint32 rx2hz = diversityOverlayLive()
                 ? ddcFreqHz_[0]
                 : (subRx2Wanted_ ? ddcFreqHz_[1] : ddcFreqHz_[0]);
+            // Filters only: this converter is wired to the RX2 jack, and
+            // the main receiver's input choice does not apply. Its XVTR
+            // bit is this bank's "ground the RX2 jack" bit.
             const quint16 rx2w =
-                profile_->alexRxWord(rx2hz, analogIn, hpfBypass_);
+                profile_->alexRxWord(rx2hz, P2RxInput::Trx, hpfBypass_);
             pkt[1430] = static_cast<char>(rx2w >> 8);
             pkt[1431] = static_cast<char>(rx2w & 0xFF);
         }
@@ -906,7 +926,10 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
         // PureSignal coupler route. Forcing it on a normal key keeps the
         // PA at milliwatts while DeskHPSDR (same Brick3) puts ~15 W on
         // the dummy. PS already ORs bit 18 in the psArmed_ block below.
-        if (transmit && profile_->alexEnableBits != 0) {
+        // PA off: leave the relay open.  Brick3 and older Orion MkII firmware
+        // ignore the PA enable bit in [58], so this is what keeps RF off the
+        // antenna there.
+        if (transmit && tx.paEnabled && profile_->alexEnableBits != 0) {
             pkt[1432] = static_cast<char>(
                 static_cast<unsigned char>(pkt[1432]) | 0x08);
             pkt[1428] = pkt[1432];
@@ -922,12 +945,14 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
     // ONLY while transmitting (overrides the all-zero profile words above);
     // every byte returns to zero on unkey, so RX stays byte-identical.
     if (transmit && profile_ && profile_->fixedTxFrontEnd) {
+        if (tx.paEnabled) {          // PA off: relay stays open here too
         pkt[1402] = char{0x04};
         pkt[1428] = char{0x08};
         pkt[1429] = char{0x04};
         pkt[1430] = char{0x01};
         pkt[1432] = char{0x08};
         pkt[1433] = char{0x04};
+        }
         // DDC0 frequency word tracks the DUC while keyed so a cross-band
         // TX VFO still produces RF on radios whose TX path samples DDC0.
         // DDC0 stays disabled; only the phase word is overlaid.
@@ -953,11 +978,19 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
         pkt[1430] = static_cast<char>(
             static_cast<unsigned char>(pkt[1430]) | 0x01);
     }
-    const bool keyedWithPa = transmit && tx.paEnabled;
-    // HP ATT: DeskHPSDR PA→both 31, then PS overwrites ADC1 [1442] only.
-    pkt[1442] = static_cast<char>(overlayHpAdcAttByte(1, keyedWithPa));
-    pkt[1443] = static_cast<char>(overlayHpAdcAttByte(0, keyedWithPa));
+    // HP ATT: both 31 while keyed (PA on or off, the receivers need it
+    // either way), then PS overwrites ADC1 [1442] only.
+    pkt[1442] = static_cast<char>(overlayHpAdcAttByte(1, transmit));
+    pkt[1443] = static_cast<char>(overlayHpAdcAttByte(0, transmit));
     return pkt;
+}
+
+void P2Session::setRxInput(P2RxInput input) {
+    const bool was = rx1OnRx2Jack();
+    rxInput_ = input;
+    // Relay jacks ride the 100 ms packet; a change of converter needs its own.
+    if (open_ && was != rx1OnRx2Jack())
+        sendDdcSpecificToRadio(true);
 }
 
 void P2Session::setTrxAntenna(int ant) {
@@ -1111,30 +1144,30 @@ void P2Session::setRx2GroundOnTx(bool on) {
         applyTxControlNow();
 }
 
-quint8 P2Session::overlayAdcAttByte(int adcIndex, bool keyedWithPa) const {
+quint8 P2Session::overlayAdcAttByte(int adcIndex, bool keyed) const {
     // DUC-specific (DeskHPSDR transmit_specific [59]/[58]): PA both 31,
     // then PS writes transmitter->attenuation onto ADC0 ([59]).
     if (isPureSignalLive() && adcIndex == 0)
         return static_cast<quint8>(std::clamp(psFeedbackAttnDb_, 0, 31));
-    if (keyedWithPa && attOnTxEnabled_)
+    if (keyed && attOnTxEnabled_)
         return static_cast<quint8>(std::clamp(attOnTxDb_, 0, 31));
-    if (diversityOverlayLive() && adcIndex == 1 && !adcAttenuation_.empty())
-        return adcAttenuation_[0];
+    if ((diversityOverlayLive() || rx1OnRx2Jack()) && adcIndex == 1)
+        return adcAttenuation_[0];   // the main receiver's step
     if (adcIndex < 0 ||
         adcIndex >= static_cast<int>(adcAttenuation_.size()))
         return 0;
     return adcAttenuation_[static_cast<std::size_t>(adcIndex)];
 }
 
-quint8 P2Session::overlayHpAdcAttByte(int adcIndex, bool keyedWithPa) const {
+quint8 P2Session::overlayHpAdcAttByte(int adcIndex, bool keyed) const {
     // HP (DeskHPSDR high_priority [1442]/[1443]): PA both 31, then PS
     // writes transmitter->attenuation onto ADC1 ([1442]) only.
     if (isPureSignalLive() && adcIndex == 1)
         return static_cast<quint8>(std::clamp(psFeedbackAttnDb_, 0, 31));
-    if (keyedWithPa && attOnTxEnabled_)
+    if (keyed && attOnTxEnabled_)
         return static_cast<quint8>(std::clamp(attOnTxDb_, 0, 31));
-    if (diversityOverlayLive() && adcIndex == 1 && !adcAttenuation_.empty())
-        return adcAttenuation_[0];
+    if ((diversityOverlayLive() || rx1OnRx2Jack()) && adcIndex == 1)
+        return adcAttenuation_[0];   // the main receiver's step
     if (adcIndex < 0 ||
         adcIndex >= static_cast<int>(adcAttenuation_.size()))
         return 0;
@@ -1144,9 +1177,8 @@ quint8 P2Session::overlayHpAdcAttByte(int adcIndex, bool keyedWithPa) const {
 QByteArray P2Session::buildDucSpecificPacket() const {
     P2DucConfig cfg = ducConfig_;
     const auto tx = P2TxSafetyGate::evaluate(txIntent_, txSafety_);
-    const bool keyedWithPa = tx.transmit && tx.paEnabled;
-    const quint8 a0 = overlayAdcAttByte(0, keyedWithPa);
-    const quint8 a1 = overlayAdcAttByte(1, keyedWithPa);
+    const quint8 a0 = overlayAdcAttByte(0, tx.transmit);
+    const quint8 a1 = overlayAdcAttByte(1, tx.transmit);
     cfg.txAttenuationDb[0] = a0;
     cfg.txAttenuationDb[1] = a1;
     cfg.txAttenuationDb[2] = a0;
@@ -1196,11 +1228,10 @@ void P2Session::setTxOperatorArmed(bool armed) {
 }
 
 int P2Session::analogDriveByte_(const P2TxEffectiveState &tx) const {
-    // Analog HP [345] is the P2 DAC scale, independent of the PA-bias bit.
-    // Zeroing it whenever PA is off left a full-scale IQ carrier at ~0.9 W
-    // with Drive/Tune dead (Brick3). Send the operator byte on every keyed
-    // frame; [58] still gates PA bias.
-    if (!tx.transmit)
+    // Analog HP [345] is the P2 DAC scale.  With the PA off it is zero, and
+    // the T/R relay stays open: [58] alone does not stop the RF on a Brick3
+    // (12 W measured) or on older Orion MkII firmware.
+    if (!tx.transmit || (!tx.paEnabled && !driveWithoutPa_))
         return 0;
     int drive = static_cast<int>(tx.drive);
     if (wireDriveProvider_) {
@@ -1712,7 +1743,7 @@ void P2Session::onHpTick() {
         const auto eff = P2TxSafetyGate::evaluate(txIntent_, txSafety_);
         qInfo("[p2tx] keyed: drive byte=%d/255 (HP pkt[345])  DUC-IQ peak=%.3f "
               "(~1.0=full-scale)  pa=%d",
-              static_cast<int>(eff.drive),
+              analogDriveByte_(eff),
               lyra::wire::p2TxCmasterLastPeak(),
               eff.paEnabled ? 1 : 0);
     }

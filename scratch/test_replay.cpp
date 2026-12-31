@@ -3,6 +3,7 @@
 // which moment is being played.
 #include "dsp/InstantReplay.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -166,6 +167,35 @@ int main() {
         Bench b; b.run(1000);
         for (int i = 0; i < 4; ++i) b.r.press();
         b.block(); CHECK(near(b.behind(), 60));
+    }
+    {   // Switched off: nothing kept, live audio untouched; on again: starts afresh.
+        Bench b; b.run(40); b.r.press(); b.block(); CHECK(!b.live);
+        b.r.stop(); b.r.disable();
+        CHECK(!b.r.enabled()); CHECK(b.r.backSec() == 0); CHECK(b.r.copyMono(120).empty());
+        b.r.press(); b.run(2); CHECK(b.live); CHECK(b.r.copyMono(120).empty());
+        b.r.disable();                                  // twice is harmless
+        b.r.enable(R); CHECK(b.r.backSec() == 0); b.block(); CHECK(b.live);
+        b.run(20); b.r.press(); b.block(); CHECK(near(b.behind(), 15));
+        CHECK(b.r.copyMono(120).size() < 22u * R);
+    }
+    {   // Switched on and off again and again while audio runs.
+        InstantReplay r; r.enable(R);
+        std::atomic<bool> go{true}; std::atomic<long long> blocks{0}; std::atomic<int> bad{0};
+        std::thread w([&] {
+            std::vector<double> in(2 * N, 0.25);
+            while (go) {
+                const double *o = r.process(in.data(), N, false);
+                for (int i = 0; i < 2 * N; ++i) if (o[i] < 0.0 || o[i] > 0.25) { ++bad; break; }
+                ++blocks;
+            }
+        });
+        for (int i = 0; i < 150; ++i) {
+            r.press(); std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            r.disable(); std::this_thread::sleep_for(std::chrono::microseconds(300));
+            r.enable(R);
+        }
+        go = false; w.join();
+        CHECK(bad == 0); CHECK(blocks > 1000);
     }
     std::printf(fails ? "%d FAILED\n" : "ALL PASS\n", fails);
     return fails ? 1 : 0;

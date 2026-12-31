@@ -18,6 +18,7 @@
 #include "wdsp_engine.h"
 
 #include <utility>
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QSettings>
@@ -54,7 +55,8 @@ QString frontEndBandPrefix(const QString &rigId, const QString &band) {
 P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                        lyra::dsp::WdspEngine *engine, QObject *parent)
     : QObject(parent), stream_(stream), engine_(engine),
-      divExt_(std::make_unique<lyra::dsp::DivExt>()) {
+      divExt_(std::make_unique<lyra::dsp::DivExt>()),
+      autoNull_(std::make_unique<lyra::dsp::AutoNull>()) {
     // The operator picked an output on the Audio panel: remember it for
     // this radio.
     if (engine_)
@@ -187,7 +189,7 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 // ADC (open/floating) can sit in overflow while the
                 // listening ADC is quiet — Auto Step must not walk the
                 // pad on that.  Latch only the selected DDC's ADC.
-                const int adc = std::clamp(ddcAdc_, 0, 2);
+                const int adc = rx1Converter();
                 const quint8 selectedBit =
                     static_cast<quint8>(1u << adc);
                 if ((overflows & selectedBit) != 0) {
@@ -386,6 +388,24 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                         divPhaseDeg_.store(stream_->diversityPhaseDeg(),
                                            std::memory_order_relaxed);
                 });
+        // Auto diversity follows the filter, CTUN offset, mode and rate by
+        // looking five times a second; the buttons act at once.
+        divAutoTimer_.setInterval(200);
+        connect(&divAutoTimer_, &QTimer::timeout, this,
+                [this]() { syncAutoNull(); });
+        connect(stream_, &lyra::ipc::HL2Stream::diversityAutoChanged, this,
+                [this]() { syncAutoNull(); });
+        connect(stream_, &lyra::ipc::HL2Stream::diversityArmedChanged, this,
+                [this](bool) { syncAutoNull(); });
+        connect(stream_, &lyra::ipc::HL2Stream::diversityAcquireRequested,
+                this, [this]() { syncAutoNull(); autoNull_->acquire(); });
+        connect(stream_, &lyra::ipc::HL2Stream::diversityBandChanged, this,
+                [this]() { syncAutoNull(); autoNull_->restart(); });
+        if (QCoreApplication::instance())   // its thread lives in the DSP library: end it first
+            connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
+                divAutoTimer_.stop();
+                autoNull_->shutdown();
+            });
         connect(stream_, &lyra::ipc::HL2Stream::rx2FreqChanged, this,
                 [this]() { syncRx2Ddc(); });
         connect(stream_, &lyra::ipc::HL2Stream::splitEnabledChanged, this,
@@ -446,6 +466,10 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 [this](bool on) {
                     if (!open_ || !session_)
                         return;
+                    // The T/R relay follows the PA switch, so never move it
+                    // under power: changing the switch while keyed unkeys.
+                    if (stream_->moxActive())
+                        stream_->requestMox(false);
                     auto *s = session_;
                     QMetaObject::invokeMethod(s, [s, on]() {
                         s->setPaHold(on);
@@ -614,8 +638,11 @@ void P2RxBridge::syncTxIntentToSession(bool on) {
     const int drive = stream_
         ? std::min(stream_->txWireDriveByte(), capRaw) : 0;
     const bool pa = stream_ && stream_->paEnabled();
+    const bool lowLevel = stream_ && stream_->xvtrSlots()
+        && stream_->xvtrSlots()->disablePaForRf(stream_->txFreqHz());
     auto *s = session_;
-    QMetaObject::invokeMethod(s, [s, on, pa, drive, capRaw]() {
+    QMetaObject::invokeMethod(s, [s, on, pa, drive, capRaw, lowLevel]() {
+        s->setDriveWithoutPa(lowLevel);
         // Enforce the drive-limit structurally in the fail-closed gate,
         // not only in this pre-clamp, so it holds for any transmit path.
         s->setTxDriveCeiling(capRaw);
@@ -903,6 +930,45 @@ void P2RxBridge::pushDialToSession() {
     syncRx2Ddc();
 }
 
+int P2RxBridge::rx1Converter() const
+{
+    if (filterProfile_ && filterProfile_->rx2JackOnAdc2 &&
+        rxInput_ == static_cast<int>(P2RxInput::Ext1) &&
+        !(stream_ && stream_->diversityArmed()))
+        return 1;
+    return std::clamp(ddcAdc_, 0, 2);
+}
+
+void P2RxBridge::syncAutoNull()
+{
+    if (!stream_ || !engine_)
+        return;
+    lyra::dsp::AutoNull::Config c;
+    c.on = open_ && stream_->diversityCapable() && stream_->diversityArmed()
+        && stream_->diversityAuto();
+    c.mode = stream_->diversityAutoMode();
+    c.hold = stream_->diversityAutoHold();
+    c.rate = static_cast<int>(rateKhz_) * 1000;
+    c.lo = engine_->passbandLowHz();
+    c.hi = engine_->passbandHighHz();
+    c.shift = engine_->rxShiftHz();
+    c.nnrSlot = engine_->nnrSlotForMode();
+    autoNull_->apply(engine_->wdspNative(), c);
+    const int route = trxAntenna_ * 1000 + rxInput_ * 10 + (hpfBypass_ ? 1 : 0);
+    if (route != divAutoRoute_) {
+        if (divAutoRoute_ >= 0)
+            autoNull_->restart();
+        divAutoRoute_ = route;
+    }
+    if (c.on != divAutoTimer_.isActive()) {
+        if (c.on) divAutoTimer_.start();
+        else      divAutoTimer_.stop();
+    }
+    const auto st = autoNull_->status();
+    stream_->setDiversityAutoStatus(st.state, st.filterDb, st.gainDb,
+                                    st.phaseDeg, st.usable);
+}
+
 void P2RxBridge::syncRx2Ddc()
 {
     if (!open_ || !session_ || !stream_) return;
@@ -1090,7 +1156,7 @@ void P2RxBridge::onAutoStepTick() {
     }
     const bool ovBit = adcOverflowSeen_;
     adcOverflowSeen_ = false;
-    const int adc = std::clamp(ddcAdc_, 0, 2);
+    const int adc = rx1Converter();
     const int peak = (adc == 0) ? adc1Peak_ : adc2Peak_;
     // Firmware that fills ADC peak: require a near-clip sample so a
     // stuck overflow *bit* on a quiet ADC cannot walk ATT to 30.
@@ -1133,6 +1199,8 @@ void P2RxBridge::setRxInput(int input) {
     input = clampRxInput(input);
     if (input == rxInput_) return;
     rxInput_ = input;
+    qInfo("[ant] RX input %d (0 TRX, 1 bypass, 2 RX2/EXT1, 3 XVTR), ANT%d",
+          rxInput_, trxAntenna_);
     persistFrontEndValue(QStringLiteral("rxInput"), input);
     pushFrontEndToSession();
     emit frontEndChanged();
@@ -1539,6 +1607,8 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
         const bool familyOk = caps.diversityCapable
             || !prof.isValid()
             || prof.family == lyra::rig::RadioFamily::Unknown;
+        stream_->setDiversityAutoCapable(
+            engine_ && lyra::dsp::AutoNull::available(engine_->wdspNative()));
         stream_->setDiversityCapable(angeliaTwo && familyOk);
         stream_->setLineInCapable(caps.hasLineIn);
     }
@@ -1677,6 +1747,7 @@ void P2RxBridge::open(const QString &ip, const QString &mac,
     // (connected in the constructor).  See the open_/running_ split
     // in the header.
     pushDialToSession();   // refresh with RIT applied
+    syncAutoNull();
 }
 
 void P2RxBridge::applyAudioRoute(const QString &route) {
@@ -1716,6 +1787,8 @@ void P2RxBridge::close() {
     deactivateTxProducerSeam();
     open_    = false;
     running_ = false;
+    syncAutoNull();        // stops it and blanks the readout
+    autoNull_->shutdown();
     ip_.clear();
     rigId_.clear();
     hardwareModelKey_.clear();

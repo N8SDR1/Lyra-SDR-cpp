@@ -252,6 +252,32 @@ Rectangle {
             ToolTip.visible: overHover.hovered && Prefs.tooltipsEnabled
         }
 
+        Rectangle {
+            id: psNoteChip
+            readonly property bool stopped: Stream.psStoppedOverdrive
+            visible: stopped || Stream.psLevelLow
+            implicitHeight: 26
+            implicitWidth: psNoteTxt.implicitWidth + 16
+            radius: 4
+            color: stopped ? "#3a1210" : "#33280c"
+            border.color: stopped ? "#ff5a3c" : "#ffb347"
+            border.width: 2
+            HoverHandler { id: psNoteHover }
+            Label {
+                id: psNoteTxt
+                anchors.centerIn: parent
+                text: psNoteChip.stopped ? qsTr("PS OFF: OVER-DRIVE") : qsTr("RAISE LEVEL")
+                color: psNoteChip.stopped ? "#ff8a6c" : "#ffcf80"
+                font.bold: true
+                font.pixelSize: 12
+            }
+            ToolTip.text: psNoteChip.stopped
+                ? qsTr("PureSignal switched itself off: the amplifier was over-driven on three calibrations in a row. Reduce drive, then turn PureSignal on again.")
+                : qsTr("PureSignal cannot recalibrate because your audio does not quite reach the top of the drive range. Talk up a little, or raise the level.")
+            ToolTip.delay: 300
+            ToolTip.visible: psNoteHover.hovered && Prefs.tooltipsEnabled
+        }
+
         Button {
             id: resetBtn
             focusPolicy: Qt.NoFocus

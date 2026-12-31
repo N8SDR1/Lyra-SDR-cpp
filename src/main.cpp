@@ -17,7 +17,8 @@
 #include "mainwindow.h"
 #include "statusbus.h"
 #include "hid_vfo_wheel.h"
-#include "single_instance.h"   // one-instance guard (TCI-port / double-radio collision)
+#include "single_instance.h"
+#include "testcopy.h"   // one-instance guard (TCI-port / double-radio collision)
 // TX-rip Phase 1 (Q2): tci_mic_source.h / tx_dsp_worker.h removed —
 // the TX DSP subsystem is being rebuilt from empty files per
 // docs/TX_ARCHITECTURAL_MAPPING.md §10.3.  TX wiring below collapses
@@ -334,6 +335,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(QStringLiteral(LYRA_APP_NAME));
     QCoreApplication::setOrganizationDomain(
         QStringLiteral("github.com/N8SDR1/Lyra-SDR"));
+    lyra::testcopy::runOnFirstStart();
     // Capture qDebug/qWarning/etc into the in-app Log viewer + a rolling
     // app-data log file.  Release builds are GUI-subsystem (no console),
     // so this is the operator's window into diagnostics.  Install early —
@@ -1656,6 +1658,9 @@ int main(int argc, char *argv[])
             {
                 const int missing = lyra::wire::resolve_wdsp_calls();
                 if (missing == 0) {
+                    if (lyra::wire::GetWDSPVersion)
+                        qInfo("[wdspcalls] WDSP engine version %d",
+                              lyra::wire::GetWDSPVersion());
                     qInfo("[wdspcalls] ChannelMaster + PureSignal call "
                           "table fully resolved from wdsp.dll");
                 } else {

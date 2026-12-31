@@ -118,15 +118,21 @@ Rectangle {
 
         Rectangle {
             id: p2StateChip
+            // Keyed with Enable PA off: relays click, no real power.
+            readonly property bool paOff: P2Bridge.txTransmitting
+                                          && !P2Bridge.txPaEnabled
+                                          && !P2Bridge.txFaultLatched
             visible: P2Bridge.running
             Layout.preferredWidth: 92
             Layout.preferredHeight: 26
             radius: 4
             color: P2Bridge.txFaultLatched ? root.cMox
+                 : p2StateChip.paOff ? "#e08a1e"
                  : P2Bridge.txTransmitting ? root.cMox
                  : P2Bridge.txBenchArmed ? "#3a2a14"
                  : "#12252e"
             border.color: P2Bridge.txFaultLatched ? root.cMoxEdge
+                        : p2StateChip.paOff ? "#ffc46b"
                         : P2Bridge.txTransmitting ? root.cMoxEdge
                         : P2Bridge.txBenchArmed ? root.cOn
                         : root.cAccent
@@ -139,12 +145,14 @@ Rectangle {
                 elide: Text.ElideRight
                 clip: true
                 text: P2Bridge.txFaultLatched ? qsTr("P2 FAULT")
+                    : p2StateChip.paOff ? qsTr("PA OFF")
                     : P2Bridge.txTransmitting ? qsTr("P2 TX")
                     : !P2Bridge.txHardwareSupported ? qsTr("P2 RX ONLY")
                     : P2Bridge.txBenchArmed ? qsTr("P2 ARMED")
                     : P2Bridge.txTransportReady ? qsTr("P2 SAFE")
                     : qsTr("P2 PRIME")
-                color: (P2Bridge.txFaultLatched || P2Bridge.txTransmitting)
+                color: p2StateChip.paOff ? "#141414"
+                    : (P2Bridge.txFaultLatched || P2Bridge.txTransmitting)
                     ? "#ffffff"
                     : P2Bridge.txBenchArmed ? root.cOn : root.cAccent
                 font.bold: true
@@ -153,7 +161,10 @@ Rectangle {
             HoverHandler { id: p2StateHover }
             LyraHoverHelp {
                 title: qsTr("P2")
-                text: P2Bridge.txStatus
+                text: (p2StateChip.paOff
+                       ? qsTr("Enable PA is off, so there is no real power out. Turn it on in Settings > Hardware > Transmit.\n")
+                       : "")
+                      + P2Bridge.txStatus
                       + qsTr("\nDUC FIFO: %1 samples. Bench drive ceiling: %2%.")
                           .arg(P2Bridge.ducFifoSamples)
                           .arg(P2Bridge.txDriveLimitPercent)

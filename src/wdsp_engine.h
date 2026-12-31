@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include "dsp/Diversity.h"
 #include "wdsp_native.h"
 
 #include <QAudioDevice>
@@ -96,38 +97,6 @@ struct RxConfig {
     // 1 = fexchange0 blocks until the DSP thread has produced the next
     // output buffer.  Required for a steady cadence (§14.2).
     int    block      = 1;
-};
-
-// Host combiner for two converters on one carrier.  create_div leaves
-// the rotate at zero and output at 0, so ensure() sets output to "sum"
-// and the stored rotate before anything calls setRunning(true).
-// Defaults are 0 dB / 0°.  setMix is the operator control.
-class DivExt {
-public:
-    DivExt() = default;
-    ~DivExt();
-    DivExt(const DivExt &) = delete;
-    DivExt &operator=(const DivExt &) = delete;
-
-    bool ensure(WdspNative *wdsp);
-    // Path 0 stays identity.  Path 1 is amp = 10^(dB/20), angle in degrees.
-    // Safe before ensure(); the DLL call waits until the combiner is open.
-    void setMix(double gainDb, double phaseDeg);
-    void setRunning(bool on);
-    bool running() const { return running_; }
-    // s0/s1/out are interleaved I,Q doubles, 2*n each.
-    bool process(int n, double *s0, double *s1, double *out);
-
-private:
-    void applyRotate();
-
-    WdspNative *wdsp_ = nullptr;
-    double gainDb_ = 0.0;
-    double phaseDeg_ = 0.0;
-    double irot_[2]{1.0, 1.0};
-    double qrot_[2]{0.0, 0.0};
-    bool open_ = false;
-    bool running_ = false;
 };
 
 class WdspEngine : public QObject {
@@ -593,6 +562,10 @@ public:
     void replayPress();
     void replayStop();
     int  replayBackSec() const { return replayShown_; }   // 0 = live
+    // Keep the last two minutes at all (persisted, default on).  Off frees the
+    // memory and the replay controls do nothing.
+    void setReplayKept(bool on);
+    bool replayKept() const { return replayKept_; }
     // The last two minutes of receive audio, mono at outRate, AF gain out.
     std::vector<float> replayCopy() const {
         return replay_.copyMono(lyra::dsp::InstantReplay::kKeepSec);
@@ -894,6 +867,8 @@ public:
     // decomposition wires this in step 2, where the sign convention vs the
     // HL2 mirrored baseband is bench-verified before any caller exists.
     void setRxShiftHz(double hz);
+    double rxShiftHz() const { return rxShiftHz_; }
+    int  nnrSlotForMode() const { return nnrSlotFor(mode_); }
     int  markerOffsetHz() const;     // VFO − DDS (CW carrier convention)
     // Same VFO−DDS offset for an ARBITRARY mode — used when tuning to a CW
     // spot/VFO whose freq is the carrier (DDS = carrier − this).
@@ -1156,6 +1131,7 @@ signals:
     void passbandRx2Changed();
     void txMutedChanged();
     void replayChanged();
+    void replayKeptChanged(bool on);
     void autoMuteOnTxChanged();
     void rxResumeDelayMsChanged();
     void afGainChanged();
@@ -1504,6 +1480,7 @@ private:
     lyra::dsp::InstantReplay replay_;
     std::atomic<bool>   replayTx_{false};   // wire MOX or CW keying
     bool                replayArmed_ = false;
+    bool                replayKept_  = true;
     int                 replayShown_ = 0;
     int                 replayIdle_ = 0;
     QTimer              replayPoll_;        // runs only during a replay
@@ -1555,6 +1532,7 @@ private:
     double  filterLow_  = 100.0;
     double  passbandLowHz_  = 200.0;    // edges for the panadapter overlay
     double  passbandHighHz_ = 2400.0;
+    double  rxShiftHz_ = 0.0;           // CTUN offset last given to RX1
     // RX DSP operator state (main-thread only; restored from QSettings
     // in the ctor, pushed to WDSP on open + on each setter).  NR off by
     // default; Mode 3 (MMSE-LSA, WDSP default) + AEPF on + NPE OSMS

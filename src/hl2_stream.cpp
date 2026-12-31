@@ -316,6 +316,9 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     diversityPhaseDeg_ = std::clamp(
         QSettings().value(QStringLiteral("diversity/phase_deg"), 0.0).toDouble(),
         -180.0, 180.0);
+    divAuto_ = QSettings().value(QStringLiteral("diversity/auto"), false).toBool();
+    divAutoMode_ = std::clamp(
+        QSettings().value(QStringLiteral("diversity/autoMode"), 0).toInt(), 0, 2);
     // One pair per band.  The single pair saved before this existed
     // belongs to whatever band RX1 is on at this launch.  Later bands
     // with no saved pair come up at 0 dB / 0°.
@@ -435,6 +438,13 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
             peak = qs.value(QStringLiteral("tx/psHwPeak")).toDouble();
         psFsm_->setHwPeak(std::clamp(peak, 0.05, 1.0));
     }
+    // Queued: it comes from inside the PureSignal tick, and this stops it.
+    connect(psFsm_.get(), &lyra::ps::PsFsm::overdriveStop, this, [this]() {
+        if (!psArmed_) return;
+        setPsArmed(false);
+        psStoppedOverdrive_ = true;
+        emit psOverdrivenChanged(psOverdriven());
+    }, Qt::QueuedConnection);
     connect(psFsm_.get(), &lyra::ps::PsFsm::telemetryChanged, this, [this]() {
         emit psFeedbackLevelChanged(psFeedbackLevel());
         emit psAutoAttDbChanged(psAutoAttDb());
@@ -2582,6 +2592,8 @@ void HL2Stream::setDiversityArmed(bool on) {
     }
     diversityArmed_.store(on, std::memory_order_relaxed);
     QSettings().setValue(QStringLiteral("diversity/enabled"), on);
+    qInfo("[div] %s, %s, manual pair %.2f dB %.1f deg", on ? "on" : "off",
+          divAuto_ ? "auto" : "manual", diversityGainDb_, diversityPhaseDeg_);
     emit diversityArmedChanged(on);
     emit logLine(on ? QStringLiteral("Diversity on")
                     : QStringLiteral("Diversity off"));
@@ -2648,6 +2660,93 @@ void HL2Stream::syncDiversityToRxBand() {
         : 0.0;
     setDiversityGainDb(gain);
     setDiversityPhaseDeg(phase);
+    // What Auto held or learned belongs to the band just left.
+    setDiversityAutoHold(false);
+    emit diversityBandChanged();
+}
+
+void HL2Stream::setDiversityAutoCapable(bool on) {
+    if (divAutoCapable_ == on)
+        return;
+    divAutoCapable_ = on;
+    emit diversityAutoChanged();
+}
+
+void HL2Stream::setDiversityAuto(bool on) {
+    if (divAuto_ == on || (on && !divAutoCapable_))
+        return;
+    divAuto_ = on;
+    divAutoHold_ = false;
+    QSettings().setValue(QStringLiteral("diversity/auto"), on);
+    emit diversityAutoChanged();
+    qInfo("[div] %s", on ? "auto" : "manual");
+    emit logLine(on ? QStringLiteral("Diversity: automatic")
+                    : QStringLiteral("Diversity: manual"));
+}
+
+void HL2Stream::setDiversityAutoMode(int mode) {
+    mode = std::clamp(mode, 0, 2);
+    if (divAutoMode_ == mode)
+        return;
+    divAutoMode_ = mode;
+    divAutoHold_ = false;
+    QSettings().setValue(QStringLiteral("diversity/autoMode"), mode);
+    emit diversityAutoChanged();
+}
+
+void HL2Stream::setDiversityAutoHold(bool on) {
+    on = on && divAuto_;
+    if (divAutoHold_ == on)
+        return;
+    divAutoHold_ = on;
+    emit diversityAutoChanged();
+}
+
+void HL2Stream::acquireDiversityNull() {
+    if (!divAuto_)
+        return;
+    setDiversityAutoHold(false);
+    emit diversityAcquireRequested();
+}
+
+void HL2Stream::keepDiversityNull() {
+    if (!divAuto_ || !divAutoUsable_)
+        return;
+    // The pair first, so the mix goes straight from one to the other.
+    setDiversityGainDb(std::round(divAutoGainDb_ * 20.0) / 20.0);
+    setDiversityPhaseDeg(std::round(divAutoPhaseDeg_ * 10.0) / 10.0);
+    setDiversityAuto(false);
+}
+
+void HL2Stream::setDiversityAutoStatus(int state, double filterDb,
+                                       double gainDb, double phaseDeg,
+                                       bool usable) {
+    if (state == divAutoState_ && usable == divAutoUsable_
+        && std::abs(filterDb - divAutoFilterDb_) < 0.05
+        && std::abs(gainDb - divAutoGainDb_) < 0.01
+        && std::abs(phaseDeg - divAutoPhaseDeg_) < 0.05)
+        return;
+    // Log each change of state, and the numbers now and then while nulling.
+    static const char *const kName[] = {
+        "off", "listening", "nulling", "no common noise, main antenna only",
+        "held", "waiting for Acquire", "nulling, signal over the noise"};
+    const bool changed = state != divAutoState_ || usable != divAutoUsable_;
+    if (changed ? (!divLogClock_.isValid() || divLogClock_.elapsed() > 1000
+                   || state == 0)
+                : (state != divLogState_ ||
+                   (usable && divLogClock_.elapsed() > 15000))) {
+        divLogClock_.start();
+        divLogState_ = state;
+        qInfo("[div] auto mode %d: %s; gain %.1f dB, phase %.0f deg, "
+              "filter %.1f dB", divAutoMode_,
+              kName[std::clamp(state, 0, 6)], gainDb, phaseDeg, filterDb);
+    }
+    divAutoState_ = state;
+    divAutoFilterDb_ = filterDb;
+    divAutoGainDb_ = gainDb;
+    divAutoPhaseDeg_ = phaseDeg;
+    divAutoUsable_ = usable;
+    emit diversityAutoStatusChanged();
 }
 
 void HL2Stream::setDualAdc(bool on) {
@@ -4032,6 +4131,10 @@ void HL2Stream::setPsArmed(bool on) {
         on = false;
     if (psArmed_ == on) return;
     psArmed_ = on;
+    if (on && psStoppedOverdrive_) {
+        psStoppedOverdrive_ = false;
+        emit psOverdrivenChanged(psOverdriven());
+    }
     if (!lyra::deskApplyQuiet())
         QSettings().setValue(QStringLiteral("tx/psArmed"), on);
     emit psArmedChanged(on);
@@ -4172,6 +4275,11 @@ int HL2Stream::psFsmState() const {
 bool HL2Stream::psCorrecting() const {
     if (deskPs_) return deskPsCorr_;
     return psFsm_ && psFsm_->correcting();
+}
+
+bool HL2Stream::psLevelLow() const {
+    if (deskPs_) return false;
+    return psFsm_ && psFsm_->levelLow();
 }
 
 bool HL2Stream::psOverdriven() const {

@@ -1,0 +1,102 @@
+LYRA WDSP 2.2 TEST - READ ME FIRST
+
+This is a test copy of Lyra with the new WDSP 2.2.0 engine and its
+new PureSignal. It installs next to your normal Lyra and does not change it.
+
+
+BEFORE YOU START
+
+- Close your normal Lyra first. Only one Lyra can run at a time. If the
+  normal one is open, starting the test copy just brings that one to the front.
+- The first start takes several minutes while it optimizes FFT plans. This
+  happens once.
+- The first start brings over your normal Lyra settings. After that, the two
+  keep separate settings.
+- It does not connect by itself: press Start.
+- PureSignal starts OFF. Check your drive and power settings first.
+- The title bar shows [Lyra-WDSP22-Test], so you can tell them apart.
+
+
+THE TEST
+
+Use a dummy load first. Then use the same band, antenna, amp, drive and mic
+settings in both copies, a few minutes apart.
+
+ 1. Normal Lyra: PureSignal on, a two-tone test, then talk for 2 minutes.
+    Note the FB number and whether it stays steady.
+ 2. Close it, open the test copy, and do exactly the same.
+ 3. Compare:
+    - How fast does PureSignal lock?
+    - Does it stay locked while you talk?
+    - Is the FB number steadier or jumpier?
+    - Does your signal look cleaner? Ask someone with a panadapter.
+ 4. Then listen and transmit as you normally do: NR, notch, NB, AGC, SSB, CW,
+    AM or FM. Does anything sound different?
+ 5. Noise reduction changed too, so please compare:
+    - NNR on an AM station: is the low end of the voice fuller and steadier?
+    - NR2: is the voice clearer? It is about 1 dB quieter than before.
+    - NB and SNB: does clean speech sound untouched?
+    - NR or notch in FM: turning it on should no longer make it louder.
+
+
+NEW MESSAGES ON THE PURESIGNAL PANEL
+
+- RAISE LEVEL: your audio does not quite reach the level PureSignal needs.
+- OVER-DRIVE: the amplifier is over-driven. Reduce drive.
+- PS OFF: OVER-DRIVE: that happened three times in a row, so PureSignal
+  switched itself off. Reduce drive and turn it on again.
+
+
+NEW IN 0.25.57.8
+
+- If you transmit with Enable PA off, the P2 box on the TX panel turns orange
+  and says PA OFF, and a message says where to turn it on.
+- Replay can be switched off: Settings > Recording > "Keep the last 2 minutes
+  for Replay". Nothing is kept then and the memory is freed.
+- Lower CPU use while the Diversity panel is open: its stars no longer move.
+
+
+NEW IN 0.25.57.7
+
+- Brick3SDR: choosing RX2 as the RX input now really puts the main receiver
+  on the RX2 jack. Before, it stayed on ANT.
+- ANAN-10 to 200D: choosing Ext1 or XVTR now also switches the relay for that
+  jack. Not tried on those radios yet, so please say whether it works.
+
+
+NEW IN 0.25.57.4
+
+- AUTO in the DIV panel (Brick3SDR, ANAN-100D / 200D, 7000DLE / 8000DLE and
+  Anvelina-Pro3). It finds the gain and phase that cancel noise both antennas
+  hear. Put a second receive antenna on the jack marked RX2 (not Ext1), leave the
+  RX input on TRX, press DIV, ON, AUTO, and start with Wideband. Receive only. So far tried on one Brick3SDR, so
+  please say whether you hear the station better, not only what the number says.
+- PureSignal timing, in Settings > Hardware > Transmit: MOX wait, CAL wait and
+  Amp delay. Leave them alone unless PureSignal has trouble. Default puts them
+  back.
+- If you had the first test copy, install this one over it. It keeps your
+  settings.
+
+
+KNOWN IN WDSP 2.2.0
+
+- The auto notch (ANF) and LMS noise reduction can misbehave with the
+  Low Latency receive filters. If they do, try the other filter type.
+
+
+PLEASE REPORT
+
+- Your radio, amp, band and drive in percent.
+- Which copy did better, and what you saw.
+- If something went wrong: Help > Show Log... > Save, and send that file.
+
+
+REMOVING IT
+
+Windows Settings > Apps > Lyra WDSP 2.2 Test > Uninstall. Your normal Lyra
+stays as it is.
+
+Lyra and WDSP are free software under the GPL v3. The source code for this
+test copy is in the Lyra-WDSP22-Test-Source zip, next to this download on
+GitHub: https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/wdsp22-beta-1
+Reports are welcome in the Lyra Discord channel or on GitHub Issues.

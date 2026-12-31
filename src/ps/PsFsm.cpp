@@ -24,6 +24,10 @@ constexpr int kTicksPerSec = 1000 / kTickMs;
 std::atomic<bool> g_diagLog{false};
 std::atomic<double> g_holdThreshold{0.04};
 std::atomic<bool> g_overdriveWarn{true};
+std::atomic<double> g_moxWait{PsTuning{}.moxWaitS};
+std::atomic<double> g_calWait{PsTuning{}.calWaitS};
+std::atomic<int>    g_ampDelayNs{PsTuning{}.ampDelayNs};
+std::atomic<double> g_appliedDelayNs{std::nan("")};
 constexpr int kOverdriveHoldTicks = 5 * kTicksPerSec;
 
 double clampHold(double f) {
@@ -54,6 +58,18 @@ PsFsm::PsFsm(QObject *parent) : QObject(parent) {
         QStringLiteral("ps/holdThreshold"), 0.04).toDouble()));
     g_overdriveWarn.store(QSettings().value(
         QStringLiteral("ps/overdriveWarning"), true).toBool());
+    {
+        const QSettings s;
+        const PsTuning d;
+        PsTuning t;
+        t.moxWaitS = s.value(QStringLiteral("ps/moxWait"), d.moxWaitS).toDouble();
+        t.calWaitS = s.value(QStringLiteral("ps/calWait"), d.calWaitS).toDouble();
+        t.ampDelayNs = s.value(QStringLiteral("ps/ampDelayNs"), d.ampDelayNs).toInt();
+        t = clampPsTuning(t);
+        g_moxWait.store(t.moxWaitS);
+        g_calWait.store(t.calWaitS);
+        g_ampDelayNs.store(t.ampDelayNs);
+    }
     timer_.setInterval(kTickMs);
     connect(&timer_, &QTimer::timeout, this, &PsFsm::onTick);
     connect(&clearTimer_, &QTimer::timeout, this, &PsFsm::clearStep);
@@ -78,6 +94,44 @@ void PsFsm::setHoldThreshold(double frac) {
 }
 
 double PsFsm::holdThreshold() { return g_holdThreshold.load(); }
+
+PsTuning PsFsm::tuning() {
+    PsTuning t;
+    t.moxWaitS = g_moxWait.load();
+    t.calWaitS = g_calWait.load();
+    t.ampDelayNs = g_ampDelayNs.load();
+    return t;
+}
+
+double PsFsm::appliedDelayNs() { return g_appliedDelayNs.load(); }
+
+void PsFsm::setTuning(PsTuning t) {
+    t = clampPsTuning(t);
+    if (t == tuning()) return;
+    g_moxWait.store(t.moxWaitS);
+    g_calWait.store(t.calWaitS);
+    g_ampDelayNs.store(t.ampDelayNs);
+    QSettings s;
+    s.setValue(QStringLiteral("ps/moxWait"), t.moxWaitS);
+    s.setValue(QStringLiteral("ps/calWait"), t.calWaitS);
+    s.setValue(QStringLiteral("ps/ampDelayNs"), t.ampDelayNs);
+    // Not pushed here: the TX channel may not exist yet. The tick or the
+    // next arm does it.
+}
+
+void PsFsm::pushTuning() {
+    using namespace lyra::wire;
+    const PsTuning t = tuning();
+    if (SetPSMoxDelay) SetPSMoxDelay(kTxa, t.moxWaitS);
+    if (SetPSLoopDelay) SetPSLoopDelay(kTxa, t.calWaitS);
+    if (SetPSTXDelay)
+        g_appliedDelayNs.store(SetPSTXDelay(kTxa, t.ampDelayNs * 1e-9) * 1e9);
+    pushedTuning_ = t;
+    if (g_diagLog.load())
+        qWarning("[PS] timing: MOX wait %.1f s, CAL wait %.1f s, amp delay "
+                 "%d ns (applied %.0f)", t.moxWaitS, t.calWaitS, t.ampDelayNs,
+                 g_appliedDelayNs.load());
+}
 
 void PsFsm::setOverdriveWarningEnabled(bool on) {
     if (g_overdriveWarn.exchange(on) == on) return;
@@ -121,8 +175,10 @@ void PsFsm::writeLastAtt() {
 void PsFsm::setFeedbackRateHz(int hz) {
     if (hz <= 0) return;
     feedbackRateHz_ = hz;
-    if (armed_ && !detached_ && lyra::wire::SetPSFeedbackRate)
+    if (armed_ && !detached_ && lyra::wire::SetPSFeedbackRate) {
         lyra::wire::SetPSFeedbackRate(kTxa, feedbackRateHz_);
+        pushTuning();
+    }
 }
 
 void PsFsm::setArmed(bool on) {
@@ -295,11 +351,6 @@ void PsFsm::setPlotHeld(bool on) {
 void PsFsm::pushArm() {
     using namespace lyra::wire;
     if (SetPSHWPeak) SetPSHWPeak(kTxa, hwPeak_);
-    if (SetPSMoxDelay) SetPSMoxDelay(kTxa, 0.2);
-    // DeskHPSDR transmitter.c: SetPSTXDelay(id, 1e-9 * ps_ampdelay)
-    // with default 150 ns. Lyra never bound this — WDSP then uses 0.
-    if (SetPSTXDelay) SetPSTXDelay(kTxa, 150e-9);
-    if (SetPSLoopDelay) SetPSLoopDelay(kTxa, 0.0);
     // Desk sets 0.02 in tolerance mode 2. Engine default is 0.06,
     // which aborts LCOLLECT when the TX replica does not fill the
     // top bucket (Greg's still: D1 ~−18 dB vs SetPk 0.29).
@@ -315,11 +366,17 @@ void PsFsm::pushArm() {
                          : "0.06 (engine default, setter missing)");
     }
     if (SetPSFeedbackRate) SetPSFeedbackRate(kTxa, feedbackRateHz_);
+    // After the rate: setting the rate rebuilds the delay lines, and WDSP
+    // 2.11 loses a negative delay when it does.
+    pushTuning();
     beginClear();   // start from no correction; resumes when done
     timer_.start();
 }
 
 void PsFsm::pushDisarm() {
+    levelLowTicks_ = 0;
+    engineFlags_ = 0;
+    overdriveStop_.reset();
     timer_.stop();
     beginClear();   // off means off: also removes the learned correction
     correcting_ = false;
@@ -349,6 +406,7 @@ void PsFsm::pushDisarm() {
 void PsFsm::onTick() {
     if (detached_ || !armed_ || !lyra::wire::GetPSInfo) return;
     ++tickNo_;
+    if (pushedTuning_ != tuning()) pushTuning();
     int info[16] = {};
     lyra::wire::GetPSInfo(kTxa, info);
 
@@ -361,8 +419,32 @@ void PsFsm::onTick() {
     // so it can sit frozen after a drive or pad change. The live ratio
     // follows the coupler every tick; prefer it when it is valid.
     engineFb_ = info[4];
-    calAttempt_ = prevInfo5_ >= 0 && info[5] > prevInfo5_;
-    prevInfo5_ = info[5];
+    // info[5] counts calibrations that fitted, info[7] every one started.
+    // WDSP 2.11 raises info[5] even when its over-drive check then stops the
+    // correction; 2.2.0 makes that check first, so with feedback too hot
+    // info[5] never moves and the pad would never be raised.
+    // info[0] set means that attempt stopped before it measured the
+    // feedback, so info[4] is still the previous reading: do not use it.
+    const bool v220 = lyra::wire::wdsp_engine_version() >= 220;
+    const int tries = v220 ? info[7] : info[5];
+    calAttempt_ = prevTries_ >= 0 && tries > prevTries_
+                  && (!v220 || info[0] == 0);
+    prevTries_ = tries;
+    engineFlags_ = v220 ? info[6] : 0;
+    if (mox_ && (engineFlags_ & 4) && !(engineFlags_ & 2)) {
+        if (levelLowTicks_ < kLevelLowTicks) ++levelLowTicks_;
+    } else {
+        levelLowTicks_ = 0;
+    }
+    if (!mox_) {
+        overdriveStop_.reset();
+    } else if (v220 && calAttempt_
+               && overdriveStop_.attempt(engineFb_, engineFlags_)) {
+        qWarning("[PS] over-driven on %d calibrations in a row: switching "
+                 "PureSignal off  fb=%d att=%d maxTx=%.3f",
+                 OverdriveStop::kInARow, engineFb_, lastAttDb_, maxTx_);
+        emit overdriveStop();
+    }
     updateLiveFb(d.peakDdc0, d.peakDdc1, d.spr);
     if (lyra::wire::GetPSMaxTX)
         lyra::wire::GetPSMaxTX(kTxa, &maxTx_);
@@ -605,7 +687,8 @@ void PsFsm::tickAutoAtt(int fb) {
     if (!calAttempt_)
         return;
     const int efb = engineFb_;
-    if (!(efb > 181 || (efb <= 128 && lastAttDb_ > attMinDb_)))
+    if (!voicePadNeedsStep(efb, engineFlags_, lastAttDb_, attMinDb_,
+                           lyra::wire::wdsp_engine_version() >= 220))
         return;
     const bool hl2 = attMinDb_ < 0;
     double ddB;

@@ -167,6 +167,17 @@ class HL2Stream : public QObject {
     Q_PROPERTY(bool   diversityArmed READ diversityArmed WRITE setDiversityArmed NOTIFY diversityArmedChanged)
     Q_PROPERTY(double diversityGainDb READ diversityGainDb WRITE setDiversityGainDb NOTIFY diversityGainDbChanged)
     Q_PROPERTY(double diversityPhaseDeg READ diversityPhaseDeg WRITE setDiversityPhaseDeg NOTIFY diversityPhaseDegChanged)
+    // Automatic diversity.  The bridge runs it and reports back; State is
+    // lyra::dsp::AutoNull::State.
+    Q_PROPERTY(bool   diversityAutoCapable  READ diversityAutoCapable  NOTIFY diversityAutoChanged)
+    Q_PROPERTY(bool   diversityAuto         READ diversityAuto         WRITE setDiversityAuto     NOTIFY diversityAutoChanged)
+    Q_PROPERTY(int    diversityAutoMode     READ diversityAutoMode     WRITE setDiversityAutoMode NOTIFY diversityAutoChanged)
+    Q_PROPERTY(bool   diversityAutoHold     READ diversityAutoHold     WRITE setDiversityAutoHold NOTIFY diversityAutoChanged)
+    Q_PROPERTY(int    diversityAutoState    READ diversityAutoState    NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(double diversityAutoFilterDb READ diversityAutoFilterDb NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(double diversityAutoGainDb   READ diversityAutoGainDb   NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(double diversityAutoPhaseDeg READ diversityAutoPhaseDeg NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(bool   diversityAutoUsable   READ diversityAutoUsable   NOTIFY diversityAutoStatusChanged)
     Q_PROPERTY(quint32 rx2FreqHz  READ rx2FreqHz  WRITE setRx2FreqHz  NOTIFY rx2FreqChanged)
     Q_PROPERTY(int     focusedRx  READ focusedRx  WRITE setFocusedRx  NOTIFY focusedRxChanged)
     // RIT (RX incremental tuning) + XIT (TX incremental tuning) — signed
@@ -371,6 +382,8 @@ class HL2Stream : public QObject {
     Q_PROPERTY(int psFsmState READ psFsmState NOTIFY psFsmStateChanged)
     Q_PROPERTY(bool psCorrecting READ psCorrecting NOTIFY psCorrectingChanged)
     Q_PROPERTY(bool psOverdriven READ psOverdriven NOTIFY psOverdrivenChanged)
+    Q_PROPERTY(bool psLevelLow READ psLevelLow NOTIFY psOverdrivenChanged)
+    Q_PROPERTY(bool psStoppedOverdrive READ psStoppedOverdrive NOTIFY psOverdrivenChanged)
     Q_PROPERTY(int psCalCount READ psCalCount NOTIFY psCalCountChanged)
     Q_PROPERTY(int psDdc0Dbfs READ psDdc0Dbfs NOTIFY psDdc0DbfsChanged)
     Q_PROPERTY(int psDdc1Dbfs READ psDdc1Dbfs NOTIFY psDdc1DbfsChanged)
@@ -856,6 +869,18 @@ public:
     bool    diversityArmed()    const { return diversityArmed_.load(std::memory_order_relaxed); }
     double  diversityGainDb()   const { return diversityGainDb_; }
     double  diversityPhaseDeg() const { return diversityPhaseDeg_; }
+    bool    diversityAutoCapable()  const { return divAutoCapable_; }
+    bool    diversityAuto()         const { return divAuto_; }
+    int     diversityAutoMode()     const { return divAutoMode_; }
+    bool    diversityAutoHold()     const { return divAutoHold_; }
+    int     diversityAutoState()    const { return divAutoState_; }
+    double  diversityAutoFilterDb() const { return divAutoFilterDb_; }
+    double  diversityAutoGainDb()   const { return divAutoGainDb_; }
+    double  diversityAutoPhaseDeg() const { return divAutoPhaseDeg_; }
+    bool    diversityAutoUsable()   const { return divAutoUsable_; }
+    void    setDiversityAutoCapable(bool on);
+    void    setDiversityAutoStatus(int state, double filterDb, double gainDb,
+                                   double phaseDeg, bool usable);
     quint32 rx2FreqHz()         const { return rx2FreqHz_.load(std::memory_order_relaxed); }
     int     focusedRx()         const { return focusedRx_.load(std::memory_order_relaxed); }
     // Effective TX carrier the wire NCO is set to (0x02/0x08/0x0a).  Tracks
@@ -1108,6 +1133,9 @@ public:
     int     psFsmState() const;
     bool    psCorrecting() const;
     bool    psOverdriven() const;
+    bool    psLevelLow() const;
+    // PureSignal was switched off for over-drive; true until it is turned on.
+    bool    psStoppedOverdrive() const { return psStoppedOverdrive_ && !deskPs_; }
     int     psCalCount() const;
     int     psDdc0Dbfs() const;
     int     psDdc1Dbfs() const;
@@ -1386,6 +1414,13 @@ public slots:
     void setDiversityArmed(bool on);
     void setDiversityGainDb(double db);
     void setDiversityPhaseDeg(double deg);
+    void setDiversityAuto(bool on);
+    void setDiversityAutoMode(int mode);
+    void setDiversityAutoHold(bool on);
+    // Passband modes: learn the interference now.
+    void acquireDiversityNull();
+    // Copy what Auto found to the manual pair and go back to manual.
+    void keepDiversityNull();
     void refreshDualAdcFromSettings();
     void setRx2FreqHz(quint32 hz);
     void setFocusedRx(int rx);
@@ -1850,6 +1885,10 @@ signals:
     void diversityArmedChanged(bool on);
     void diversityGainDbChanged();
     void diversityPhaseDegChanged();
+    void diversityAutoChanged();
+    void diversityAutoStatusChanged();
+    void diversityAcquireRequested();
+    void diversityBandChanged();
     void rx2FreqChanged();
     void focusedRxChanged();
     void ritChanged();   // RIT enable and/or offset
@@ -2428,6 +2467,17 @@ private:
     std::atomic<bool>    diversityArmed_{false};
     double               diversityGainDb_{0.0};
     double               diversityPhaseDeg_{0.0};
+    bool                 divAutoCapable_{false};
+    bool                 divAuto_{false};
+    int                  divAutoMode_{0};
+    bool                 divAutoHold_{false};
+    int                  divAutoState_{0};
+    double               divAutoFilterDb_{0.0};
+    double               divAutoGainDb_{0.0};
+    double               divAutoPhaseDeg_{0.0};
+    bool                 divAutoUsable_{false};
+    QElapsedTimer        divLogClock_;
+    int                  divLogState_{-1};
     // Band the live pair belongs to.  A null on one band is the wrong
     // phase on the next (spacing versus wavelength), so each band keeps
     // its own pair.  Empty until the ctor names the restored RX1 band.
@@ -2552,6 +2602,7 @@ private:
     int                  psNoiseLevelDb_{0};
     bool                 psAttestation_{false};
     bool                 psArmed_{false};
+    bool psStoppedOverdrive_ = false;
     bool                 deskPs_{false};
     bool                 deskPsLive_{false};
     int                  deskPsFb_{0};

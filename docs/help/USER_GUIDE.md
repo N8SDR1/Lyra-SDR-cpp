@@ -38,6 +38,35 @@ Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
 is the previous public build. See
 [What's new in 0.25.57](#whats-new-in-02557).
 
+## What's new in the test version (0.25.57.8)
+
+This is the separate **Lyra WDSP 2.2 Test** copy, for testers. The public
+version, **v0.25.57**, does not have these yet.
+
+- **PA OFF warning** if you transmit on a Protocol 2 radio with Enable PA off.
+- **WDSP 2.2** with its new PureSignal, more messages and timing settings. See
+  [PureSignal](#puresignal).
+- **AUTO in the DIV panel** (radios with two receivers) finds the gain and
+  phase that cancel noise. See
+  [Auto](#auto-let-lyra-find-the-gain-and-phase).
+- **SWR Sweep** plots your antenna's SWR across a band. It transmits by
+  itself. See [SWR Sweep](#swr-sweep).
+- **Listen on a KiwiSDR** inside Lyra. See
+  [Web receivers](#web-receivers-kiwisdr--websdr).
+- **Send a recording on the air.** See
+  [Sending a recording on the air](#sending-a-recording-on-the-air).
+- **Audio Scope** shows your receive and transmit audio. See
+  [Audio Scope](#audio-scope).
+- **VOX** and the **voice keyer** work on every radio, also with a PC mic.
+- **Paddle in the radio's own key jack** on Protocol 2 radios, with the
+  radio's own sidetone. See
+  [CW operating](#cw-operating-paddle-keyboard-tci).
+- **Quick TX monitor** with no delay, **your own keyboard shortcuts**, and a
+  shorter top row with **Audio ▾** and **Tools ▾** menus.
+- **Replay can be switched off** in **Settings → Recording**.
+- **RX input:** RX2 on a Brick3SDR, and Ext1 / XVTR on an ANAN-10 to 200D,
+  now switch to that jack. The ANAN part has not been tried yet.
+
 ## What's new in 0.25.57
 
 - **Instant replay.** **↺ Replay** on the top row plays the last 15 seconds
@@ -896,8 +925,8 @@ monitor is louder on every radio.
 
 - **Diversity** mixes the two converters on one frequency. Confirmed on
   **Brick3SDR**; the same path is **ANAN-100D / 200D**. The **DIV** chip
-  opens the dock; **ON** arms the mix. Second RF is the **RX2 jack**
-  (Ext1), not ANT2. Each band keeps its own gain and phase. The mix
+  opens the dock; **ON** arms the mix. The second antenna goes on the
+  jack marked **RX2**, not ANT2. Each band keeps its own gain and phase. The mix
   drops while you transmit or while PureSignal is live. Not a second
   VFO — that is **SUB**. See [Diversity](#diversity).
 - **Band stack.** Each band chip stores three frequencies (corner digit
@@ -1201,6 +1230,7 @@ Dummy load first.
 
 ## Contents
 
+- [What's new in the test version](#whats-new-in-the-test-version-025578)
 - [What's new in 0.25.49](#whats-new-in-02549)
 - [What's new in 0.25.48](#whats-new-in-02548)
 - [What's new in 0.25.47](#whats-new-in-02547)
@@ -2343,8 +2373,9 @@ second VFO. **SUB** is the second VFO. They do not run together:
 pressing **ON** turns **SUB** off.
 
 HL2 and BrickSDR2 have one converter. The **DIV** chip stays hidden
-on those radios. It shows on **Brick3SDR** and on **ANAN-100D /
-200D**. Confirmed on Brick3SDR.
+on those radios. It shows on **Brick3SDR**, **ANAN-100D / 200D**,
+**ANAN-7000DLE / 8000DLE** and **Anvelina-Pro3**. Confirmed on Brick3SDR;
+nobody has reported on the others yet.
 
 ### Where it is
 
@@ -2356,9 +2387,16 @@ While the mix is armed the button reads **ON** and lights green.
 
 ### The second antenna
 
-Put the second antenna on the **RX2 jack**. On the MAP chips that
-jack is **Ext1**, not ANT2, and not the PureSignal coupler. RX1
-stays on the ANT jack you already selected.
+Put the second antenna on the jack marked **RX2**, not ANT2, and not the
+PureSignal coupler. That jack feeds the second converter directly, so there
+is nothing to select for it. On an ANAN, **Ext1**, **Ext2** and **XVTR** are
+extra inputs for the main receiver, not the second one.
+
+Leave the RX input on **TRX**, so the main receiver stays on its ANT jack.
+On a Brick3SDR the RX input also offers **RX2** (Ext1 in the MAP). That puts
+the main receiver on the second antenna by itself, which is a quick way to
+hear what that antenna hears. While DIV is on it makes no difference: DIV
+always mixes the ANT jack with the RX2 jack.
 
 ### Gain and phase
 
@@ -2374,6 +2412,37 @@ Each **band** keeps the last pair you used. Change bands and the
 dot moves back to that band's pair. A band you have never set starts
 at **0 dB / 0°**. The **ON / OFF** switch is global — it does not
 change when you change bands.
+
+### Auto: let Lyra find the gain and phase
+
+Needs WDSP 2.2, which is in the WDSP 2.2 test copy. Auto looks for noise
+that **both** antennas hear and sets gain and phase so it cancels. It keeps
+following if the noise changes.
+
+1. Press **ON**, then **AUTO**. The steppers grey out, and the dot shows
+   what Auto is using.
+2. Pick what it listens to:
+   - **Wideband**: the noise around your frequency, outside your filter.
+     Good for a noise that covers the band. Start here.
+   - **Passband**: what is inside your filter. Press **Acquire** while the
+     station you want is **quiet**. If you press it while the station is
+     talking, Auto learns to cancel the station.
+   - **Passband Auto**: the same, but a voice-trained network tells the
+     station from the noise, so there is nothing to press.
+3. Read the line underneath. **Nulling, -14 dB in your filter** means your
+   filter got 14 dB quieter. That counts the station too, so go by how well
+   you hear the station, not by the number alone. **No common noise** means
+   the antennas share nothing to cancel, and you hear the main antenna only.
+   The dot then sits grey in the centre.
+
+**Hold** freezes the numbers it has. **Copy to manual** puts them in Gain
+and Phase for this band and switches Auto off, so you can trim by hand.
+Changing band or antenna makes Auto start over.
+
+Auto cancels noise that comes from one direction, such as a neighbour's
+power supply. It cannot cancel noise that comes from everywhere at once, and
+a station in the same direction as the noise gets weaker too. The second
+antenna has to hear the noise well.
 
 ### While you transmit
 
@@ -2506,7 +2575,8 @@ Quick band switching, in four rows:
 
   **Diversity** is the phase/gain mix of both converters on one
   frequency. It is not SUB, not MAP, and not the Settings ADC combo.
-  The second antenna is the **RX2** chip (Ext1). See
+  The second antenna goes on the jack marked **RX2**; leave the RX
+  choice above on **TRX**. See
   [Diversity](#diversity). Brick2 and HL2 have one ADC and do not
   show the DIV chip.
 
@@ -3612,6 +3682,11 @@ external watt-meter / bias-tune an external amp.
 > RF** (the gateware PA bias never engages). This is the safe state
 > for first-time bench work — leave PA off until you're confident
 > in your Drive setting, fade defaults, and amp configuration.
+>
+> If you transmit with it off, Lyra says so at the bottom of the window.
+> On Protocol 2 radios the **P2** box on the TX panel also turns orange and
+> reads **PA OFF**. "It keys, but there is no power" is nearly always this
+> setting. It is off by default and remembered for each radio.
 
 > **Foot switch / hand-mic PTT** — the HL2's hardware PTT-input pin
 > is supported via an opt-in checkbox in
@@ -3785,6 +3860,10 @@ chip or Lyra (same as Amp View and Diversity).
 - **OVER-DRIVE** chip — appears for a few seconds when PureSignal
   stops correcting because the amplifier is driven past what it can
   correct. Reduce drive. Can be turned off in Settings (below).
+- **RAISE LEVEL** (test version) — your audio does not quite reach the level
+  PureSignal needs. Raise mic gain or drive a little.
+- **PS OFF: OVER-DRIVE** (test version) — over-drive happened three times in a
+  row, so PureSignal switched itself off. Reduce drive, then turn it on again.
 - **Reset** — restart the calibrator. Use after a stuck state, not as
   a daily ritual. Engine chips (**st / cal / D0 / D1**) live on
   **Amp View**, not this strip. **D0/D1 both ~0** with drive up
@@ -3813,6 +3892,14 @@ chip or Lyra (same as Amp View and Diversity).
 
 - **PureSignal feedback input** — Internal coupler / Ext1 / ByPass /
   Ext2 (Protocol 2 only; Ext2 is for the Anvelina-Pro3). See *Feedback input* above.
+- **PureSignal timing** — three settings most stations never need to touch.
+  **MOX wait** (0.2 s) is the pause after key-down before PureSignal
+  measures; raise it if your amplifier is slow to switch. **CAL wait**
+  (0 s) is the pause between calibrations. **Amp delay** (150 ns) lines up
+  the transmitted signal with the feedback, and depends on the amplifier,
+  the sampler and the cables. Change it in small steps during a two-tone,
+  into a dummy load, and keep what gives the cleanest signal. **Default**
+  puts all three back.
 - **PureSignal correction hold** — how far into over-drive PureSignal
   keeps correcting before it stops and starts again.
   **Normal (engine standard)** stops as soon as the amplifier is
@@ -4154,6 +4241,11 @@ live. Your own transmissions are not kept, so 15 seconds back means 15
 seconds of receiving. Unless you save it, the audio is held in memory only
 (about 46 MB) and is gone when you close Lyra. If you listen through a VAC device, you will not
 hear the replay. The button is not shown on a remote desk.
+
+**Not using it?** Untick **Settings → Recording → Keep the last 2 minutes
+for Replay**. Lyra then keeps nothing, frees the memory and greys out both
+buttons. Normal recording still works. Tick it again and it starts keeping
+from that moment.
 
 These buttons can go on a MIDI controller, see
 [MIDI controllers](#midi-controllers). Instant replay comes from Lyra Glass

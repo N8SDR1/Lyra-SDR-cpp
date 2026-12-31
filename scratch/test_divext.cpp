@@ -161,9 +161,7 @@ void fill_paths(std::vector<double>& a, std::vector<double>& b) {
 void run_cases(const Api& api) {
     const int ver = api.GetWDSPVersion();
     std::printf("  GetWDSPVersion = %d\n", ver);
-    expect(ver == 210,
-           "GetWDSPVersion == 210 (if higher, bump WDSP as its own "
-           "commit before mixing it into diversity)");
+    expect(ver == 220, "GetWDSPVersion == 220 (this copy ships WDSP 2.2.0)");
 
     std::vector<double> a, b, out(2 * kN), want(2 * kN);
     fill_paths(a, b);
@@ -207,6 +205,13 @@ void run_cases(const Api& api) {
         api.SetEXTDIVRotate(id, kNr, ir, qr);
         api.SetEXTDIVOutput(id, kNr);
         api.SetEXTDIVRun(id, 1);
+        // 2.2 slides from the old rotate to the new one across one block:
+        // the last sample is already on target, the next block all of it.
+        api.xdivEXT(id, kN, ins, out.data());
+        host_mix(a.data(), b.data(), Rot{1.0, 0.0}, r1, want.data());
+        expect(close_to(out.data() + 2 * (kN - 1),
+                        want.data() + 2 * (kN - 1), 2),
+               "a new rotate is reached by the end of one block");
         api.xdivEXT(id, kN, ins, out.data());
         host_mix(a.data(), b.data(), Rot{1.0, 0.0}, r1, want.data());
     };

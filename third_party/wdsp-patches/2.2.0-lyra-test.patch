@@ -1,0 +1,76 @@
+--- src_stock/calcc.c	2026-12-23 09:04:13.791787800 -0500
++++ src_lim/calcc.c	2026-12-23 09:15:42.851456400 -0500
+@@ -206,6 +206,8 @@
+ 		CurveEMA      m_calavg_save, c_calavg_save, s_calavg_save;
+ 	} util;
+ 	HANDLE hCorrChangeExited;
++	// Lyra: runtime top-bucket deadlock threshold (default DEADLOCK_MIN_FRAC).
++	double deadlock_min_frac;
+ 	int corr_thread;
+ 	int capture_count;
+ 	double coll_xtop;					// TOP-BUCKET REACH, this collection:  largest |iqc input|
+@@ -257,7 +259,7 @@
+ #define PS_NF_ORDERING_MODE       NF_ORDER_BY_X         
+ #define PS_NF_SPEARMAN_THRESH     0.85             
+ #define PS_NF_MAG_PREFILT_XMIN    0.04                    
+-#define PS_NF_MAG_PREFILT_YMAX    1.8                     
++#define PS_NF_MAG_PREFILT_YMAX    4.0                     
+ #define PS_NF_PHS_PREFILT_XMIN    0.02                  
+ #define PS_NF_PHS_PREFILT_YMAX    0.0                         
+ 
+@@ -1129,6 +1131,7 @@
+ 	a->size = size;
+ 	a->rate = rate;
+ 	a->hw_scale = hw_scale;
++	a->deadlock_min_frac = DEADLOCK_MIN_FRAC;
+ 	a->ctrl.moxdelay = moxdelay;
+ 	a->ctrl.loopdelay = loopdelay;
+ 	a->mox = mox;
+@@ -1579,7 +1582,7 @@
+ 	}
+ 
+ 	{
+-		const double COLD_START_LEFT_MAX = 1.8;
++		const double COLD_START_LEFT_MAX = 4.0;
+ 		const double COLD_START_COS_MAX  = 1.1;
+ 		const double COLD_START_SIN_MAX  = 1.1;
+ 		NS_Spline* cold;
+@@ -1782,7 +1785,7 @@
+ 		CurveEMA m_try = a->m_calavg;
+ 		if (reseed && !hold) m_try.count = 0;
+ 		curve_ema_update(&m_try, a->m_spline);
+-		if (top_bucket_useful_frac(&m_try, a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < DEADLOCK_MIN_FRAC)
++		if (top_bucket_useful_frac(&m_try, a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < a->deadlock_min_frac)
+ 		{
+ 			a->binfo[6] |= 0b0010;
+ 			goto cleanup;
+@@ -2194,7 +2197,7 @@
+ 				else if (full)
+ 					a->ctrl.state = MOXCHECK;
+ 				else if (top_bucket_useful_frac(&a->m_calavg,
+-					a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < DEADLOCK_MIN_FRAC)
++					a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < a->deadlock_min_frac)
+ 				{
+ 					a->ctrl.state = LRESET;
+ 					a->info[6] |= 2;
+@@ -2468,6 +2471,20 @@
+ }
+ 
+ PORT
++void SetPSDeadlockMinFrac (int channel, double frac)
++{
++	// Lyra: entry point for the level reference. Clamped 0..1.
++	CALCC a;
++	if (!unit_open (channel, 1)) return;
++	if (!(frac >= 0.0)) frac = 0.0;
++	if (frac > 1.0) frac = 1.0;
++	EnterCriticalSection (&txa[channel].calcc.cs_update);
++	a = txa[channel].calcc.p;
++	a->deadlock_min_frac = frac;
++	LeaveCriticalSection (&txa[channel].calcc.cs_update);
++}
++
++PORT
+ void GetPSHWPeak (int channel, double* peak)
+ {
+ 	if (!unit_open (channel, 1)) return;

@@ -5539,6 +5539,96 @@ QWidget *SettingsDialog::buildHardwareTab() {
             psCol->addWidget(psFbRow);
             psCol->addWidget(psHoldRow);
             psCol->addWidget(psOver);
+            // Advanced timing. The defaults suit nearly every station.
+            {
+                using lyra::ps::PsFsm;
+                using lyra::ps::PsTuning;
+                auto *adv = new QWidget(psRow);
+                auto *al = new QHBoxLayout(adv);
+                al->setContentsMargins(0, 0, 0, 0);
+                al->addWidget(new QLabel(tr("PureSignal timing:"), adv));
+                auto spin = [adv, al](const QString &name, double lo, double hi,
+                                      const QString &tip) {
+                    auto *l = new QLabel(name, adv);
+                    l->setToolTip(tip);
+                    auto *s = new QDoubleSpinBox(adv);
+                    s->setRange(lo, hi);
+                    s->setDecimals(1);
+                    s->setSingleStep(0.1);
+                    s->setSuffix(QStringLiteral(" s"));
+                    s->setKeyboardTracking(false);
+                    s->setToolTip(tip);
+                    al->addWidget(l);
+                    al->addWidget(s);
+                    return s;
+                };
+                auto *mw = spin(tr("MOX wait"), lyra::ps::kPsMoxWaitMin,
+                                lyra::ps::kPsMoxWaitMax,
+                                tr("How long PureSignal waits after key-down "
+                                   "before it measures. Raise it if your "
+                                   "amplifier is slow to switch. "
+                                   "Default 0.2 s."));
+                auto *cw = spin(tr("CAL wait"), 0.0, lyra::ps::kPsCalWaitMax,
+                                tr("The pause between calibrations. 0 "
+                                   "follows changes fastest. Default 0 s."));
+                const QString dTip = tr(
+                    "Lines up the transmitted signal with the feedback. It "
+                    "depends on the amplifier, the sampler and the cables. "
+                    "Positive delays the transmitted side, negative the "
+                    "feedback. Change it in small steps during a two-tone "
+                    "and keep what gives the cleanest signal. "
+                    "Default 150 ns.");
+                auto *dl = new QLabel(tr("Amp delay"), adv);
+                dl->setToolTip(dTip);
+                auto *ds = new QSpinBox(adv);
+                ds->setRange(-lyra::ps::kPsDelayMaxNs, lyra::ps::kPsDelayMaxNs);
+                ds->setSingleStep(lyra::ps::kPsDelayStepNs);
+                ds->setSuffix(QStringLiteral(" ns"));
+                ds->setKeyboardTracking(false);
+                ds->setToolTip(dTip);
+                auto *used = new QLabel(adv);
+                used->setToolTip(tr("The delay the engine really uses. It "
+                                    "works in steps of 20 ns."));
+                auto *def = new QPushButton(tr("Default"), adv);
+                def->setAutoDefault(false);
+                al->addWidget(dl);
+                al->addWidget(ds);
+                al->addWidget(used);
+                al->addWidget(def);
+                al->addStretch(1);
+                auto show = [mw, cw, ds](const PsTuning &t) {
+                    const QSignalBlocker a(mw), b(cw), c(ds);
+                    mw->setValue(t.moxWaitS);
+                    cw->setValue(t.calWaitS);
+                    ds->setValue(t.ampDelayNs);
+                };
+                show(PsFsm::tuning());
+                auto save = [mw, cw, ds]() {
+                    PsTuning t;
+                    t.moxWaitS = mw->value();
+                    t.calWaitS = cw->value();
+                    t.ampDelayNs = ds->value();
+                    PsFsm::setTuning(t);
+                };
+                connect(mw, qOverload<double>(&QDoubleSpinBox::valueChanged), adv, save);
+                connect(cw, qOverload<double>(&QDoubleSpinBox::valueChanged), adv, save);
+                connect(ds, qOverload<int>(&QSpinBox::valueChanged), adv, save);
+                connect(def, &QPushButton::clicked, adv, [show]() {
+                    PsFsm::setTuning(PsTuning{});
+                    show(PsTuning{});
+                });
+                auto showUsed = [used]() {
+                    const double ns = PsFsm::appliedDelayNs();
+                    used->setText(std::isfinite(ns)
+                                      ? tr("(using %1)").arg(std::lround(ns))
+                                      : QString());
+                };
+                showUsed();
+                auto *tick = new QTimer(adv);
+                connect(tick, &QTimer::timeout, adv, showUsed);
+                tick->start(500);
+                psCol->addWidget(adv);
+            }
             psCol->addWidget(psLog);
             g->addWidget(psRow, 8, 0, 1, 2);
         }
@@ -11853,6 +11943,25 @@ QWidget *SettingsDialog::buildRecordingTab() {
                     trimSpin->setValue(db);
                 }
             });
+
+    // ── Instant replay ──────────────────────────────────────────────────
+    if (engine_) {
+        QGroupBox *repBox = new QGroupBox(tr("Instant replay"));
+        QVBoxLayout *rv = new QVBoxLayout(repBox);
+        QCheckBox *keep = new QCheckBox(tr("Keep the last 2 minutes for Replay"));
+        keep->setChecked(engine_->replayKept());
+        keep->setToolTip(tr(
+            "Replay and Save 2 min need Lyra to keep the last two minutes of "
+            "receive audio in memory, about 46 MB.  Untick this if you do not "
+            "use them: nothing is kept, the memory is freed and both buttons "
+            "are greyed out.  Normal recording is not affected."));
+        rv->addWidget(keep);
+        connect(keep, &QCheckBox::toggled, engine_,
+                &lyra::dsp::WdspEngine::setReplayKept);
+        connect(engine_, &lyra::dsp::WdspEngine::replayKeptChanged,
+                keep, &QCheckBox::setChecked);
+        outer->addWidget(repBox);
+    }
 
     // ── Auto-split & hard time limit ────────────────────────────────────
     QGroupBox *limitBox = new QGroupBox(tr("Auto-split & time limit"));

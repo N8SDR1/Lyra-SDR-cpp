@@ -409,6 +409,31 @@ bool WdspNative::resolveSymbols() {
     resolve(api_.SetEXTDIVNr,          "SetEXTDIVNr");
     resolve(api_.SetEXTDIVOutput,      "SetEXTDIVOutput");
     resolve(api_.SetEXTDIVRotate,      "SetEXTDIVRotate");
+    // Adaptive null (2.2+).  Optional, so a miss must not fail the load.
+    {
+        bool all = true;
+        const auto opt = [&](auto &fn, const char *name) {
+            FARPROC p = ::GetProcAddress(mod, name);
+            fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(p);
+            all = all && p;
+        };
+        opt(api_.create_anullEXT,       "create_anullEXT");
+        opt(api_.destroy_anullEXT,      "destroy_anullEXT");
+        opt(api_.flush_anullEXT,        "flush_anullEXT");
+        opt(api_.SetEXTANULLAcquire,    "SetEXTANULLAcquire");
+        opt(api_.SetEXTANULLRun,        "SetEXTANULLRun");
+        opt(api_.SetEXTANULLMode,       "SetEXTANULLMode");
+        opt(api_.SetEXTANULLHold,       "SetEXTANULLHold");
+        opt(api_.SetEXTANULLSamplerate, "SetEXTANULLSamplerate");
+        opt(api_.SetEXTANULLNNRModel,   "SetEXTANULLNNRModel");
+        opt(api_.SetEXTANULLPassband,   "SetEXTANULLPassband");
+        opt(api_.SetEXTANULLShift,      "SetEXTANULLShift");
+        opt(api_.GetEXTANULLWeights,    "GetEXTANULLWeights");
+        opt(api_.GetEXTANULLInfo,       "GetEXTANULLInfo");
+        opt(api_.SetEXTDIVAutoNull,     "SetEXTDIVAutoNull");
+        if (!all)
+            api_.SetEXTDIVAutoNull = nullptr;   // the one everybody checks
+    }
     resolve(api_.SetRXABiQuadRun,        "SetRXABiQuadRun");
     resolve(api_.SetRXABiQuadFreq,       "SetRXABiQuadFreq");
     resolve(api_.SetRXABiQuadBandwidth,  "SetRXABiQuadBandwidth");

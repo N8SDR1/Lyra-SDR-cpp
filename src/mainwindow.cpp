@@ -168,6 +168,7 @@
 #include <QApplication>
 #include <QDialog>
 #include <QSystemTrayIcon>
+#include <QWidgetAction>
 
 #include <memory>
 #include <utility>
@@ -2203,6 +2204,16 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         connect(st, &lyra::ipc::HL2Stream::rx2FreqChanged, this, [this, st]() {
             if (desk_ && desk_->attached()) desk_->sendRx2(st->rx2FreqHz());
         });
+        // Keyed with Enable PA off: the radio clicks but makes no real power,
+        // which looks like a dead radio.  Say so; transmit is not touched.
+        connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, this, [this, st](bool on) {
+            if (!on || st->paEnabled()) return;
+            if (!st->isRunning() && !(p2Bridge_ && p2Bridge_->isRunning())) return;
+            statusBar()->showMessage(
+                tr("Enable PA is off: no real power out. Turn it on in "
+                   "Settings > Hardware > Transmit."), 10000);
+            qWarning("[tx] keyed with Enable PA off, no real power out");
+        });
         connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, this, [this, st](bool on) {
             if (!desk_ || !desk_->attached() || !desk_->isHost()) return;
             if (!on) {
@@ -3978,9 +3989,28 @@ void MainWindow::showQrvPanel() {
 void MainWindow::saveReplay() {
     auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
     if (!eng || !recorder_) return;
+    if (!eng->replayKept()) {
+        statusBar()->showMessage(tr("Replay is switched off. Turn it on in "
+                                    "Settings > Recording."), 6000);
+        return;
+    }
     const qint64 f = stream_ ? stream_->property("rx1FreqHz").toLongLong() : 0;
     recorder_->saveClip(eng->replayCopy(), eng->audioOutRate(), f,
                         prefs_ ? prefs_->mode() : QString());
+}
+
+void MainWindow::updateReplayChips() {
+    auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+    const bool kept = eng && eng->replayKept();
+    const QString off = tr("Replay is switched off. Turn it on in Settings > "
+                           "Recording: \"Keep the last 2 minutes for Replay\".");
+    for (QAction *act : {replayAct_, replaySaveAct_}) {
+        auto *wa = qobject_cast<QWidgetAction *>(act);
+        QWidget *w = wa ? wa->defaultWidget() : nullptr;
+        if (!w) continue;
+        act->setEnabled(replayRunning_ && kept);
+        w->setToolTip(kept ? w->property("tipOn").toString() : off);
+    }
 }
 
 void MainWindow::togglePanel(const QString &name) {
@@ -4995,6 +5025,10 @@ void MainWindow::buildToolbar() {
                                 "nothing has to be recording."));
             save->setFocusPolicy(Qt::NoFocus);
             replaySaveAct_ = tb->addWidget(save);
+            play->setProperty("tipOn", play->toolTip());
+            save->setProperty("tipOn", save->toolTip());
+            connect(eng, &lyra::dsp::WdspEngine::replayKeptChanged, this,
+                    [this](bool) { updateReplayChips(); });
             connect(save, &QToolButton::clicked, this, &MainWindow::saveReplay);
             // The file is written: say so on the button itself for a while.
             if (recorder_) {
@@ -5483,7 +5517,9 @@ void MainWindow::buildToolbar() {
     // Quiet startup check ~5 s after launch (operator opt-out via the
     // update_check/check_on_startup setting), matching old Lyra.
     QSettings st2;
-    if (st2.value(QStringLiteral("update_check/check_on_startup"), true).toBool()) {
+    // A test copy never offers itself the normal Lyra as an update.
+    if (QCoreApplication::applicationName() == QLatin1String("Lyra-cpp")
+        && st2.value(QStringLiteral("update_check/check_on_startup"), true).toBool()) {
         QTimer::singleShot(5000, this, [this]() { checkForUpdates(false); });
     }
 }
@@ -6077,12 +6113,12 @@ void MainWindow::updateConnState() {
         eng->setReplayArmed(anyRunning && !deskRole);
     if (replayAct_) {
         replayAct_->setVisible(!deskRole);
-        replayAct_->setEnabled(anyRunning);
     }
     if (replaySaveAct_) {
         replaySaveAct_->setVisible(!deskRole);
-        replaySaveAct_->setEnabled(anyRunning);
     }
+    replayRunning_ = anyRunning;
+    updateReplayChips();
     if (deskRole) {
         if (QDockWidget *d = docks_.value(QStringLiteral("freqcal"))) {
             if (d->isVisible()) d->hide();

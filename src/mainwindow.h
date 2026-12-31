@@ -349,6 +349,7 @@ private:
     void openSettings();
     void showQrvPanel();
     void saveReplay();        // last two minutes of receive audio -> a recording
+    void updateReplayChips(); // greyed out while stopped or switched off
     void togglePanel(const QString &name);   // same as its top-row button
     void tuneQrvSpot(qint64 hz, const QString &mode);
     // Per-panel "?" badge targets (driven by the Help bridge).
@@ -392,6 +393,7 @@ private:
     QAction                        *replayAct_     = nullptr;  // Replay chip
     QAction                        *replaySaveAct_ = nullptr;  // Save 2 min chip
     QAction                        *replayStopAct_ = nullptr;  // shown while it plays
+    bool                            replayRunning_ = false;    // a radio is running
     QObject *wdsp_       = nullptr;
     QObject *wdspEngine_ = nullptr;
     Prefs   *prefs_      = nullptr;
