@@ -325,8 +325,8 @@ public:
     // on live telemetry.
     void diagnosticArmHealthyTx(bool transmit, bool pa, int drive);
 
-    // PA off normally means no drive either: some radios ignore the PA
-    // enable bit and would still put out full power.  A transverter slot
+    // PA off normally means no drive either: drive, relay
+    // and the PA enable bit go together (keep all three).  A transverter slot
     // that runs with the PA off is the exception: it needs the low-level
     // drive.  The T/R relay stays open with the PA off in both cases.
     void setDriveWithoutPa(bool on) { driveWithoutPa_ = on; }
