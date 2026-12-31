@@ -896,8 +896,8 @@ monitor is louder on every radio.
 
 - **Diversity** mixes the two converters on one frequency. Confirmed on
   **Brick3SDR**; the same path is **ANAN-100D / 200D**. The **DIV** chip
-  opens the dock; **ON** arms the mix. Second RF is the **RX2 jack**
-  (Ext1), not ANT2. Each band keeps its own gain and phase. The mix
+  opens the dock; **ON** arms the mix. The second antenna goes on the
+  jack marked **RX2**, not ANT2. Each band keeps its own gain and phase. The mix
   drops while you transmit or while PureSignal is live. Not a second
   VFO — that is **SUB**. See [Diversity](#diversity).
 - **Band stack.** Each band chip stores three frequencies (corner digit
@@ -2343,8 +2343,9 @@ second VFO. **SUB** is the second VFO. They do not run together:
 pressing **ON** turns **SUB** off.
 
 HL2 and BrickSDR2 have one converter. The **DIV** chip stays hidden
-on those radios. It shows on **Brick3SDR** and on **ANAN-100D /
-200D**. Confirmed on Brick3SDR.
+on those radios. It shows on **Brick3SDR**, **ANAN-100D / 200D**,
+**ANAN-7000DLE / 8000DLE** and **Anvelina-Pro3**. Confirmed on Brick3SDR;
+nobody has reported on the others yet.
 
 ### Where it is
 
@@ -2356,9 +2357,16 @@ While the mix is armed the button reads **ON** and lights green.
 
 ### The second antenna
 
-Put the second antenna on the **RX2 jack**. On the MAP chips that
-jack is **Ext1**, not ANT2, and not the PureSignal coupler. RX1
-stays on the ANT jack you already selected.
+Put the second antenna on the jack marked **RX2**, not ANT2, and not the
+PureSignal coupler. That jack feeds the second converter directly, so there
+is nothing to select for it. On an ANAN, **Ext1**, **Ext2** and **XVTR** are
+extra inputs for the main receiver, not the second one.
+
+Leave the RX input on **TRX**, so the main receiver stays on its ANT jack.
+On a Brick3SDR the RX input also offers **RX2** (Ext1 in the MAP). That puts
+the main receiver on the second antenna by itself, which is a quick way to
+hear what that antenna hears. While DIV is on it makes no difference: DIV
+always mixes the ANT jack with the RX2 jack.
 
 ### Gain and phase
 
@@ -2506,7 +2514,8 @@ Quick band switching, in four rows:
 
   **Diversity** is the phase/gain mix of both converters on one
   frequency. It is not SUB, not MAP, and not the Settings ADC combo.
-  The second antenna is the **RX2** chip (Ext1). See
+  The second antenna goes on the jack marked **RX2**; leave the RX
+  choice above on **TRX**. See
   [Diversity](#diversity). Brick2 and HL2 have one ADC and do not
   show the DIV chip.
 
@@ -3612,6 +3621,11 @@ external watt-meter / bias-tune an external amp.
 > RF** (the gateware PA bias never engages). This is the safe state
 > for first-time bench work — leave PA off until you're confident
 > in your Drive setting, fade defaults, and amp configuration.
+>
+> If you transmit with it off, Lyra says so at the bottom of the window.
+> On Protocol 2 radios the **P2** box on the TX panel also turns orange and
+> reads **PA OFF**. "It keys, but there is no power" is nearly always this
+> setting. It is off by default and remembered for each radio.
 
 > **Foot switch / hand-mic PTT** — the HL2's hardware PTT-input pin
 > is supported via an opt-in checkbox in
@@ -4154,6 +4168,11 @@ live. Your own transmissions are not kept, so 15 seconds back means 15
 seconds of receiving. Unless you save it, the audio is held in memory only
 (about 46 MB) and is gone when you close Lyra. If you listen through a VAC device, you will not
 hear the replay. The button is not shown on a remote desk.
+
+**Not using it?** Untick **Settings → Recording → Keep the last 2 minutes
+for Replay**. Lyra then keeps nothing, frees the memory and greys out both
+buttons. Normal recording still works. Tick it again and it starts keeping
+from that moment.
 
 These buttons can go on a MIDI controller, see
 [MIDI controllers](#midi-controllers). Instant replay comes from Lyra Glass

@@ -376,6 +376,9 @@ private:
         } else if (head == QLatin1String("replay")) {
             if (desk())
                 say(MidiController::tr("MIDI: Replay is not available on a remote desk."));
+            else if (!t_.engine->replayKept())
+                say(MidiController::tr("Replay is switched off. Turn it on in "
+                                       "Settings > Recording."));
             else
                 t_.engine->replayPress();
         } else if (head == QLatin1String("replay_save")) {

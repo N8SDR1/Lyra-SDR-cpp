@@ -161,8 +161,8 @@ void fill_paths(std::vector<double>& a, std::vector<double>& b) {
 void run_cases(const Api& api) {
     const int ver = api.GetWDSPVersion();
     std::printf("  GetWDSPVersion = %d\n", ver);
-    expect(ver == 210,
-           "GetWDSPVersion == 210 (if higher, bump WDSP as its own "
+    expect(ver == 211,
+           "GetWDSPVersion == 211 (if higher, bump WDSP as its own "
            "commit before mixing it into diversity)");
 
     std::vector<double> a, b, out(2 * kN), want(2 * kN);

@@ -28,7 +28,7 @@ Rectangle {
     readonly property real phaseDeg: Stream.diversityPhaseDeg
     readonly property string tip: blocked
         ? qsTr("Diversity is off while transmitting or PureSignal is live. It comes back when you unkey.")
-        : qsTr("Two converters, same frequency. Second RF is the RX2 jack (Ext1), not ANT2. Off while transmitting or PureSignal is live.")
+        : qsTr("Two converters, same frequency. The second antenna goes on the jack marked RX2, not ANT2 or an ANAN's Ext1. Leave the main receiver on its ANT jack. Off while transmitting or PureSignal is live.")
 
     readonly property color vectorColor: blocked ? cMuted : (lit ? cOn : cCyan)
 
@@ -63,7 +63,8 @@ Rectangle {
         Stream.setDiversityPhaseDeg(deg)
     }
 
-    // Decoration only. The polar disc covers the middle, so the band and
+    // Decoration only, and a still picture: moving it costs up to a quarter
+    // of a processor core. The polar disc covers the middle, so the band and
     // the two comets live in the corner gutters that stay visible.
     Canvas {
         id: sky
@@ -93,18 +94,6 @@ Rectangle {
             }
             field = s
             requestPaint()
-        }
-
-        Timer {
-            interval: 50
-            repeat: true
-            // The panel's own window is never "visible" here; this follows
-            // the panel being shown or hidden.
-            running: sky.Window.visibility !== Window.Hidden
-            onTriggered: {
-                sky.t = (sky.t + 0.00115) % 1
-                sky.requestPaint()
-            }
         }
 
         // Orbit sits outside the disc so a comet shows in each corner, then

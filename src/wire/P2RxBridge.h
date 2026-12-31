@@ -108,6 +108,7 @@ class P2RxBridge : public QObject {
     Q_PROPERTY(bool txTransportReady READ txTransportReady
                NOTIFY txStateChanged)
     Q_PROPERTY(bool txTransmitting READ txTransmitting NOTIFY txStateChanged)
+    Q_PROPERTY(bool txPaEnabled READ txPaEnabled NOTIFY txStateChanged)
     Q_PROPERTY(bool txFaultLatched READ txFaultLatched NOTIFY txStateChanged)
     Q_PROPERTY(QString txStatus READ txStatus NOTIFY txStateChanged)
 
@@ -196,6 +197,7 @@ public:
     int txDriveLimitPercent() const { return txDriveLimitPercent_; }
     bool txTransportReady() const { return txTransportReady_; }
     bool txTransmitting() const { return txTransmitting_; }
+    bool txPaEnabled() const { return txPaEnabled_; }
     bool txFaultLatched() const { return txFaultLatched_; }
     bool earlyKeySent_ = false;   // paddle key-down already on the wire
     QString txStatus() const;
@@ -303,6 +305,8 @@ private:
     lyra::ipc::HL2Stream  *stream_  = nullptr;
     lyra::dsp::WdspEngine *engine_  = nullptr;
     std::unique_ptr<lyra::dsp::DivExt> divExt_;
+    // Converter the main receiver is on, for overload and Auto Step.
+    int  rx1Converter() const;
     // Operator mix, copied from the stream on the UI thread and read
     // on the session thread before each diversity frame.
     std::atomic<double> divGainDb_{0.0};

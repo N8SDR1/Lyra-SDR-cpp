@@ -201,7 +201,7 @@ unsigned rxJackMask(const QString &modelKey) {
     constexpr unsigned kExt1 = 1u << 2;
     constexpr unsigned kXvtr = 1u << 3;
     if (keyIs(modelKey, "BRICK3-SDR"))
-        return kTrx | kExt1;  // Ext1 = rear RX2 jack (classic Alex bit 9)
+        return kTrx | kExt1;  // Ext1 = rear RX2 jack (converter 2)
     if (trxAntennaCount(modelKey) <= 0)
         return 0;
     return kTrx | kByps | kExt1 | kXvtr;

@@ -593,6 +593,10 @@ public:
     void replayPress();
     void replayStop();
     int  replayBackSec() const { return replayShown_; }   // 0 = live
+    // Keep the last two minutes at all (persisted, default on).  Off frees the
+    // memory and the replay controls do nothing.
+    void setReplayKept(bool on);
+    bool replayKept() const { return replayKept_; }
     // The last two minutes of receive audio, mono at outRate, AF gain out.
     std::vector<float> replayCopy() const {
         return replay_.copyMono(lyra::dsp::InstantReplay::kKeepSec);
@@ -1156,6 +1160,7 @@ signals:
     void passbandRx2Changed();
     void txMutedChanged();
     void replayChanged();
+    void replayKeptChanged(bool on);
     void autoMuteOnTxChanged();
     void rxResumeDelayMsChanged();
     void afGainChanged();
@@ -1504,6 +1509,7 @@ private:
     lyra::dsp::InstantReplay replay_;
     std::atomic<bool>   replayTx_{false};   // wire MOX or CW keying
     bool                replayArmed_ = false;
+    bool                replayKept_  = true;
     int                 replayShown_ = 0;
     int                 replayIdle_ = 0;
     QTimer              replayPoll_;        // runs only during a replay

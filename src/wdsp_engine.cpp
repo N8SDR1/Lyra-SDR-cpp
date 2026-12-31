@@ -624,6 +624,7 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
     autoMuteOnTx_.store(
         s.value(QStringLiteral("audio/autoMuteOnTx"), true).toBool(),
         std::memory_order_relaxed);
+    replayKept_ = s.value(QStringLiteral("replay/keep"), true).toBool();
     // RX-on-unkey delay: deferred un-mute on the keyup MOX-off edge.
     rxResumeDelayMs_.store(std::clamp(
         s.value(QStringLiteral("audio/rxResumeDelayMs"), 50).toInt(), 0, 500),
@@ -3726,8 +3727,24 @@ void WdspEngine::setTxMuted(bool m)
 void WdspEngine::setReplayArmed(bool on)
 {
     replayArmed_ = on;
-    if (on) replay_.enable(cfg_.outRate);
-    else    replayStop();
+    if (!on)              replayStop();
+    else if (replayKept_) replay_.enable(cfg_.outRate);
+}
+
+void WdspEngine::setReplayKept(bool on)
+{
+    if (on == replayKept_) return;
+    replayKept_ = on;
+    QSettings().setValue(QStringLiteral("replay/keep"), on);
+    if (on) {
+        if (replayArmed_) replay_.enable(cfg_.outRate);
+    } else {
+        replayStop();
+        replay_.disable();
+        if (replayPoll_.isActive()) pollReplay();
+    }
+    qInfo("[replay] last two minutes: %s", on ? "kept" : "not kept, memory freed");
+    emit replayKeptChanged(on);
 }
 
 void WdspEngine::setReplayTx(bool on)
@@ -3740,7 +3757,7 @@ void WdspEngine::setReplayTx(bool on)
 
 void WdspEngine::replayPress()
 {
-    if (!replayArmed_ || replayTx_.load(std::memory_order_relaxed)
+    if (!replayArmed_ || !replayKept_ || replayTx_.load(std::memory_order_relaxed)
         || txMuted_.load(std::memory_order_relaxed))
         return;
     replay_.press();

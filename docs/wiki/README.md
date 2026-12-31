@@ -13,6 +13,7 @@ Curated pages (edit here, then push to the wiki):
 - `PC-Requirements.md`
 - `Supported-Radios.md`
 - `Feature-Status.md`
+- `Test-Version.md` — current testers-only build; update or remove when it goes public
 - `Roadmap.md`
 - `SDRLogger-Plus-Combo.md`
 - `Lyra-Remote.md` — browser desk (separate download; links to its wiki and releases)

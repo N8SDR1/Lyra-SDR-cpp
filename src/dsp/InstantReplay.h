@@ -5,12 +5,14 @@
 // live audio, which goes on being kept meanwhile.
 //
 // process() runs on the audio thread only: no locks, no allocation, no disk.
-// The rest is called on the main thread.  Nothing is kept until enable().
+// The rest is called on the main thread.  Nothing is kept until enable(), and
+// disable() gives the memory back.
 #pragma once
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 namespace lyra::dsp {
@@ -27,9 +29,29 @@ public:
         cap_  = std::int64_t(rate) * kKeepSec;
         ring_.assign(static_cast<std::size_t>(cap_ * 2), 0.0f);
         gain_.assign(static_cast<std::size_t>(cap_ / kGainStep + 1), 1.0f);
-        out_.assign(static_cast<std::size_t>(kMaxBlock * 2), 0.0);
-        enabled_.store(true, std::memory_order_release);
+        // Never freed or moved: the caller may still be reading the last block.
+        if (out_.empty()) out_.assign(static_cast<std::size_t>(kMaxBlock * 2), 0.0);
+        presses_.store(0, std::memory_order_relaxed);   // pressed while off
+        enabled_.store(true);
     }
+    // Stop keeping audio and free the memory.  The audio thread never waits;
+    // this waits for a block already in process(), a few microseconds.
+    void disable() {
+        if (!enabled_.load(std::memory_order_relaxed)) return;
+        enabled_.store(false);
+        while (busy_.load()) std::this_thread::yield();
+        std::vector<float>().swap(ring_);
+        std::vector<float>().swap(gain_);
+        cap_ = head_ = pos_ = end_ = 0;
+        back_ = 0;
+        fade_ = kFade;
+        playing_ = false;
+        written_.store(0, std::memory_order_relaxed);
+        presses_.store(0, std::memory_order_relaxed);
+        shown_.store(0, std::memory_order_relaxed);
+        stop_.store(false, std::memory_order_relaxed);
+    }
+    bool enabled() const { return enabled_.load(std::memory_order_relaxed); }
     void press() { presses_.fetch_add(1, std::memory_order_relaxed); }
     // Back to live.  Holds even if no audio arrives for a while: a Protocol 2
     // radio sends none while transmitting, and the replay must not resume.
@@ -72,8 +94,10 @@ public:
     // afGain is the listening gain already in the audio, for copyMono().
     const double *process(const double *audio, int n, bool transmitting,
                           double afGain = 1.0) {
-        if (n <= 0 || n > kMaxBlock || !enabled_.load(std::memory_order_acquire))
-            return audio;
+        if (n <= 0 || n > kMaxBlock) return audio;
+        // Raised before enabled_ is read, so disable() cannot free under us.
+        const Busy busy(busy_);
+        if (!enabled_.load()) return audio;
         const bool stopped = stop_.exchange(false, std::memory_order_relaxed);
         const int presses  = presses_.exchange(0, std::memory_order_relaxed);
         if (transmitting) {
@@ -127,7 +151,12 @@ private:
     static constexpr int kMaxBlock = 8192;
     static constexpr int kFade     = 240;
     static constexpr int kGainStep = 256;    // frames per kept AF gain
-    std::atomic<bool> enabled_{false}, stop_{false};
+    struct Busy {
+        explicit Busy(std::atomic<bool> &f) : flag(f) { flag.store(true); }
+        ~Busy() { flag.store(false, std::memory_order_release); }
+        std::atomic<bool> &flag;
+    };
+    std::atomic<bool> enabled_{false}, busy_{false}, stop_{false};
     std::atomic<int>  presses_{0}, shown_{0};
     std::vector<float>  ring_, gain_;
     std::atomic<std::int64_t> written_{0};   // head_, for copyMono()

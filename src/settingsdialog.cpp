@@ -11854,6 +11854,25 @@ QWidget *SettingsDialog::buildRecordingTab() {
                 }
             });
 
+    // ── Instant replay ──────────────────────────────────────────────────
+    if (engine_) {
+        QGroupBox *repBox = new QGroupBox(tr("Instant replay"));
+        QVBoxLayout *rv = new QVBoxLayout(repBox);
+        QCheckBox *keep = new QCheckBox(tr("Keep the last 2 minutes for Replay"));
+        keep->setChecked(engine_->replayKept());
+        keep->setToolTip(tr(
+            "Replay and Save 2 min need Lyra to keep the last two minutes of "
+            "receive audio in memory, about 46 MB.  Untick this if you do not "
+            "use them: nothing is kept, the memory is freed and both buttons "
+            "are greyed out.  Normal recording is not affected."));
+        rv->addWidget(keep);
+        connect(keep, &QCheckBox::toggled, engine_,
+                &lyra::dsp::WdspEngine::setReplayKept);
+        connect(engine_, &lyra::dsp::WdspEngine::replayKeptChanged,
+                keep, &QCheckBox::setChecked);
+        outer->addWidget(repBox);
+    }
+
     // ── Auto-split & hard time limit ────────────────────────────────────
     QGroupBox *limitBox = new QGroupBox(tr("Auto-split & time limit"));
     QGridLayout *lg = new QGridLayout(limitBox);

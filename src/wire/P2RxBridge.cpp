@@ -187,7 +187,7 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 // ADC (open/floating) can sit in overflow while the
                 // listening ADC is quiet — Auto Step must not walk the
                 // pad on that.  Latch only the selected DDC's ADC.
-                const int adc = std::clamp(ddcAdc_, 0, 2);
+                const int adc = rx1Converter();
                 const quint8 selectedBit =
                     static_cast<quint8>(1u << adc);
                 if ((overflows & selectedBit) != 0) {
@@ -446,6 +446,10 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 [this](bool on) {
                     if (!open_ || !session_)
                         return;
+                    // The T/R relay follows the PA switch, so never move it
+                    // under power: changing the switch while keyed unkeys.
+                    if (stream_->moxActive())
+                        stream_->requestMox(false);
                     auto *s = session_;
                     QMetaObject::invokeMethod(s, [s, on]() {
                         s->setPaHold(on);
@@ -614,8 +618,11 @@ void P2RxBridge::syncTxIntentToSession(bool on) {
     const int drive = stream_
         ? std::min(stream_->txWireDriveByte(), capRaw) : 0;
     const bool pa = stream_ && stream_->paEnabled();
+    const bool lowLevel = stream_ && stream_->xvtrSlots()
+        && stream_->xvtrSlots()->disablePaForRf(stream_->txFreqHz());
     auto *s = session_;
-    QMetaObject::invokeMethod(s, [s, on, pa, drive, capRaw]() {
+    QMetaObject::invokeMethod(s, [s, on, pa, drive, capRaw, lowLevel]() {
+        s->setDriveWithoutPa(lowLevel);
         // Enforce the drive-limit structurally in the fail-closed gate,
         // not only in this pre-clamp, so it holds for any transmit path.
         s->setTxDriveCeiling(capRaw);
@@ -903,6 +910,15 @@ void P2RxBridge::pushDialToSession() {
     syncRx2Ddc();
 }
 
+int P2RxBridge::rx1Converter() const
+{
+    if (filterProfile_ && filterProfile_->rx2JackOnAdc2 &&
+        rxInput_ == static_cast<int>(P2RxInput::Ext1) &&
+        !(stream_ && stream_->diversityArmed()))
+        return 1;
+    return std::clamp(ddcAdc_, 0, 2);
+}
+
 void P2RxBridge::syncRx2Ddc()
 {
     if (!open_ || !session_ || !stream_) return;
@@ -1090,7 +1106,7 @@ void P2RxBridge::onAutoStepTick() {
     }
     const bool ovBit = adcOverflowSeen_;
     adcOverflowSeen_ = false;
-    const int adc = std::clamp(ddcAdc_, 0, 2);
+    const int adc = rx1Converter();
     const int peak = (adc == 0) ? adc1Peak_ : adc2Peak_;
     // Firmware that fills ADC peak: require a near-clip sample so a
     // stuck overflow *bit* on a quiet ADC cannot walk ATT to 30.
@@ -1133,6 +1149,8 @@ void P2RxBridge::setRxInput(int input) {
     input = clampRxInput(input);
     if (input == rxInput_) return;
     rxInput_ = input;
+    qInfo("[ant] RX input %d (0 TRX, 1 bypass, 2 RX2/EXT1, 3 XVTR), ANT%d",
+          rxInput_, trxAntenna_);
     persistFrontEndValue(QStringLiteral("rxInput"), input);
     pushFrontEndToSession();
     emit frontEndChanged();
