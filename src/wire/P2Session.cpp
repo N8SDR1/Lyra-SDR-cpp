@@ -926,9 +926,8 @@ QByteArray P2Session::buildHighPriorityPacket(bool run) const {
         // PureSignal coupler route. Forcing it on a normal key keeps the
         // PA at milliwatts while DeskHPSDR (same Brick3) puts ~15 W on
         // the dummy. PS already ORs bit 18 in the psArmed_ block below.
-        // PA off: leave the relay open.  Brick3 and older Orion MkII firmware
-        // ignore the PA enable bit in [58], so this is what keeps RF off the
-        // antenna there.
+        // PA off: leave the relay open too.  It goes together with the PA
+        // enable bit in [58] and the drive byte; keep all three.
         if (transmit && tx.paEnabled && profile_->alexEnableBits != 0) {
             pkt[1432] = static_cast<char>(
                 static_cast<unsigned char>(pkt[1432]) | 0x08);
@@ -1229,8 +1228,8 @@ void P2Session::setTxOperatorArmed(bool armed) {
 
 int P2Session::analogDriveByte_(const P2TxEffectiveState &tx) const {
     // Analog HP [345] is the P2 DAC scale.  With the PA off it is zero, and
-    // the T/R relay stays open: [58] alone does not stop the RF on a Brick3
-    // (12 W measured) or on older Orion MkII firmware.
+    // the T/R relay stays open: [58], the drive byte and the relay
+    // go together; keep all three.
     if (!tx.transmit || (!tx.paEnabled && !driveWithoutPa_))
         return 0;
     int drive = static_cast<int>(tx.drive);
