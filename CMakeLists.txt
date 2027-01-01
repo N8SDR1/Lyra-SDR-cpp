@@ -386,6 +386,8 @@ qt_add_executable(lyra
     src/tx/PowerRun.cpp
     src/powercurvebox.h
     src/powercurvebox.cpp
+    src/drivewatts.h
+    src/drivewatts.cpp
     src/tx/CwKeyerConfig.h
     src/tx/PaddleKey.h
     src/tx/ClipRecorderPlayer.h
@@ -1363,6 +1365,24 @@ target_link_libraries(test_power_run PRIVATE Qt6::Widgets)
 set_target_properties(test_power_run PROPERTIES AUTOMOC ON)
 if(MSVC)
     target_compile_options(test_power_run PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Drive and Tune sliders in watts, with the real TxPanel.qml.
+add_executable(test_drive_watts EXCLUDE_FROM_ALL
+    scratch/test_drive_watts.cpp
+    src/drivewatts.h
+    src/drivewatts.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+)
+target_include_directories(test_drive_watts PRIVATE src)
+target_compile_definitions(test_drive_watts PRIVATE LYRA_QML="${CMAKE_SOURCE_DIR}/src/qml")
+target_link_libraries(test_drive_watts PRIVATE Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Qml)
+set_target_properties(test_drive_watts PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_drive_watts PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Pulsed tune (TunePulse.h), and the pulses the real engine makes.

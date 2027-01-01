@@ -6811,6 +6811,26 @@ Dashed lines mark where your **Drive** and **Tune** are now. It stops by
 itself if the SWR goes over 2:1. If you turned Enable Max cap off, turn it on
 again before the amplifier goes back in line.
 
+**Drive and Tune in watts.** Tick **Show the Drive and Tune sliders in watts**
+and the two sliders on the TX panel read in watts on every band you have
+measured. Off by default.
+
+- **Nothing to set again.** Every band keeps its Drive and Tune setting and its
+  power; only the reading changes. Untick it and you are back in percent.
+- **Sliders go up to** sets where they end, for example 20 W. At **Full power**
+  they end at what the band makes. This is only the scale: to protect an
+  amplifier use the Max cap. If the cap holds the power down, the slider can
+  show more than goes out.
+- **Still in percent:** bands that are not measured, transverter bands, a
+  remote desk, CW on a Hermes Lite 2, and while the radio is stopped. TCI
+  programs, MIDI controllers and the other Settings pages always use percent.
+- The watts are for a steady carrier. Voice peaks can come close to it; the
+  average of a voice is much lower. A pulsed tune reads lower on a meter.
+- There is one curve per band. On a wide band such as 10 m the far end can be
+  a little off.
+- Tune moves in whole percent steps, so where the power climbs fast it jumps
+  by about a watt.
+
 > **⚠ The cap won't limit until you arm it.** Ticking **Limit TX output to**
 > only sets the *value* — the cap does nothing until you also tick **Enable
 > Max cap (arm)**, which stays greyed until you've calibrated at least one

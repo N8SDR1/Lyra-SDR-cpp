@@ -77,6 +77,7 @@
 #include "chipmenu.h"
 #include "swrsweeppanel.h"
 #include "powercurvebox.h"
+#include "drivewatts.h"
 #include "panelrack.h"
 #include "usb_bcd.h"
 
@@ -2737,7 +2738,30 @@ void MainWindow::dumpDockMinimums() {
     qInfo("[mins] wrote %s", qUtf8Printable(path));
 }
 
+void MainWindow::setUpDriveWatts() {
+    DriveWattsLinks l;
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    l.enabled = [st]() { return st && st->driveInWatts(); };
+    l.top     = [st]() { return st ? st->driveWattsTop() : 0.0; };
+    l.watts   = [this]() { return driveWattsNow(); };
+    driveWatts_ = new DriveWatts(std::move(l), this);
+    using S = lyra::ipc::HL2Stream;
+    if (st)
+        for (auto sig : {&S::powerCalChanged, &S::rx1FreqChanged, &S::rx2FreqChanged,
+                         &S::splitEnabledChanged, &S::runningChanged})
+            connect(st, sig, driveWatts_, &DriveWatts::refreshSoon);
+    if (p2Bridge_)
+        connect(p2Bridge_, &lyra::wire::P2RxBridge::runningChanged, driveWatts_,
+                &DriveWatts::refreshSoon);
+    if (prefs_)
+        for (auto sig : {&Prefs::modeChanged, &Prefs::digitalDriveEnabledChanged,
+                         &Prefs::digitalDrivePctChanged})
+            connect(prefs_, sig, driveWatts_, &DriveWatts::refreshSoon);
+    driveWatts_->refreshSoon();
+}
+
 QQuickWidget *MainWindow::makeQuick(const QString &qmlFile) {
+    if (!driveWatts_) setUpDriveWatts();
     auto *qw = new QQuickWidget(this);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     // Expose all four services to every panel; each binds what it uses.
@@ -2771,6 +2795,8 @@ QQuickWidget *MainWindow::makeQuick(const QString &qmlFile) {
         QStringLiteral("BandMemory"), bandMemory_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("AgcMemory"), agcMemory_);
+    qw->rootContext()->setContextProperty(
+        QStringLiteral("DriveWatts"), driveWatts_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("Gen"), gen_);
     qw->rootContext()->setContextProperty(
@@ -3996,6 +4022,45 @@ QString MainWindow::whyNoTestCarrier() const {
     return {};
 }
 
+// A band's power curve as it was saved; empty when there is none or it is damaged.
+static PowerCurveBox::Curve savedCurve(lyra::ipc::HL2Stream *st, int band) {
+    PowerCurveBox::Curve c;
+    const QJsonObject o = QJsonDocument::fromJson(st->powerCurve(band).toUtf8()).object();
+    c.when = QDateTime::fromString(o[QLatin1String("when")].toString(), Qt::ISODate);
+    for (const QJsonValue &v : o[QLatin1String("points")].toArray()) {
+        const QJsonArray a = v.toArray();
+        const lyra::tx::PowerPoint p{a[0].toInt(-1), a[1].toDouble(-1), a[2].toDouble(-1)};
+        if (a.size() != 3 || p.raw < 0 || p.raw > 255 || p.watts < 0.0 || p.part > 1.0
+            || p.part <= (c.points.empty() ? 0.0 : c.points.back().part))
+            return PowerCurveBox::Curve{};
+        c.points.push_back(p);
+    }
+    return c;
+}
+
+// Watts at every drive 0..255 on the band we transmit on, as things are now;
+// empty where percent is the honest thing to show.
+std::vector<double> MainWindow::driveWattsNow() const {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st || !radioRunning() || (desk_ && desk_->deskSide())) return {};
+    const bool split = st->splitEnabled();
+    const quint32 hz = split ? st->txFreqHz() : st->rx1FreqHz();
+    if (xvtr_ && xvtr_->matchingSlot(qint64(hz)) >= 0) return {};
+    // The HL2 sends CW past the fine power setting, so its CW watts differ.
+    if (!(p2Bridge_ && p2Bridge_->isRunning()) && st->txModeIsCw()) return {};
+    const int band = lyra::paPowerBandIndexForFreq(int(hz));
+    const auto curve = savedCurve(st, band).points;
+    if (curve.empty()) return {};
+    const int cut = prefs_ && prefs_->digitalDriveEnabled()
+                        && prefs_->mode().startsWith(QLatin1String("DIG"))
+                    ? prefs_->digitalDrivePct() : 100;
+    const double trim = st->pwrTrimForBand(band);
+    std::vector<double> w(256);
+    for (int r = 0; r < 256; ++r)
+        w[std::size_t(r)] = trim * lyra::tx::wattsAt(curve, st->drivePart(r * cut / 100, band));
+    return w;
+}
+
 void MainWindow::setUpPowerCurve(PowerCurveBox *box) {
     auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
     if (!st) return;
@@ -4046,20 +4111,7 @@ void MainWindow::setUpPowerCurve(PowerCurveBox *box) {
         return st->swrProtectTripped() ? st->swrProtectReason() : QString();
     };
     h.trim  = [st](int band) { return st->pwrTrimForBand(band); };
-    h.curve = [st](int band) {
-        PowerCurveBox::Curve c;
-        const QJsonObject o = QJsonDocument::fromJson(st->powerCurve(band).toUtf8()).object();
-        c.when = QDateTime::fromString(o[QLatin1String("when")].toString(), Qt::ISODate);
-        for (const QJsonValue &v : o[QLatin1String("points")].toArray()) {
-            const QJsonArray a = v.toArray();
-            const lyra::tx::PowerPoint p{a[0].toInt(-1), a[1].toDouble(-1), a[2].toDouble(-1)};
-            if (a.size() != 3 || p.raw < 0 || p.raw > 255 || p.watts < 0.0 || p.part > 1.0
-                || p.part <= (c.points.empty() ? 0.0 : c.points.back().part))
-                return PowerCurveBox::Curve{};
-            c.points.push_back(p);
-        }
-        return c;
-    };
+    h.curve = [st](int band) { return savedCurve(st, band); };
     h.save = [st](int band, const PowerCurveBox::Curve &c) {
         if (c.points.empty()) { st->setPowerCurve(band, {}); return; }
         QJsonArray a;
@@ -4068,6 +4120,10 @@ void MainWindow::setUpPowerCurve(PowerCurveBox *box) {
             {QStringLiteral("when"), c.when.toString(Qt::ISODate)},
             {QStringLiteral("points"), a}}).toJson(QJsonDocument::Compact)));
     };
+    h.inWatts    = [st]() { return st->driveInWatts(); };
+    h.setInWatts = [st](bool on) { st->setDriveInWatts(on); };
+    h.top        = [st]() { return st->driveWattsTop(); };
+    h.setTop     = [st](double w) { st->setDriveWattsTop(w); };
     h.driveRaw = [st]() { return st->txDriveLevel(); };
     h.tuneRaw  = [this, st]() {
         const int m = prefs_ ? int(prefs_->tuneDriveMode()) : 0;

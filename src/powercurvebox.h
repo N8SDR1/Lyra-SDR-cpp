@@ -11,7 +11,9 @@
 
 #include "tx/PowerRun.h"
 
+class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
 
@@ -35,6 +37,10 @@ public:
         std::function<double(int)>          trim;           // PWR meter calibration
         std::function<int()>                driveRaw, tuneRaw;   // on the dial's band
         std::function<bool(const QString &)> confirm;       // "it will transmit"
+        std::function<bool()>               inWatts;        // the sliders
+        std::function<void(bool)>           setInWatts;
+        std::function<double()>             top;            // 0 = full power
+        std::function<void(double)>         setTop;
     };
 
     explicit PowerCurveBox(QWidget *parent = nullptr);
@@ -60,6 +66,8 @@ private:
     QPushButton *go_ = nullptr, *clear_ = nullptr;
     QLabel      *note_ = nullptr, *info_ = nullptr;
     CurveView   *view_ = nullptr;
+    QCheckBox   *inWatts_ = nullptr;
+    QDoubleSpinBox *top_ = nullptr;
     int          runBand_ = -1, lastDial_ = -2;
 };
 

@@ -2116,6 +2116,7 @@ void HL2Stream::setPwrTrimForBand(int idx, double scale) {
     QSettings().setValue(
         txCalKey_(QStringLiteral("meter/pwrTrim/%1").arg(idx)),
         scale);
+    emit powerCalChanged();
 }
 
 // ----------------------------------------------------------------
@@ -2811,6 +2812,25 @@ void HL2Stream::setPowerCurve(int band, const QString &json) {
         .arg(QString::fromUtf8(lyra::paPowerBandName(band))));
     if (json.isEmpty()) QSettings().remove(key);
     else                QSettings().setValue(key, json);
+    emit powerCalChanged();
+}
+
+bool HL2Stream::driveInWatts() const {
+    return QSettings().value(txCalKey_(QStringLiteral("tx/driveInWatts")), false).toBool();
+}
+
+void HL2Stream::setDriveInWatts(bool on) {
+    QSettings().setValue(txCalKey_(QStringLiteral("tx/driveInWatts")), on);
+    emit powerCalChanged();
+}
+
+double HL2Stream::driveWattsTop() const {
+    return QSettings().value(txCalKey_(QStringLiteral("tx/driveWattsTop")), 0.0).toDouble();
+}
+
+void HL2Stream::setDriveWattsTop(double watts) {
+    QSettings().setValue(txCalKey_(QStringLiteral("tx/driveWattsTop")), watts);
+    emit powerCalChanged();
 }
 
 int HL2Stream::wattsFallbackCeilingRaw_(int band, double capW) const {
@@ -3159,6 +3179,7 @@ void HL2Stream::setP2DrivePath(bool on) {
     if (was && !on)
         publishIoboardState();
     updateIoboardStatus();
+    emit powerCalChanged();
 }
 
 QString HL2Stream::txCalKey_(const QString &logical) const {
@@ -3238,6 +3259,7 @@ void HL2Stream::loadTxPowerCal_() {
     if (armed != prevArmed)
         emit capArmedChanged(armed);
     applyTxPower_(txDriveLevel_.load(std::memory_order_relaxed));
+    emit powerCalChanged();
 }
 
 // ---- HL2 IO board (I2C2 0x1D) — plan HL2_IOBOARD_REMEDIATION_PLAN §4 ----
@@ -3484,6 +3506,7 @@ void HL2Stream::setPaGainForBand(int idx, double gain) {
         ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed)));
     if (cur == idx)
         applyTxPower_(txDriveLevel_.load(std::memory_order_relaxed));
+    emit powerCalChanged();
 }
 
 double HL2Stream::fullOutputForBand(int idx) const {

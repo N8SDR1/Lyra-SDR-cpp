@@ -1,6 +1,8 @@
 #include "powercurvebox.h"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -130,6 +132,32 @@ PowerCurveBox::PowerCurveBox(QWidget *parent) : QWidget(parent) {
     info_->setWordWrap(true);
     v->addWidget(info_);
 
+    auto *show = new QHBoxLayout;
+    inWatts_ = new QCheckBox(tr("Show the Drive and Tune sliders in watts"), this);
+    inWatts_->setToolTip(tr("On every band that is measured.  Other bands stay in "
+                            "percent.  Your settings and your power do not change."));
+    top_ = new QDoubleSpinBox(this);
+    top_->setRange(0.0, 1500.0);
+    top_->setDecimals(0);
+    top_->setSuffix(tr(" W"));
+    top_->setSpecialValueText(tr("Full power"));
+    top_->setKeyboardTracking(false);
+    top_->setToolTip(tr("Where the sliders end.  0 = the band's full power.  It only "
+                        "sets the scale; it does not protect an amplifier."));
+    show->addWidget(inWatts_);
+    show->addSpacing(16);
+    show->addWidget(new QLabel(tr("Sliders go up to"), this));
+    show->addWidget(top_);
+    show->addStretch(1);
+    v->addLayout(show);
+    connect(inWatts_, &QCheckBox::toggled, this, [this](bool on) {
+        if (host_.setInWatts) host_.setInWatts(on);
+        refresh();
+    });
+    connect(top_, &QDoubleSpinBox::valueChanged, this, [this](double w) {
+        if (host_.setTop) host_.setTop(w);
+    });
+
     connect(go_, &QPushButton::clicked, this, &PowerCurveBox::startStop);
     connect(band_, &QComboBox::currentIndexChanged, this, &PowerCurveBox::refresh);
     connect(clear_, &QPushButton::clicked, this, [this]() {
@@ -154,6 +182,11 @@ PowerCurveBox::PowerCurveBox(QWidget *parent) : QWidget(parent) {
 void PowerCurveBox::setHost(Host h) {
     host_ = std::move(h);
     run_.setRadio(host_.radio);
+    if (host_.inWatts) {
+        const QSignalBlocker a(inWatts_), b(top_);
+        inWatts_->setChecked(host_.inWatts());
+        top_->setValue(host_.top());
+    }
     refresh();
 }
 
@@ -222,6 +255,7 @@ void PowerCurveBox::refresh() {
     go_->setText(on ? tr("Stop") : dial >= 0 ? tr("Measure %1").arg(bandName(dial)) : tr("Measure"));
     go_->setEnabled(host_.dialBand != nullptr);
     band_->setEnabled(!on);
+    top_->setEnabled(inWatts_->isChecked());
 
     const int b = band_->currentData().toInt();
     Curve c;

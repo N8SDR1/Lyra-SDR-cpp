@@ -1442,6 +1442,12 @@ public slots:
     // The measured curve of a band, per radio, as saved text.
     QString powerCurve(int band) const;
     void    setPowerCurve(int band, const QString &json);   // empty = forget
+    // Drive and Tune shown in watts, and where the sliders end (0 = full
+    // power).  Per radio.  Display only: see drivewatts.h.
+    bool   driveInWatts() const;
+    void   setDriveInWatts(bool on);
+    double driveWattsTop() const;
+    void   setDriveWattsTop(double watts);
     bool sweepingTx() const {
         return sweepTxHz_.load(std::memory_order_relaxed) != 0;
     }
@@ -1948,6 +1954,8 @@ signals:
     // TX-0c-pa-drive — operator-tunable drive DAC level changed (via
     // Settings SpinBox or persistence reload).  Raw 0..255 wire value.
     void txDriveLevelChanged(int level);
+    // PA Gain, meter trim, a power curve or the watts display changed.
+    void powerCalChanged();
     // TX-0c-tune — tune-tone armed state changed (via TX panel button,
     // operator unarm, or the moxActiveChanged(false) safety auto-clear).
     void tuneEnabledChanged(bool on);
