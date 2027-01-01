@@ -38,6 +38,31 @@ Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
 is the previous public build. See
 [What's new in 0.25.57](#whats-new-in-02557).
 
+## What's new in the test version (0.25.57.10)
+
+For testers. The public version, **v0.25.57**, does not have these yet.
+
+- **Power curve** and **Drive and Tune in watts.** Measure how many watts each
+  Drive setting makes on a band, then let the sliders read in watts. See
+  [Settings → PA Gain](#settings--pa-gain).
+- **Pulsed tune** for loading an amplifier. See
+  [Pulsed tune](#pulsed-tune-for-loading-an-amplifier).
+- **AGC remembered for each band and mode.** Right-click the AGC cell to switch
+  it on.
+- **Learn my voice** finds the phase-rotator setting for your voice, without
+  transmitting. Settings → TX → Phase Rotator.
+- **Replay can be switched off**, and a **PA OFF warning** shows if you
+  transmit on a Protocol 2 radio with Enable PA off.
+- From 0.25.57.2: [SWR Sweep](#swr-sweep), [Audio Scope](#audio-scope),
+  [KiwiSDR inside Lyra](#web-receivers-kiwisdr--websdr),
+  [sending a recording on the air](#sending-a-recording-on-the-air), VOX and
+  the voice keyer on every radio, and a
+  [paddle in the radio's jack](#cw-operating-paddle-keyboard-tci) on
+  Protocol 2.
+
+The new features have been tried on a **Brick3SDR only**. Reports from a Hermes
+Lite 2 and from ANAN radios help the most.
+
 ## What's new in 0.25.57
 
 - **Instant replay.** **↺ Replay** on the top row plays the last 15 seconds
