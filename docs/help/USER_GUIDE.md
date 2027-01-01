@@ -2856,9 +2856,20 @@ laid out in old Lyra's three-row arrangement:
   recovers in ~50 ms with no hang, Med in ~250 ms, Slow holds ~1 s then
   decays over ~500 ms (industry-standard time constants). The cell shows the AGC
   **threshold** and the **live gain action** (dB) beside the mode.
+  **AGC gain slider** (beside the AGC cell, −20 to 120 dB): the most gain
+  AGC may use. Left = less hiss between signals, right = weak signals come
+  up louder. It is greyed out while AGC is Off.
+  **Auto:** right-click the AGC cell and press **Auto**. Lyra then follows
+  the band noise and sets the gain for you; the cell and the slider's number
+  turn orange. If there is too much hiss in your headphones, drag the slider
+  a little left; if weak signals are too quiet, a little right. Auto stays
+  on and remembers it (it is the **off** number in the right-click box,
+  higher = less gain, and it starts at 25). Turn Auto off and the gain you
+  set by hand comes back. After a band change Auto waits a second for the
+  noise reading to settle before it raises the gain.
   **AGC for each band and mode:** right-click the AGC cell and tick
   **Remember for each band and mode** (also in **Settings → DSP**). Each
-  band then keeps its own AGC speed, threshold and Auto setting for SSB,
+  band then keeps its own AGC speed, gain, Auto and Auto offset for SSB,
   CW, digital, AM, SAM, DSB and FM, so 40 m CW can stay on Fast while 40 m
   SSB stays on Slow. Set AGC the way you like it on each one, once. The
   first time you visit a band and mode, it keeps the AGC you had. While

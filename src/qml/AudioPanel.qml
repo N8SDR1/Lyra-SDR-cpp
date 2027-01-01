@@ -590,7 +590,7 @@ Rectangle {
                             HoverHandler { id: agcLblHov }
                             LyraHoverHelp {
                                 title: qsTr("AGC")
-                                text: qsTr("Left-click: cycle Off → Fast → Med → Slow. Wheel: threshold ±1 dBFS. Right-click: type it, or have AGC remembered for each band and mode. Lower (more negative) = more weak-signal gain.")
+                                text: qsTr("Left-click: cycle Off → Fast → Med → Slow. Wheel: threshold ±1 dB (Auto stays on and moves its offset). Right-click: Auto, type the threshold, or have AGC remembered for each band and mode. Lower (more negative) = more weak-signal gain.")
                                 hovered: agcLblHov.hovered || agcMa.containsMouse
                             }
                     }
@@ -627,8 +627,14 @@ Rectangle {
                 // Wheel over the whole cell nudges the AGC knee (same idiom as
                 // the LNA slider's wheel).  Left-click still cycles mode.
                 WheelHandler {
-                    onWheel: (ev) => WdspEngine.setAgcThreshDb(
-                        WdspEngine.agcThreshDb + (ev.angleDelta.y > 0 ? 1 : -1))
+                    onWheel: (ev) => {
+                        var d = ev.angleDelta.y > 0 ? 1 : -1
+                        // Auto stays on: the wheel moves its offset.
+                        if (WdspEngine.autoAgcThresh)
+                            WdspEngine.setAutoAgcMarginDb(WdspEngine.autoAgcMarginDb + d)
+                        else
+                            WdspEngine.setAgcThreshDb(WdspEngine.agcThreshDb + d)
+                    }
                 }
                 Popup {
                     id: agcThrPopup
@@ -674,15 +680,14 @@ Rectangle {
                             }
                         }
                         // Auto offset (dB): raises the knee above the floor.
-                        // The reference lands its auto max-gain ~55-57; nudge
-                        // this until the "max" readout matches (higher offset
-                        // = lower max-gain).  Persists.
+                        // Higher offset = lower max-gain.  The AGC slider
+                        // moves the same number.  Persists.
                         Label { text: qsTr("off"); color: root.cMuted
                                 visible: WdspEngine.autoAgcThresh
                                 anchors.verticalCenter: parent.verticalCenter }
                         LyraSpinBox {
                             visible: WdspEngine.autoAgcThresh
-                            from: -30; to: 30; stepSize: 1
+                            from: -30; to: 60; stepSize: 1
                             value: Math.round(WdspEngine.autoAgcMarginDb)
                             onValueModified: WdspEngine.setAutoAgcMarginDb(value)
                             anchors.verticalCenter: parent.verticalCenter
@@ -713,6 +718,34 @@ Rectangle {
                     }
                     }
                 }
+            }
+
+            // ── AGC gain slider — the most gain AGC may use (same scale as
+            // TCI agc_gain).  In Auto the handle follows the noise; dragging
+            // it moves Auto's offset and Auto stays on.
+            LyraSlider {
+                id: agcGainSlider
+                readonly property bool hasGain: !isNaN(WdspEngine.agcMaxGainDb)
+                helpTitle: qsTr("AGC gain")
+                helpText: WdspEngine.autoAgcThresh
+                    ? qsTr("Auto is on: the handle follows the band noise. Drag it left if there is too much hiss, right if weak signals are too quiet. Auto stays on and remembers it.")
+                    : qsTr("The most gain AGC may use. Left = less hiss between signals, right = weak signals come up louder. For Auto, right-click the AGC box.")
+                Layout.preferredWidth: 90
+                enabled: hasGain && WdspEngine.agcMode !== "off"
+                from: -20; to: 120; stepSize: 1
+                value: hasGain ? Math.round(WdspEngine.agcMaxGainDb) : 0
+                onMoved: WdspEngine.setAgcSliderDb(value)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setAgcSliderDb(
+                        agcGainSlider.value + (ev.angleDelta.y > 0 ? 1 : -1))
+                }
+            }
+            Label {
+                text: agcGainSlider.hasGain && WdspEngine.agcMode !== "off"
+                      ? Math.round(WdspEngine.agcMaxGainDb) + qsTr(" dB") : "—"
+                color: WdspEngine.autoAgcThresh ? root.cOn : root.cText
+                font.family: "Consolas"
+                Layout.preferredWidth: 46
             }
 
             // Squelch threshold — appears only when SQ is engaged.  Lives

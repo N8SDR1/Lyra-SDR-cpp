@@ -952,13 +952,25 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         l.setThresholdDb = [we](double db) { we->setAgcThreshDb(db); };
         l.autoOn         = [we]() { return we->autoAgcThresh(); };
         l.setAutoOn      = [we](bool on) { we->setAutoAgcThresh(on); };
+        l.offsetDb       = [we]() { return we->autoAgcMarginDb(); };
+        l.setOffsetDb    = [we](double db) { we->setAutoAgcMarginDb(db); };
+        l.setManualThresholdDb = [we](double db) { we->setManualAgcThreshDb(db); };
+        // Ahead of the memory, so a recalled offset already sees the hold.
+        if (st)
+            connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, we,
+                    [we, st, last = qint64(st->rx1FreqHz())]() mutable {
+                const qint64 hz = st->rx1FreqHz();
+                if (std::abs(hz - last) >= 100000) we->holdAutoAgc();
+                last = hz;
+            });
         agcMemory_ = new AgcMemory(std::move(l), this);
         connect(prefs_, &Prefs::modeChanged, agcMemory_, &AgcMemory::onPlaceChanged);
         if (st)
             connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged,
                     agcMemory_, &AgcMemory::onPlaceChanged);
         for (auto sig : {&lyra::dsp::WdspEngine::agcModeChanged,
-                         &lyra::dsp::WdspEngine::autoAgcThreshChanged})
+                         &lyra::dsp::WdspEngine::autoAgcThreshChanged,
+                         &lyra::dsp::WdspEngine::autoAgcMarginDbChanged})
             connect(we, sig, agcMemory_, &AgcMemory::onAgcChanged);
         connect(we, &lyra::dsp::WdspEngine::agcThreshDbChanged, agcMemory_,
                 [this, we]() {

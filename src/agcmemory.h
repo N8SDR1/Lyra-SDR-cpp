@@ -2,7 +2,7 @@
 //
 // Off: one AGC setting for everything.  On: every band + mode family
 // (SSB, CW, Digital, AM ...) keeps its own AGC speed, threshold and Auto
-// flag.  Arriving on a pair that has none keeps the AGC in use and stores
+// flag and offset.  Arriving on a pair that has none keeps the AGC in use and stores
 // that as its own.  While Auto tracks the noise the threshold moves by
 // itself, so only a threshold set by hand is stored.
 //
@@ -30,6 +30,10 @@ struct AgcMemoryLinks {
     std::function<void(double)>          setThresholdDb;   // also ends Auto
     std::function<bool()>                autoOn;
     std::function<void(bool)>            setAutoOn;
+    std::function<double()>              offsetDb;         // Auto's offset
+    std::function<void(double)>          setOffsetDb;
+    // What Auto gives back when it is turned off; not audible by itself.
+    std::function<void(double)>          setManualThresholdDb;
 };
 
 class AgcMemory : public QObject {
@@ -53,6 +57,7 @@ signals:
 private:
     void save();
     bool recall();              // false = nothing stored for key_
+    void fillOffsets();         // pairs stored before offsets were kept
 
     static AgcMemory *s_self;
     AgcMemoryLinks l_;

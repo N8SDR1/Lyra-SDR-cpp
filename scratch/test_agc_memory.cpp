@@ -17,12 +17,13 @@ static int g_fail = 0;
 // change reports back.
 struct Radio {
     QString band = "40m", mode = "SSB", speed = "med";
-    double thr = -100; bool autoOn = false, paused = false;
+    double thr = -100, off = 25, hand = -100; bool autoOn = false, paused = false;
     AgcMemory *m = nullptr;
     void poke() { if (m) m->onAgcChanged(); }
     void setSpeed(const QString &s) { if (s != speed) { speed = s; poke(); } }
     void setAuto(bool on) { if (on != autoOn) { autoOn = on; poke(); } }
-    void setThr(double d) { setAuto(false); if (d != thr) { thr = d; poke(); } }
+    void setOff(double d) { if (d != off) { off = d; poke(); } }
+    void setThr(double d) { hand = d; setAuto(false); if (d != thr) { thr = d; poke(); } }
     void drift(double d) { thr = d; if (!autoOn) poke(); }   // as wired in MainWindow
     void go(const QString &b, const QString &md) { band = b; mode = md; m->onPlaceChanged(); }
     AgcMemoryLinks links() {
@@ -34,6 +35,9 @@ struct Radio {
         l.setThresholdDb = [this](double d) { setThr(d); };
         l.autoOn = [this] { return autoOn; };
         l.setAutoOn = [this](bool on) { setAuto(on); };
+        l.offsetDb = [this] { return off; };
+        l.setOffsetDb = [this](double d) { setOff(d); };
+        l.setManualThresholdDb = [this](double d) { hand = d; };
         return l;
     }
 };
@@ -70,6 +74,12 @@ int main(int argc, char **argv) {
         CHECK(QSettings().value("agc_mem/20m/SSB/threshold").toDouble() == -80);
         r.go("40m", "SSB"); CHECK(!r.autoOn); CHECK(r.thr == -100);
         r.go("20m", "SSB"); CHECK(r.autoOn);
+        CHECK(r.hand == -80);      // what Auto gives back is this band's own
+
+        // each pair has its own Auto offset
+        r.setOff(30); r.go("40m", "SSB"); CHECK(r.off == 25);
+        r.go("20m", "SSB"); CHECK(r.off == 30);
+        r.go("40m", "SSB"); CHECK(r.off == 25); r.go("20m", "SSB");
 
         // passing through "new band, old mode" stores nothing for it
         r.go("15m", "SSB"); r.go("15m", "CW"); settle();
@@ -96,6 +106,16 @@ int main(int argc, char **argv) {
         m.setEnabled(false); r.go("40m", "SSB"); CHECK(r.speed == "fast");
         m.setEnabled(true); CHECK(r.speed == "med");
         CHECK(AgcMemory::instance() == &m);
+    }
+    {   // pairs stored before offsets were kept all get the offset in use
+        QSettings s;
+        for (const char *k : {"40m/SSB", "40m/CW", "20m/SSB"})
+            s.remove(QString("agc_mem/%1/offset").arg(k));
+        Radio r; r.off = 12; AgcMemory m(r.links()); r.m = &m; settle();
+        CHECK(r.off == 12); r.setOff(3);
+        r.go("40m", "CW"); CHECK(r.off == 12);
+        r.go("20m", "SSB"); CHECK(r.off == 12);
+        r.go("40m", "SSB"); CHECK(r.off == 3);
     }
     CHECK(AgcMemory::instance() == nullptr);
     std::printf(g_fail ? "%d FAILED\n" : "ALL PASS\n", g_fail);

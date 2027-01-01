@@ -64,22 +64,43 @@ void AgcMemory::save() {
     const bool autoOn = l_.autoOn();
     s.setValue(key_ + QStringLiteral("/speed"), l_.speed());
     s.setValue(key_ + QStringLiteral("/auto"), autoOn);
+    s.setValue(key_ + QStringLiteral("/offset"), l_.offsetDb());
     if (!autoOn) s.setValue(key_ + QStringLiteral("/threshold"), l_.thresholdDb());
+}
+
+// Pairs stored by an earlier version have no offset.  They all used the one
+// offset there was, so each gets that before any of them changes it.
+void AgcMemory::fillOffsets() {
+    QSettings s;
+    s.beginGroup(key_.section(QLatin1Char('/'), 0, -3));
+    for (const QString &band : s.childGroups()) {
+        s.beginGroup(band);
+        for (const QString &mode : s.childGroups()) {
+            const QString k = mode + QStringLiteral("/offset");
+            if (!s.contains(k)) s.setValue(k, l_.offsetDb());
+        }
+        s.endGroup();
+    }
 }
 
 bool AgcMemory::recall() {
     const QSettings s;
     const QString speed = s.value(key_ + QStringLiteral("/speed")).toString();
     if (speed.isEmpty()) return false;
+    if (!s.contains(key_ + QStringLiteral("/offset"))) fillOffsets();
     applying_ = true;
+    bool offOk = false, thrOk = false;
+    const double off = s.value(key_ + QStringLiteral("/offset")).toDouble(&offOk);
+    const double thr = s.value(key_ + QStringLiteral("/threshold")).toDouble(&thrOk);
+    if (offOk) l_.setOffsetDb(off);
+    if (thrOk) l_.setManualThresholdDb(thr);
     l_.setSpeed(speed);
     if (s.value(key_ + QStringLiteral("/auto"), false).toBool()) {
         l_.setAutoOn(true);
+    } else if (thrOk) {
+        l_.setThresholdDb(thr);
     } else {
-        bool ok = false;
-        const double db = s.value(key_ + QStringLiteral("/threshold")).toDouble(&ok);
-        if (ok) l_.setThresholdDb(db);
-        else    l_.setAutoOn(false);
+        l_.setAutoOn(false);
     }
     applying_ = false;
     return true;
