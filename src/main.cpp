@@ -26,6 +26,7 @@
 #include "wire/ILV.h"       // P0.b direct port — reference ilv.h verbatim (pcm->xmtr[].pilv)
 #include "wire/CMaster.h"   // create_cmaster() / destroy_cmaster() / pcm
 #include "tci/TciTxBridge.h"  // TCI TX-audio re-home bridge (sink + InboundTCITxAudio cb)
+#include "agcmemory.h"        // AGC per band and mode
 #include "eqmodel.h"          // #50 native TX parametric EQ — txProcessCb wire hook
 #include "speechmodel.h"      // #88 native TX speech rack — txProcessCb wire hook
 #include "combinatormodel.h"  // #51 native TX combinator — txProcessCb wire hook
@@ -1229,6 +1230,10 @@ int main(int argc, char *argv[])
     auto *profileSettings = new QSettings(&app);  // app org/app name (set at startup)
     lyra::profile::ProfileBindings pb;
     pb.isTxActive = [stream]() { return stream->moxActive(); };
+    pb.agcIsPerBand = []() {
+        auto *m = lyra::ui::AgcMemory::instance();
+        return m && m->enabled();
+    };
     pb.capture = [prefs, stream, wdspEngine]() {
         lyra::profile::Profile p;
         // NOTE: mode is deliberately NOT captured — a profile is a pure
@@ -1334,7 +1339,8 @@ int main(int argc, char *argv[])
         // tuneDrivePct / txDriveLevel NOT applied — BandMemory owns per-band
         // TX power + tune drive; a profile load leaves them untouched.
         prefs->setTciRxGainDb(p.tciRxGainDb);
-        wdspEngine->setAgcMode(p.agcMode);
+        if (auto *m = lyra::ui::AgcMemory::instance(); !m || !m->enabled())
+            wdspEngine->setAgcMode(p.agcMode);   // else the band + mode owns AGC
         wdspEngine->setAutoMuteOnTx(p.autoMuteOnTx);
         // #160: ALC ceiling + Leveler trio (these forward to the live TXA
         // chain via the txControl_ seam; safe to push any time).
@@ -1633,6 +1639,9 @@ int main(int argc, char *argv[])
     }
     // Prefs already restored the last operating mode.  Apply a matching
     // chain: mode-family binding → last active profile → Default.
+    if (auto *m = lyra::ui::AgcMemory::instance())
+        QObject::connect(m, &lyra::ui::AgcMemory::enabledChanged, profiles,
+                         &lyra::profile::ProfileManager::refreshModified);
     profiles->applyDefaultAtStartup(prefs->mode());
 
     // Defer the WDSP load / wisdom / channel-open to the FIRST

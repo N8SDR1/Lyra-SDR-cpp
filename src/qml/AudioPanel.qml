@@ -590,7 +590,7 @@ Rectangle {
                             HoverHandler { id: agcLblHov }
                             LyraHoverHelp {
                                 title: qsTr("AGC")
-                                text: qsTr("Left-click: cycle Off → Fast → Med → Slow. Wheel: threshold ±1 dBFS. Right-click: type it. Lower (more negative) = more weak-signal gain.")
+                                text: qsTr("Left-click: cycle Off → Fast → Med → Slow. Wheel: threshold ±1 dBFS. Right-click: type it, or have AGC remembered for each band and mode. Lower (more negative) = more weak-signal gain.")
                                 hovered: agcLblHov.hovered || agcMa.containsMouse
                             }
                     }
@@ -636,6 +636,10 @@ Rectangle {
                     x: 0; y: parent.height + 2
                     padding: 8
                     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                    background: Rectangle { color: "#0c141c"; radius: 6
+                                            border.color: "#2a4a5a"; border.width: 1 }
+                    Column {
+                    spacing: 6
                     Row {
                         spacing: 8
                         Label { text: qsTr("AGC thr"); color: root.cMuted
@@ -692,6 +696,21 @@ Rectangle {
                             color: root.cText; font.family: "Consolas"
                             anchors.verticalCenter: parent.verticalCenter
                         }
+                    }
+                    CheckBox {
+                        id: agcMemChk
+                        visible: AgcMemory !== null
+                        text: qsTr("Remember for each band and mode")
+                        checked: AgcMemory ? AgcMemory.enabled : false
+                        onToggled: if (AgcMemory) AgcMemory.setEnabled(checked)
+                        font.pixelSize: 11
+                        contentItem: Text {
+                            text: agcMemChk.text; color: root.cText
+                            font: agcMemChk.font
+                            leftPadding: agcMemChk.indicator.width + 6
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
                     }
                 }
             }

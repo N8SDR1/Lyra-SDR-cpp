@@ -69,6 +69,7 @@ class BandPlan;
 class StatusBus;
 class TimeSync;
 class BandMemory;
+class AgcMemory;
 class GenSlots;
 class XvtrSlots;
 class TimeStations;
@@ -494,6 +495,7 @@ private:
     StatusBus                  *statusBus_ = nullptr; // transient status messages (QML+C++)
     int                         lastBandState_ = -1;  // -1 unknown / 0 out-of-band / 1 in-band
     TimeSync                   *timeSync_ = nullptr;  // NTP clock-drift check
+    AgcMemory                  *agcMemory_ = nullptr; // AGC per band + mode (optional)
     BandMemory                 *bandMemory_ = nullptr;// per-band mode/dB-range memory
     GenSlots                   *gen_ = nullptr;       // GEN1/2/3 general-coverage slots
     XvtrSlots                  *xvtr_ = nullptr;      // Band-dock transverter slots

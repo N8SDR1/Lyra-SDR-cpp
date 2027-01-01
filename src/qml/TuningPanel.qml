@@ -1074,7 +1074,6 @@ Rectangle {
                         spacing: 8
                         Label {
                             text: qsTr("Name (optional)")
-                            color: "#cdd9e5"
                         }
                         TextField {
                             id: nameField

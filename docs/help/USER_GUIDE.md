@@ -2831,6 +2831,15 @@ laid out in old Lyra's three-row arrangement:
   recovers in ~50 ms with no hang, Med in ~250 ms, Slow holds ~1 s then
   decays over ~500 ms (industry-standard time constants). The cell shows the AGC
   **threshold** and the **live gain action** (dB) beside the mode.
+  **AGC for each band and mode:** right-click the AGC cell and tick
+  **Remember for each band and mode** (also in **Settings → DSP**). Each
+  band then keeps its own AGC speed, threshold and Auto setting for SSB,
+  CW, digital, AM, SAM, DSB and FM, so 40 m CW can stay on Fast while 40 m
+  SSB stays on Slow. Set AGC the way you like it on each one, once. The
+  first time you visit a band and mode, it keeps the AGC you had. While
+  this is on, TX profiles don't change AGC. RX2 uses the same AGC as RX1.
+  It pauses while Remote is connected. It starts off, and turning it off
+  gives you one AGC setting everywhere again.
 
 **Row 3 — Noise Reduction character**
 
@@ -4716,7 +4725,8 @@ is the openHPSDR "TX profile" idea, done Lyra-native.
 equal while it is on); mic source, mic gain, 20 dB mic boost; the Tune-drive
 toggle + tune-drive %, and the TX drive level (your power knob); the TCI
 RX and TX gains; the **VAC source** (VAC1 enable, auto-enable-for-digital,
-and the VAC RX/TX gains); AGC mode; auto-mute-on-TX; and the TX
+and the VAC RX/TX gains); AGC mode (not used while AGC is remembered for
+each band and mode); auto-mute-on-TX; and the TX
 safety-timeout (minutes + bypass). Because mic source *and* VAC enable are
 both stored, one profile can flip you from a TCI/voice setup to a
 VAC/digital setup as a unit — see

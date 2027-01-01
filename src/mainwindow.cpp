@@ -8,6 +8,7 @@
 #include "statusbus.h"
 #include "timesync.h"
 #include "bandmemory.h"
+#include "agcmemory.h"
 #include "genslots.h"
 #include "xvtrslots.h"
 #include "time_stations.h"
@@ -31,6 +32,7 @@
 #include "metermodel.h"
 #include "tunermemory.h"
 #include "profile/ProfileManager.h"  // complete type for setContextProperty(QObject*)
+#include "rig/RigScope.h"
 #include "profile/CompanionLauncher.h" // #193 launch digital app on explicit profile pick
 #include "appsstore.h"
 #include "webreceivers.h"
@@ -925,6 +927,40 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
             return (p2 && p2->isRunning())
                  ? we->spectrumFloorRawDbFs()
                  : m->noiseFloorWdspRawDbFs();
+        });
+    }
+
+    // AGC per band and mode (optional).  After bandMemory_, so on a band
+    // change that band's mode is already in place when this looks.
+    if (auto *we = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_)) {
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        AgcMemoryLinks l;
+        l.key = [this, st]() -> QString {
+            if (!st || (desk_ && desk_->attached()) || lyra::deskApplyQuiet())
+                return {};
+            const QString band = st->bandIdFor(st->rx1FreqHz());
+            return lyra::rig::scope::rigKey(QStringLiteral("agc_mem/"))
+                 + (band.isEmpty() ? QStringLiteral("other") : band)
+                 + QLatin1Char('/')
+                 + lyra::profile::ProfileManager::modeFamily(prefs_->mode());
+        };
+        l.speed          = [we]() { return we->agcMode(); };
+        l.setSpeed       = [we](const QString &m) { we->setAgcMode(m); };
+        l.thresholdDb    = [we]() { return we->agcThreshDb(); };
+        l.setThresholdDb = [we](double db) { we->setAgcThreshDb(db); };
+        l.autoOn         = [we]() { return we->autoAgcThresh(); };
+        l.setAutoOn      = [we](bool on) { we->setAutoAgcThresh(on); };
+        agcMemory_ = new AgcMemory(std::move(l), this);
+        connect(prefs_, &Prefs::modeChanged, agcMemory_, &AgcMemory::onPlaceChanged);
+        if (st)
+            connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged,
+                    agcMemory_, &AgcMemory::onPlaceChanged);
+        for (auto sig : {&lyra::dsp::WdspEngine::agcModeChanged,
+                         &lyra::dsp::WdspEngine::autoAgcThreshChanged})
+            connect(we, sig, agcMemory_, &AgcMemory::onAgcChanged);
+        connect(we, &lyra::dsp::WdspEngine::agcThreshDbChanged, agcMemory_,
+                [this, we]() {
+            if (!we->autoAgcThresh()) agcMemory_->onAgcChanged();
         });
     }
 
@@ -2732,6 +2768,8 @@ QQuickWidget *MainWindow::makeQuick(const QString &qmlFile) {
         QStringLiteral("Status"), statusBus_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("BandMemory"), bandMemory_);
+    qw->rootContext()->setContextProperty(
+        QStringLiteral("AgcMemory"), agcMemory_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("Gen"), gen_);
     qw->rootContext()->setContextProperty(

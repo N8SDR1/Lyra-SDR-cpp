@@ -3,6 +3,7 @@
 #include "settingsdialog.h"
 
 #include "desk_link.h"
+#include "agcmemory.h"
 #include "eqmodel.h"
 #include "speechmodel.h"
 #include "combinatormodel.h"
@@ -12275,6 +12276,22 @@ QWidget *SettingsDialog::buildDspTab() {
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     outer->addWidget(box);
+
+    if (auto *mem = AgcMemory::instance()) {
+        auto *agcBox = new QGroupBox(tr("AGC"));
+        auto *agcLay = new QVBoxLayout(agcBox);
+        auto *chk = new QCheckBox(tr("Remember AGC for each band and mode"));
+        chk->setChecked(mem->enabled());
+        chk->setToolTip(tr(
+            "Each band keeps its own AGC speed, threshold and Auto setting "
+            "for SSB, CW, digital, AM, SAM, DSB and FM.  TX profiles then "
+            "leave AGC alone.  Off = one AGC setting everywhere."));
+        connect(chk, &QCheckBox::toggled, mem, &AgcMemory::setEnabled);
+        connect(mem, &AgcMemory::enabledChanged, chk,
+                [chk, mem]() { chk->setChecked(mem->enabled()); });
+        agcLay->addWidget(chk);
+        outer->addWidget(agcBox);
+    }
 
     // Why Lyra's DSP page is so much smaller than Thetis's "DSP → Options"
     // (heads off the "where are my buffer / filter-size / latency knobs?"

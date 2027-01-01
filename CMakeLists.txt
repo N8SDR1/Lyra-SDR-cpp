@@ -510,6 +510,8 @@ qt_add_executable(lyra
     src/timesync.cpp
     src/bandmemory.h
     src/bandmemory.cpp
+    src/agcmemory.h
+    src/agcmemory.cpp
     src/backup.h
     src/backup.cpp
     src/genslots.h
@@ -1295,6 +1297,19 @@ add_executable(test_cw_swr EXCLUDE_FROM_ALL
 target_include_directories(test_cw_swr PRIVATE src)
 if(MSVC)
     target_compile_options(test_cw_swr PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# AGC remembered per band and mode (agcmemory.h).
+add_executable(test_agc_memory EXCLUDE_FROM_ALL
+    scratch/test_agc_memory.cpp
+    src/agcmemory.h
+    src/agcmemory.cpp
+)
+target_include_directories(test_agc_memory PRIVATE src)
+target_link_libraries(test_agc_memory PRIVATE Qt6::Core)
+set_target_properties(test_agc_memory PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_agc_memory PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Instant replay test (InstantReplay.h).  Qt-free; EXCLUDE_FROM_ALL.

@@ -168,6 +168,8 @@ int main(int argc, char **argv) {
         b.capture    = [&] { return live; };
         b.apply      = [&](const Profile &p) { const QString n = live.name; live = p; live.name = n; };
         b.isTxActive = [&] { return txActive; };
+        bool agcPerBand = false;
+        b.agcIsPerBand = [&] { return agcPerBand; };
         ProfileManager mgr(std::move(b), std::move(st));
 
         bool lastModified = false;
@@ -177,6 +179,17 @@ int main(int argc, char **argv) {
         mgr.saveAs("A");
         CHECK(mgr.activeName() == "A");
         CHECK(mgr.names().contains("A"));
+        CHECK(!mgr.isModified());
+
+        // AGC remembered per band and mode: not the profile's business
+        const QString agc0 = live.agcMode;
+        live.agcMode = "fast";
+        CHECK(mgr.isModified()); CHECK(mgr.changes().size() == 1);
+        agcPerBand = true;
+        CHECK(!mgr.isModified()); CHECK(mgr.changes().isEmpty());
+        mgr.saveActive();
+        CHECK(mgr.storedProfile("A").agcMode == agc0);
+        agcPerBand = false; live.agcMode = agc0;
         CHECK(!mgr.isModified());
 
         live.micGainDb = 9.0;                 // mutate live state

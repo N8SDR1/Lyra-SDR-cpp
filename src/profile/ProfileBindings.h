@@ -27,6 +27,10 @@ struct ProfileBindings {
     // True while the wire MOX bit is set — the manager must NOT apply a
     // profile (source/BW switch) mid-transmit (the §15.25 discipline).
     std::function<bool()> isTxActive = [] { return false; };
+
+    // True while AGC is remembered per band and mode.  A profile then
+    // neither sets AGC nor counts as modified because of it.
+    std::function<bool()> agcIsPerBand = [] { return false; };
 };
 
 }  // namespace lyra::profile
