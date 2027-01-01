@@ -98,6 +98,7 @@
 // #91 VOX — pure mic-RMS gate (hardware-free decision core).
 #include "tx/CwKeyerConfig.h"
 #include "tx/PaddleKey.h"
+#include "tx/PttLine.h"
 #include "tx/VoxDetector.h"
 #include "tx/VoxKeyGate.h"
 #include "tx/CwSwrDwell.h"
@@ -1604,6 +1605,10 @@ public:
         // Forward-compat: Cw lands with its subsystem, same pattern.
     };
     void requestMox(bool on, PttSource source);     // explicit
+    // Who is about to ask for transmit, for the log only ("TX: keyed by ...").
+    // Used by the next request and then forgotten.
+    Q_INVOKABLE void keyedBy(const QString &who) { keyedBy_ = who; }
+    void logPttHeldAtConnect();
 
     // Read the source of the currently-active (or most-recently-active)
     // PTT request.  Stable across the keydown/keyup transitions; gets
@@ -2641,7 +2646,8 @@ private:
     // construction).  Replaces the prior `thread_local bool prev`
     // inside the wire-side `hw_ptt_sink` lambda; reference-
     // faithful "FSM polls prn->ptt_in on its own clock" posture.
-    bool                 lastHwPttLevel_ = false;
+    lyra::tx::PttLine    hwPttLine_;
+    QString              keyedBy_;   // see keyedBy()
     QTimer               hwPttTimer_;
 
     // ── #91 VOX ── all Qt-main-thread state (onVoxPoll sole owner)

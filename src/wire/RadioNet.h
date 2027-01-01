@@ -678,6 +678,8 @@ int  takeFwdPowerIntervalMax();
 // them.  Written on the EP6 thread.
 void noteKeyLines(int c0);
 int  keyLines();
+bool keyLinesReported();      // any since forgetKeyLines()
+void forgetKeyLines();        // on connect, before the radio is heard
 
 // ===== §1.12 supplement — `create_rnet()` allocator =====
 //

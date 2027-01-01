@@ -5465,6 +5465,11 @@ you touch between QSOs.
   press doesn't key after enabling, the issue is upstream of Lyra
   (HL2 connector / switch / cable / wiring) — Lyra can't paper
   over a dirty level at rest.
+  If the PTT is **already on when Lyra connects** (foot on the switch, a
+  stuck switch, a wiring fault), Lyra stays in receive: let go and press
+  again. This works the same on every radio.
+  **What keyed the radio?** **Help → Show Log…** has a line every time,
+  for example *TX: keyed by the space bar* or *TX: keyed by a TCI program*.
 - **RX resume delay after unkey** (spin box, default **50 ms**, range
   0 – 500 ms) — how long RX audio stays muted *after* you unkey, so the
   transmit tail still working through the receiver's DSP pipeline drains

@@ -238,10 +238,12 @@ P2RxBridge::P2RxBridge(lyra::ipc::HL2Stream *stream,
                 // with the radio's keyer on, the paddle path decides.
                 if (stream_) stream_->onP2KeyLines(pttBits & 0x07);
                 const bool hwPtt = (pttBits & 0x01u) != 0;
-                if (hwPtt != lastHardwarePtt_) {
-                    lastHardwarePtt_ = hwPtt;
-                    if (stream_ && stream_->hwPttEnabled()
-                            && !(hwPtt && stream_->p2CwKeyer().on))
+                const auto act = pttLine_.tick(hwPtt);
+                if (act != lyra::tx::PttLine::Act::None && stream_
+                        && stream_->hwPttEnabled()) {
+                    if (act == lyra::tx::PttLine::Act::HeldAtConnect)
+                        stream_->logPttHeldAtConnect();
+                    else if (!(hwPtt && stream_->p2CwKeyer().on))
                         stream_->requestMoxFromHwPtt(hwPtt);
                 }
                 emit telemetryChanged();
@@ -799,7 +801,7 @@ void P2RxBridge::resetTxUiState() {
     txEffectiveDrive_ = 0;
     txStateDetail_ = QStringLiteral("Disconnected");
     ducFifoSamples_ = 0;
-    lastHardwarePtt_ = false;
+    pttLine_.reset();
     alexAntennaSelect_ = false;
 }
 

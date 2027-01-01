@@ -75,7 +75,8 @@ public:
     // The radio side on its own, for other things that press Lyra's buttons
     // (keyboard shortcuts).
     static std::unique_ptr<MidiRig> makeRig(
-        const MidiTargets &t, std::function<void(const QString &)> notify);
+        const MidiTargets &t, std::function<void(const QString &)> notify,
+        const QString &who = QStringLiteral("a MIDI controller"));   // for the log
 
     bool    enabled() const { return enabled_; }
     QString device() const  { return device_; }

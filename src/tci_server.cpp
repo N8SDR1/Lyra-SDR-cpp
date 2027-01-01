@@ -2947,6 +2947,7 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
             keyOwner_ = ws;
             keyOwnerMs_ = rateClock_.elapsed();
             stream_->setTuneEnabled(true);
+            stream_->keyedBy(QStringLiteral("a TCI program"));
             stream_->requestMox(true);
         } else {
             keyOwner_ = nullptr;

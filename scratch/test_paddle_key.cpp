@@ -1,5 +1,6 @@
 // PaddleKey: a paddle in a Protocol 2 radio's jack -> transmit / receive.
 #include "tx/PaddleKey.h"
+#include "tx/PttLine.h"
 #include "wire/P2TxPackets.h"
 #include <cstdio>
 using K = lyra::tx::PaddleKey;
@@ -36,6 +37,20 @@ int main() {
     { K k; k.tick(0, true, false, 0); k.tick(3, true, false, 10);
       CHECK(k.tick(3, false, false, 20).act == A::Release, "keyer switched off while keyed: lets go");
       CHECK(k.tick(3, true, false, 30).act == A::None, "a held paddle does not key again"); }
+    // The radio's PTT input (foot switch).
+    {
+        using L = lyra::tx::PttLine; using P = L::Act;
+        L l;
+        CHECK(l.tick(true) == P::HeldAtConnect, "PTT already on at connect: not a press");
+        CHECK(l.tick(true) == P::None, "still held: nothing");
+        CHECK(l.tick(false) == P::Release, "let go");
+        CHECK(l.tick(true) == P::Press, "pressed again: transmit");
+        l.reset();
+        CHECK(l.tick(true) == P::HeldAtConnect, "reconnected while held: not a press");
+        L n;
+        CHECK(n.tick(false) == P::None && n.tick(true) == P::Press, "normal start, first press keys");
+        CHECK(n.tick(true) == P::None && n.tick(false) == P::Release, "and releases");
+    }
     // Paddle in the radio's jack (issue #30).
     {
         lyra::tx::CwKeyerConfig k;

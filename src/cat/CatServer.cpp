@@ -485,6 +485,7 @@ void CatServer::keyFromCat(bool on) {
     }
     // Already keyed by someone else (mic, foot switch): not ours to drop.
     const bool others = stream_->keyWanted() && !catKeyed_;
+    stream_->keyedBy(QStringLiteral("a CAT program"));
     stream_->requestMox(true);
     catKeyed_ = !others && stream_->keyWanted();   // false if refused
     if (!catKeyed_) return;

@@ -1798,6 +1798,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         // 0 if that override was cleared without rewriting the slider.
         if (!st->tuneEnabled())
             st->setTuneDriveOverride(-1);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteTune, this, [this, deskTxRefuse](bool on) {
@@ -1819,6 +1820,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         }
         desk_->setKeying(true);
         st->setTuneEnabled(true);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteTwoTone, this, [this, deskTxRefuse](bool on) {
@@ -1840,6 +1842,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         }
         desk_->setKeying(true);
         st->setTwoToneEnabled(true);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteDigital, this, [this, deskTxLimit](bool on) {
@@ -1878,6 +1881,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         if (tci_) tci_->armDeskDigitalInput();
         if (!st->tuneEnabled())
             st->setTuneDriveOverride(-1);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
         if (st->moxActive())
             desk_->sendDigitalState(true);
@@ -2446,7 +2450,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
                 lyra::midi::MidiController::makeRig(t, [this](QString m) {
                     m.replace(QStringLiteral("MIDI: "), QStringLiteral("Shortcut: "));
                     statusBar()->showMessage(m, 6000);
-                }), this);
+                }, QStringLiteral("a keyboard shortcut")), this);
             connect(t.stream, &lyra::ipc::HL2Stream::moxActiveChanged, keys_,
                     [this](bool on) { if (!on) keys_->noteMoxOff(); });
             connect(qApp, &QGuiApplication::applicationStateChanged, keys_,
@@ -3552,7 +3556,10 @@ void MainWindow::buildDocks() {
             if (st->tuneDriveOverride() != raw) st->setTuneDriveOverride(raw);
         };
         h.radio.txHz   = [st](quint32 hz) { st->setSweepTxHz(hz); };
-        h.radio.key    = [st](bool on) { st->requestMox(on); };
+        h.radio.key    = [st](bool on) {
+            st->keyedBy(QStringLiteral("SWR Sweep"));
+            st->requestMox(on);
+        };
         h.radio.wanted = [st]() { return st->moxRequested(); };
         h.radio.onAir  = [st]() { return st->moxActive(); };
         h.radio.fwdW   = [st]() { return st->fwdPowerCalW(); };
@@ -4114,7 +4121,10 @@ void MainWindow::setUpPowerCurve(PowerCurveBox *box) {
     h.dialBand = [st]() { return lyra::paPowerBandIndexForFreq(int(st->rx1FreqHz())); };
     h.radio.part = [h](int raw) { return h.part(raw, h.dialBand()); };
     h.radio.coarse = [this]() { return !(p2Bridge_ && p2Bridge_->isRunning()); };
-    h.radio.key    = [st](bool on) { st->requestMox(on); };
+    h.radio.key    = [st](bool on) {
+        st->keyedBy(QStringLiteral("the power curve measurement"));
+        st->requestMox(on);
+    };
     h.radio.wanted = [st]() { return st->moxRequested(); };
     h.radio.onAir  = [st]() { return st->moxActive(); };
     h.radio.fwdW   = [st]() { return st->fwdPowerW(); };
@@ -7598,6 +7608,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                 const bool inDialog = fw && qobject_cast<QDialog *>(fw->window());
                 if (!isEditableFocus(fw) && !inDialog
                     && !QApplication::activePopupWidget()) {
+                    st->keyedBy(QStringLiteral("the space bar"));
                     st->requestMox(true);        // key ON
                     spaceConsumedPress_ = true;
                     return true;
