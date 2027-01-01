@@ -86,6 +86,7 @@
 #include "wire/Router.h"      // create_router/destroy_router (reference: via cmcomm.h)
 #include "wire/wdspcalls.h"   // the operator-approved wdsp.dll linkage seam
 #include "tx/MicLevelMeter.h" // VOX level (read-only)
+#include "tx/PhrotLearn.h"    // "Learn my voice" (read-only)
 #include "wire/P2TxCmaster.h" // p2TxMicHeld
 #include "wire/TxGain.h"      // create_txgain/destroy_txgain/xtxgain (TX power gain block)
 
@@ -489,6 +490,10 @@ void xcmaster (int stream)
 			if (pcm->TxPlateProcess)
 				(*pcm->TxPlateProcess)(pcm->xcm_insize[stream], pcm->in[stream]);
 		}
+		// Phase rotator "Learn my voice" (Lyra-native, read-only): the live
+		// mic as it enters the modulator.  Returns at once unless learning.
+		if (clip == 0 && !_InterlockedAnd (&pcm->xmtr[tx].use_tci_audio, 1) && !p2TxMicHeld())
+			lyra::tx::phrotCapture().feed(reinterpret_cast<const double *>(pcm->in[stream]), pcm->xcm_insize[stream]);
 		if (pcm->TxBurstProcess)
 			(*pcm->TxBurstProcess)(pcm->xcm_insize[stream], pcm->in[stream]);
 		// Speech-shaped cal stimulus.  Last writer before the modulator

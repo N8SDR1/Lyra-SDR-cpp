@@ -378,6 +378,10 @@ qt_add_executable(lyra
     src/tx/VoxDetector.cpp
     src/tx/VoxKeyGate.h
     src/tx/MicLevelMeter.h
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+    src/phrotlearnbox.h
+    src/phrotlearnbox.cpp
     src/tx/CwKeyerConfig.h
     src/tx/PaddleKey.h
     src/tx/ClipRecorderPlayer.h
@@ -1310,6 +1314,32 @@ target_link_libraries(test_agc_memory PRIVATE Qt6::Core)
 set_target_properties(test_agc_memory PROPERTIES AUTOMOC ON)
 if(MSVC)
     target_compile_options(test_agc_memory PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Phase rotator "Learn my voice" (PhrotLearn.h), checked with the real engine.
+add_executable(test_phrot_learn EXCLUDE_FROM_ALL
+    scratch/test_phrot_learn.cpp
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+)
+target_include_directories(test_phrot_learn PRIVATE src)
+target_link_libraries(test_phrot_learn PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_phrot_learn PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_phrot_box EXCLUDE_FROM_ALL
+    scratch/test_phrot_box.cpp
+    src/phrotlearnbox.h
+    src/phrotlearnbox.cpp
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+)
+target_include_directories(test_phrot_box PRIVATE src)
+target_link_libraries(test_phrot_box PRIVATE Qt6::Widgets)
+set_target_properties(test_phrot_box PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_phrot_box PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Pulsed tune (TunePulse.h), and the pulses the real engine makes.

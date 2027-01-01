@@ -89,6 +89,7 @@ void (*SetTXALevelerSt)(int, int) = nullptr;
 void (*SetTXALevelerDecay)(int, int) = nullptr;
 void (*SetTXALevelerTop)(int, double) = nullptr;
 void (*SetTXAPHROTRun)(int, int) = nullptr;   // #109 phase rotator run
+void (*SetTXAPHROTCorner)(int, double) = nullptr;   // phase rotator frequency
 void (*SetTXACFIRRun)(int, int) = nullptr;    // TXA compensating FIR run (P2 DUC droop pre-correction)
 void (*SetTXACTCSSRun)(int, int) = nullptr;   // FM sub-tone run (off for basic FM)
 void (*SetTXAFMDeviation)(int, double) = nullptr;   // #107 FM peak deviation Hz
@@ -194,6 +195,7 @@ static bool g_psClassic = false;
     X(SetTXALevelerDecay)   \
     X(SetTXALevelerTop)     \
     X(SetTXAPHROTRun)       \
+    X(SetTXAPHROTCorner)    \
     X(SetTXACFIRRun)        \
     X(SetTXACTCSSRun)       \
     X(SetTXAFMDeviation)    \

@@ -14,6 +14,7 @@
 // callers of the new wire layer for the first time; nothing reads
 // the bound state yet (rxWorkerLoop / txWorkerLoop are still the
 // live RX/TX path until later stages).
+#include "tx/PhrotLearn.h"      // phase rotator limits
 #include "tx/MicLevelMeter.h"   // VOX — level of the chosen mic
 #include "tx/CwKeyer.h"         // #105 CW-3a — host CW keyer (CWX) element pump
 #include "dsp/WaterfallId.h"    // #175 — TX waterfall callsign-ID raster generator
@@ -668,6 +669,11 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     // #109 — PHROT enable (default ON = WDSP/reference posture).
     phrotEnabled_ = QSettings().value(QStringLiteral("tx/phrotEnabled"),
                                       kDefaultPhrotEnabled).toBool();
+    phrotVoiceHz_ = QSettings().value(QStringLiteral("tx/phrotVoiceHz"), 0.0).toDouble();
+    if (!(phrotVoiceHz_ >= lyra::tx::kPhrotMinHz && phrotVoiceHz_ <= lyra::tx::kPhrotMaxHz))
+        phrotVoiceHz_ = 0.0;
+    phrotVoiceOn_ = phrotVoiceHz_ > 0.0
+        && QSettings().value(QStringLiteral("tx/phrotVoiceOn"), false).toBool();
     // #107 — FM operator knobs (deviation / CTCSS enable + tone).
     fmDeviationHz_ = std::clamp(
         QSettings().value(QStringLiteral("tx/fmDeviationHz"),
@@ -5477,6 +5483,33 @@ void HL2Stream::setPhrotEnabled(bool on) {
     applyPhrotRun();
 }
 
+// The learned frequency, or the engine's standard one.  Sent only when it
+// differs from what the engine already runs, so nothing changes for anyone
+// who never uses "My voice".
+void HL2Stream::applyPhrotCorner() {
+    const double hz = phrotCornerHz();
+    std::function<void(double)> fwd;
+    {
+        std::lock_guard<std::mutex> lk(txControlMtx_);
+        fwd = txControl_.setPhrotCorner;
+    }
+    if (!fwd || hz == phrotCornerSent_) return;
+    phrotCornerSent_ = hz;
+    fwd(hz);
+}
+
+void HL2Stream::setPhrotVoice(bool on, double hz) {
+    if (!(hz >= lyra::tx::kPhrotMinHz && hz <= lyra::tx::kPhrotMaxHz)) hz = 0.0;
+    if (hz <= 0.0) on = false;
+    if (on == phrotVoiceOn_ && hz == phrotVoiceHz_) return;
+    phrotVoiceOn_ = on;
+    phrotVoiceHz_ = hz;
+    QSettings().setValue(QStringLiteral("tx/phrotVoiceOn"), on);
+    QSettings().setValue(QStringLiteral("tx/phrotVoiceHz"), hz);
+    emit phrotVoiceChanged();
+    applyPhrotCorner();
+}
+
 // #107 — push the EFFECTIVE CTCSS run (operator enable AND FM mode) to the
 // WDSP TX channel.  CTCSS is an FM-only modulator stage (WDSP mode 5); any
 // other mode forces run=0.  Called from the operator toggle, every
@@ -6565,6 +6598,7 @@ void HL2Stream::registerTxControl(TxControl ctl) {
     if (pushLevelerDecay) pushLevelerDecay(levelerDecayMs_);
     if (pushAmCarrier)    pushAmCarrier(amCarLin);
     if (pushPhrot)        pushPhrot(phrotOn);
+    applyPhrotCorner();
     if (pushFmDev)        pushFmDev(fmDev);
     if (pushCtcssFreq)    pushCtcssFreq(ctcssFreq);
     if (pushCtcssRun)     pushCtcssRun(ctcssOn);

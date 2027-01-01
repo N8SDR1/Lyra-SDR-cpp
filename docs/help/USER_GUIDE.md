@@ -6197,6 +6197,31 @@ phase-rotator control.
 | Setting | Default | What it does |
 |---|---|---|
 | **Enabled** | ON | Master phase-rotator on/off. Default ON (the WDSP / reference posture). |
+| **Use my voice's setting** | OFF | On: the frequency Lyra learned from your voice. Off: the standard 338 Hz. |
+
+**Learn my voice.** Voices differ, and so does the best rotator frequency.
+Lyra can find yours:
+
+1. Press **Start**, and choose SSB, AM or FM and your usual mic and TX
+   profile.
+2. Turn the receiver down or use headphones, so the mic hears only you.
+3. Click **Learn my voice** and talk the way you do on the air. **Nothing is
+   transmitted.** The bar counts seconds of speech up to 45; pauses don't
+   count, so it takes about a minute.
+4. Lyra tries the whole range on that recording and shows the best
+   frequency, how much more average power it allows for the same peaks, and
+   a picture of your speech **now** and **new**.
+5. Click **Use ... Hz** to take it. Save your TX profile to keep it with that
+   profile. Learn again if you change the mic or the EQ a lot.
+
+Expect a small gain: the rotator itself does most of the work, and a
+learned frequency usually adds up to about half a dB. Trust your ears and
+the reports you get.
+
+If your setting is already right, Lyra says so and changes nothing. To go
+back, untick **Use my voice's setting**: you have the standard 338 Hz again,
+and what Lyra learned is kept. Turning **Enabled** off switches the phase
+rotator off completely, as always.
 
 > **Auto-off in digital modes.** Phase rotation distorts FT8 / FT4 / RTTY /
 > other digital waveforms — they need a clean, linear TX chain — so Lyra

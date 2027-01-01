@@ -810,6 +810,7 @@ public:
         // for the same ALC ceiling).  Operator on/off, mirrors the
         // reference's Setup PHROT-enable checkbox.  Empty = no-op.
         std::function<void(bool)> setPhrotRun;
+        std::function<void(double)> setPhrotCorner;   // Hz
         // #107 — FM operator knobs.  setFmDeviation(Hz) → SetTXAFMDeviation;
         // setCtcssFreq(Hz) → SetTXACTCSSFreq; setCtcssRun(on) →
         // SetTXACTCSSRun.  Run is mode-gated (FM only) by applyCtcssRun().
@@ -1152,6 +1153,13 @@ public:
     double  levelerMaxGainLinear()  const { return levelerMaxGainLinear_;  }
     int     levelerDecayMs()        const { return levelerDecayMs_;        }
     bool    phrotEnabled()          const { return phrotEnabled_;          }
+    // "My voice": the learned rotator frequency (0 = never learned) and
+    // whether it is in use.  Not in use = the engine's standard 338 Hz.
+    double  phrotVoiceHz()          const { return phrotVoiceHz_;          }
+    bool    phrotVoiceOn()          const { return phrotVoiceOn_;          }
+    double  phrotCornerHz()         const {
+        return phrotVoiceOn_ && phrotVoiceHz_ > 0.0 ? phrotVoiceHz_ : kPhrotStandardHz;
+    }
     // §15.31 — ATT-on-TX operator surface getters.
     bool    attOnTxEnabled()        const { return attOnTxEnabled_;        }
     bool    rx2GroundOnTx()         const {
@@ -1690,6 +1698,7 @@ public slots:
     void setLevelerMaxGainLinear(double linear);
     void setLevelerDecayMs(int decay_ms);
     void setPhrotEnabled(bool on);   // #109 phase rotator on/off
+    void setPhrotVoice(bool on, double hz);   // hz 0 = nothing learned
     // §15.31 — ATT-on-TX enable + dB value.  Persist under tx/<key>,
     // emit the changed signal, and (if keyed right now) re-apply to the
     // wire live so the operator sees the effect mid-TX.
@@ -1984,6 +1993,7 @@ signals:
     void levelerMaxGainLinearChanged(double linear);
     void levelerDecayMsChanged(int decay_ms);
     void phrotEnabledChanged(bool on);   // #109 phase rotator
+    void phrotVoiceChanged();
     // §15.31 — ATT-on-TX operator surface.
     void attOnTxEnabledChanged(bool on);
     void rx2GroundOnTxChanged(bool on);
@@ -2154,6 +2164,7 @@ private:
     // to the WDSP TX channel.  Called from the operator toggle, every TX
     // mode change, and channel open.  Auto-OFF in DIGU/DIGL (mode 7/9).
     void applyPhrotRun();
+    void applyPhrotCorner();
     // Push the EFFECTIVE ALC ceiling and Leveler run.  In DIGU/DIGL (mode
     // 7/9) the ALC max gain is held at 1.0 or below, so it only limits
     // peaks over full scale, and the Leveler is off: both ride the gain of
@@ -2929,6 +2940,10 @@ private:
     // toggle just hands over control).  Forwarded to TxControl.setPhrotRun.
     static constexpr bool kDefaultPhrotEnabled = true;
     bool   phrotEnabled_          = kDefaultPhrotEnabled;
+    static constexpr double kPhrotStandardHz = 338.0;   // engine create-time value
+    double phrotVoiceHz_          = 0.0;
+    bool   phrotVoiceOn_          = false;
+    double phrotCornerSent_       = kPhrotStandardHz;   // what the engine runs now
     // §15.31 — ATT-on-TX operator surface.  Default ENABLED / 31 dB
     // (kAttOnTxDb) = the reference HL2 working posture.  Touched by the
     // Q_PROPERTY setters on the Qt main thread; the FSM reads them on

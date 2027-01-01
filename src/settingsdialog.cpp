@@ -4,6 +4,7 @@
 
 #include "desk_link.h"
 #include "agcmemory.h"
+#include "phrotlearnbox.h"
 #include "eqmodel.h"
 #include "speechmodel.h"
 #include "combinatormodel.h"
@@ -9565,6 +9566,55 @@ QWidget *SettingsDialog::buildTxTab() {
                     if (enBox->isChecked() != on) enBox->setChecked(on);
                 });
         form->addRow(enBox);
+
+        // "My voice": a learned frequency instead of the standard 338 Hz.
+        auto *voice = new QCheckBox(grp);
+        voice->setToolTip(tr(
+            "On: the phase rotator runs at the frequency Lyra learned from "
+            "your voice.  Off: the standard 338 Hz.  What it learned is "
+            "kept either way."));
+        const auto showVoice = [this, voice]() {
+            const QSignalBlocker b(voice);
+            const double hz = stream_->phrotVoiceHz();
+            voice->setEnabled(hz > 0.0);
+            voice->setChecked(stream_->phrotVoiceOn());
+            voice->setText(hz > 0.0
+                ? tr("Use my voice's setting (%1 Hz)").arg(hz, 0, 'f', 0)
+                : tr("Use my voice's setting (not learned yet)"));
+        };
+        showVoice();
+        connect(voice, &QCheckBox::toggled, this, [this](bool on) {
+            stream_->setPhrotVoice(on, stream_->phrotVoiceHz());
+        });
+        connect(stream_, &lyra::ipc::HL2Stream::phrotVoiceChanged, voice, showVoice);
+        form->addRow(voice);
+
+        PhrotLearnBox::Links links;
+        links.nowHz = [this]() {
+            return stream_->phrotEnabled() ? stream_->phrotCornerHz() : 0.0;
+        };
+        links.use = [this](double hz) {
+            stream_->setPhrotVoice(true, hz);
+            stream_->setPhrotEnabled(true);
+        };
+        links.whyNot = [this]() -> QString {
+            if (prefs_ && prefs_->micSource() == QLatin1String("tci"))
+                return tr("The transmit audio comes from a TCI program now. Choose "
+                          "your mic first.");
+            const QString m = prefs_ ? prefs_->mode() : QString();
+            if (m.startsWith(QLatin1String("DIG")) || m.startsWith(QLatin1String("CW")))
+                return tr("Choose a voice mode first (SSB, AM or FM).");
+            return {};
+        };
+        links.band = [this]() {
+            lyra::tx::PhrotBand b;
+            if (prefs_) {
+                b.lowHz  = prefs_->txFilterLow();
+                b.highHz = prefs_->txBandwidth();
+            }
+            return b;
+        };
+        form->addRow(new PhrotLearnBox(std::move(links), grp));
 
         rightCol->addWidget(grp);   // §15.28 — AUDIO + GAIN column
     }

@@ -229,6 +229,8 @@ extern void (*SetTXALevelerDecay)(int channel, int decay);
 extern void (*SetTXALevelerTop)(int channel, double maxgain);
 //   iir.c:665+       void SetTXAPHROTRun (int channel, int run);   // #109 phase rotator
 extern void (*SetTXAPHROTRun)(int channel, int run);
+//   phrot.c          void SetTXAPHROTCorner (int channel, double frequency);
+extern void (*SetTXAPHROTCorner)(int channel, double frequency);
 //   cfir.c           void SetTXACFIRRun (int channel, int run);
 //   TXA compensating FIR — pre-corrects the CIC interpolation droop of
 //   the 192 kHz P2 DUC across the TX passband.  Run ON only for a P2
