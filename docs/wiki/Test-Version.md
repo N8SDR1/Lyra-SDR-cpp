@@ -39,6 +39,20 @@ ANAN radios help the most.
 The new features stay off until you turn them on. How each one works is in the
 [User Guide](User-Guide).
 
+## Coming in the next test version
+
+Finished, but **not in 0.25.57.10 yet**:
+
+- **AGC gain slider** on the DSP + Audio panel, and an **Auto** that starts
+  with less hiss. Dragging the slider keeps Auto on.
+- **A PTT that is already on when Lyra connects no longer transmits.** Let go
+  and press again. All radios.
+- **The log says what keyed the radio:** foot switch, space bar, paddle, VOX,
+  MIDI, TCI and so on.
+
+**Too much hiss with Auto AGC today?** Right-click the AGC cell, turn **Auto**
+on and set **off** to about **25**. Higher = less hiss.
+
 ## First start of 0.25.57.10
 
 1. Close Lyra and install over it. Your settings stay.

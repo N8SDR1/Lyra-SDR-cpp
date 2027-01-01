@@ -63,6 +63,20 @@ For testers. The public version, **v0.25.57**, does not have these yet.
 The new features have been tried on a **Brick3SDR only**. Reports from a Hermes
 Lite 2 and from ANAN radios help the most.
 
+## Coming in the next test version
+
+Finished, but not in 0.25.57.10 yet.
+
+- **AGC gain slider** beside the AGC cell on the DSP + Audio panel, and an
+  **Auto** that starts with less hiss. With Auto on, the slider follows the
+  band noise; drag it for a little more or a little less gain and Auto stays
+  on. Each band and mode can keep its own.
+- **A PTT that is already on when Lyra connects no longer transmits.** Foot
+  on the switch, a stuck switch or a wiring fault: Lyra stays in receive
+  until you let go and press again.
+- **The log says what keyed the radio**, for example *TX: keyed by the space
+  bar*. See **Help → Show Log…**
+
 ## What's new in 0.25.57
 
 - **Instant replay.** **↺ Replay** on the top row plays the last 15 seconds

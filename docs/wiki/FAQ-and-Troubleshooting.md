@@ -165,6 +165,11 @@ at a time. The connected one is shown green/bold in the list.
 - On the HL2 jack, some firmware swaps L/R — there's a swap option if one ear
   is silent.
 
+**Too much hiss in my headphones with Auto AGC.**
+Right-click the **AGC** cell on the DSP + Audio panel. With **Auto** on, set
+the **off** number to about **25**; higher = less hiss, lower = weak signals
+louder. The next test version adds a slider for it.
+
 **Pops / clicks / glitches in the audio.**
 - Use a **wired** connection (ideally a dedicated NIC straight to the HL2),
   not Wi‑Fi.
@@ -284,6 +289,13 @@ That is **Path B** — not a virtual cable. **Out** = headset **speakers**.
 **Input** = headset **mic**, **Output** = `(none)`. Watch **MIC**, not
 watts. Windows Sound → Input must move when you speak. Step list:
 **[First Voice Setup → Path B](First-Voice-Setup)**.
+
+**Lyra went into transmit by itself.**
+Something pressed PTT. Common ones: the **space bar** (also from a shortcut
+pad or a Bluetooth remote that sends Space), a **foot switch** that is stuck
+or held, **VOX**, **MIDI**, or a logger or digital program over **TCI / CAT**.
+Unplug or switch them off one at a time. **TX Inhibit** blocks them all while
+you look. From the next test version, **Help → Show Log…** says what keyed it.
 
 **I key up but there's no/low power.**
 - Make sure **TX drive** is above 0 and, if your build requires it,
