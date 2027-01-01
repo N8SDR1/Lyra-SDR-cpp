@@ -42,6 +42,7 @@ class SpotHoleFeeder;
 class DxClusterFeeder;
 class MeterModel;
 class TunerMemory;
+class PowerCurveBox;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -78,6 +79,9 @@ public:
     bool selectTopic(const QString &topic);
     // Away desk. Calibration is the local radio's, so that tab stays hidden.
     void setRemoteDesk(bool on);
+    // Tabs are built when first shown, so the main window hands over how to
+    // connect the power-curve box rather than the connection itself.
+    void setPowerCurveSetup(std::function<void(PowerCurveBox *)> f) { powerCurveSetup_ = std::move(f); }
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -115,6 +119,7 @@ private:
     QWidget *buildTxTab();       // TX-1 component 5b: TR-sequencing
     QWidget *buildVoxTab();      // #91 VOX — voice-operated TX (own tab)
     QWidget *buildRecordingTab();// #201 session recorder — config + Sessions list
+    std::function<void(PowerCurveBox *)> powerCurveSetup_;
     QWidget *buildPaGainTab();   // TX power model Stage 3: per-band PA Gain table
                                  // + cos² amplitude envelope (amp
                                  // hot-switch protection knobs)

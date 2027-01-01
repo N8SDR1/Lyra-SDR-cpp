@@ -2782,9 +2782,12 @@ double HL2Stream::radioVolumeFor_(int requestedRaw) const {
     // slider value is raw·100/255.  gbb is the active TX band's PA Gain
     // (default 100 = neutral).  93.75 is the HL2 16-step DAC correction
     // (Thetis comment: "jump in steps of 16 but getting 6").
-    const double pct = requestedRaw * 100.0 / 255.0;
-    const int band = lyra::paPowerBandIndexForFreq(
-        ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed)));
+    return drivePart(requestedRaw, lyra::paPowerBandIndexForFreq(
+        ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed))));
+}
+
+double HL2Stream::drivePart(int raw, int band) const {
+    const double pct = raw * 100.0 / 255.0;
     const double gbb = (band >= 0 && band < kNumPaGainBands)
                            ? paGainByBand_[band].load(std::memory_order_relaxed)
                            : kPaGainDefault;
@@ -2794,6 +2797,20 @@ double HL2Stream::radioVolumeFor_(int requestedRaw) const {
                              ? 100.0 : 93.75;
     const double rv = pct * (gbb / 100.0) / denom;
     return rv < 0.0 ? 0.0 : (rv > 1.0 ? 1.0 : rv);
+}
+
+QString HL2Stream::powerCurve(int band) const {
+    if (band < 0 || band >= kNumPaGainBands) return {};
+    return QSettings().value(txCalKey_(QStringLiteral("pa_gain/%1/curve")
+        .arg(QString::fromUtf8(lyra::paPowerBandName(band))))).toString();
+}
+
+void HL2Stream::setPowerCurve(int band, const QString &json) {
+    if (band < 0 || band >= kNumPaGainBands) return;
+    const QString key = txCalKey_(QStringLiteral("pa_gain/%1/curve")
+        .arg(QString::fromUtf8(lyra::paPowerBandName(band))));
+    if (json.isEmpty()) QSettings().remove(key);
+    else                QSettings().setValue(key, json);
 }
 
 int HL2Stream::wattsFallbackCeilingRaw_(int band, double capW) const {

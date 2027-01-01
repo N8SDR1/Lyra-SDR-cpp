@@ -5,6 +5,7 @@
 #include "desk_link.h"
 #include "agcmemory.h"
 #include "phrotlearnbox.h"
+#include "powercurvebox.h"
 #include "eqmodel.h"
 #include "speechmodel.h"
 #include "combinatormodel.h"
@@ -8639,6 +8640,23 @@ QWidget *SettingsDialog::buildPaGainTab() {
         connect(mcTimer, &QTimer::timeout, page, mcRefresh);
         mcTimer->start();
         connect(page, &QObject::destroyed, [trimLabels]() { delete trimLabels; });
+    }
+
+    if (stream_) {
+        auto *pcGrp = new QGroupBox(tr("Power curve (per band)"), page);
+        auto *pcBox = new QVBoxLayout(pcGrp);
+        auto *pcText = new QLabel(
+            tr("Measures how many watts each Drive setting makes on the band you "
+               "are on.  It only measures: your Drive and Tune settings stay as "
+               "they are.  Calibrate the PWR meter for the band first.  Use a "
+               "dummy load, with the amplifier out of line."), pcGrp);
+        pcText->setWordWrap(true);
+        pcText->setProperty("paDir", true);
+        pcBox->addWidget(pcText);
+        auto *curve = new PowerCurveBox(pcGrp);
+        if (powerCurveSetup_) powerCurveSetup_(curve);
+        pcBox->addWidget(curve);
+        root->addWidget(pcGrp);
     }
 
     root->addStretch(1);

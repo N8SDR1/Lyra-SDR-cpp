@@ -57,6 +57,7 @@ class TunerMemory;
 
 class Prefs;
 class SettingsDialog;
+class PowerCurveBox;
 class Help;
 class HelpHint;
 class HelpCard;
@@ -346,6 +347,8 @@ private:
     void importSettings();
     void restoreBackup(const QString &path);
     void relaunch();
+    QString whyNoTestCarrier() const;   // SWR sweep, power curve; empty = may transmit
+    void setUpPowerCurve(PowerCurveBox *box);
     void ensureSettingsDialog();   // construct settingsDlg_ if needed (lazy tabs; no startup warmup)
     void openSettings();
     void showQrvPanel();

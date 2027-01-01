@@ -382,6 +382,10 @@ qt_add_executable(lyra
     src/tx/PhrotLearn.cpp
     src/phrotlearnbox.h
     src/phrotlearnbox.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/powercurvebox.h
+    src/powercurvebox.cpp
     src/tx/CwKeyerConfig.h
     src/tx/PaddleKey.h
     src/tx/ClipRecorderPlayer.h
@@ -1340,6 +1344,25 @@ target_link_libraries(test_phrot_box PRIVATE Qt6::Widgets)
 set_target_properties(test_phrot_box PROPERTIES AUTOMOC ON)
 if(MSVC)
     target_compile_options(test_phrot_box PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Power curve per band (PowerRun.h), against a pretend radio.
+add_executable(test_power_run EXCLUDE_FROM_ALL
+    scratch/test_power_run.cpp
+    src/powercurvebox.h
+    src/powercurvebox.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+    src/bands.h
+    src/bands.cpp
+)
+target_include_directories(test_power_run PRIVATE src)
+target_link_libraries(test_power_run PRIVATE Qt6::Widgets)
+set_target_properties(test_power_run PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_power_run PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Pulsed tune (TunePulse.h), and the pulses the real engine makes.

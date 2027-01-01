@@ -6792,6 +6792,25 @@ on the cap would require finer-than-hardware drive control (filling the gaps
 between the coarse steps with the continuous digital gain) — a planned
 future refinement, not something worth rushing into the safety path.
 
+**Power curve (per band).** Measures how many watts each Drive setting makes,
+and draws it. It only measures: your Drive and Tune settings, and your
+transmitted power, stay as they are.
+
+1. Connect a **dummy load** and take the **amplifier out of line**. The run
+   goes up to full power.
+2. Calibrate the PWR meter for the band first (above). The curve is only as
+   good as that reading.
+3. Tune to the band, in SSB, AM or FM. Turn off PureSignal and **Enable Max
+   cap** if they are on.
+4. Click **Measure ...** and then **Transmit**. Lyra sends a steady carrier
+   from low to full drive, for about 15 seconds. Press **Stop**, your foot
+   switch or MOX to end it early; nothing is saved then.
+
+The line shows the watts at every Drive percent; point at it to read a value.
+Dashed lines mark where your **Drive** and **Tune** are now. It stops by
+itself if the SWR goes over 2:1. If you turned Enable Max cap off, turn it on
+again before the amplifier goes back in line.
+
 > **⚠ The cap won't limit until you arm it.** Ticking **Limit TX output to**
 > only sets the *value* — the cap does nothing until you also tick **Enable
 > Max cap (arm)**, which stays greyed until you've calibrated at least one

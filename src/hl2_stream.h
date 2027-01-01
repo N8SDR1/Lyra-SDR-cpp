@@ -1436,6 +1436,12 @@ public slots:
     // Only while the tune carrier is armed; disarming it, however that
     // happens, gives the dial's frequency back.  0 = back to the dial now.
     void setSweepTxHz(quint32 hz);
+    // A drive of 0..255 on a band as what the radio is told, 0..1, after
+    // PA Gain.  The measured power curves are kept against this.
+    double drivePart(int raw, int band) const;
+    // The measured curve of a band, per radio, as saved text.
+    QString powerCurve(int band) const;
+    void    setPowerCurve(int band, const QString &json);   // empty = forget
     bool sweepingTx() const {
         return sweepTxHz_.load(std::memory_order_relaxed) != 0;
     }

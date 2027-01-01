@@ -76,6 +76,7 @@
 #include "audioscopepanel.h"
 #include "chipmenu.h"
 #include "swrsweeppanel.h"
+#include "powercurvebox.h"
 #include "panelrack.h"
 #include "usb_bcd.h"
 
@@ -3500,20 +3501,7 @@ void MainWindow::buildDocks() {
     if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
         auto *sw = new lyra::ui::SwrSweepPanel(this);
         lyra::ui::SwrSweepPanel::Host h;
-        h.radio.refuse = [this, st]() -> QString {
-            if (desk_ && desk_->deskSide())
-                return tr("The sweep runs at the shack, not from a remote desk.");
-            if (!radioRunning()) return tr("Start the radio first.");
-            if (p2Bridge_ && p2Bridge_->isRunning()
-                && (!p2Bridge_->txBenchArmed() || p2Bridge_->txFaultLatched()))
-                return tr("Transmit is not enabled for this radio.");
-            if (st->txInhibit()) return tr("TX Inhibit is on.");
-            if (st->keyRequested()) return tr("You are transmitting. Unkey first.");
-            if (st->splitEnabled()) return tr("Turn SPLIT off first.");
-            if (xvtr_ && xvtr_->matchingSlot(qint64(st->rx1FreqHz())) >= 0)
-                return tr("You are on a transverter band. Go to an HF band first.");
-            return {};
-        };
+        h.radio.refuse = [this]() { return whyNoTestCarrier(); };
         h.radio.carrier = [st](bool on) {
             if (st->tuneEnabled() == on) return;
             if (on) st->armSteadyTune();        // never pulses
@@ -3990,6 +3978,116 @@ Full credits and reference notes: see the <i>Credits and References</i> section 
     });
 }
 
+// A carrier Lyra sends by itself goes through the checks the Tune button has.
+QString MainWindow::whyNoTestCarrier() const {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st) return tr("There is no radio.");
+    if (desk_ && desk_->deskSide())
+        return tr("This runs at the shack, not from a remote desk.");
+    if (!radioRunning()) return tr("Start the radio first.");
+    if (p2Bridge_ && p2Bridge_->isRunning()
+        && (!p2Bridge_->txBenchArmed() || p2Bridge_->txFaultLatched()))
+        return tr("Transmit is not enabled for this radio.");
+    if (st->txInhibit()) return tr("TX Inhibit is on.");
+    if (st->keyRequested()) return tr("You are transmitting. Unkey first.");
+    if (st->splitEnabled()) return tr("Turn SPLIT off first.");
+    if (xvtr_ && xvtr_->matchingSlot(qint64(st->rx1FreqHz())) >= 0)
+        return tr("You are on a transverter band. Go to an HF band first.");
+    return {};
+}
+
+void MainWindow::setUpPowerCurve(PowerCurveBox *box) {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st) return;
+    PowerCurveBox::Host h;
+    h.radio.refuse = [this, st]() -> QString {
+        const QString no = whyNoTestCarrier();
+        if (!no.isEmpty()) return no;
+        if (!st->paEnabled()) return tr("Enable PA is off. Turn it on first.");
+        if (st->txModeIsCw()) return tr("Switch out of CW first.");
+        if (st->capArmed() && st->maxOutputW() > 0.0)
+            return tr("Turn off Enable Max cap first, or it holds the power down. "
+                      "Turn it on again before the amplifier goes back in line.");
+        if (st->psArmed()) return tr("Turn PureSignal off first.");
+        if (prefs_ && prefs_->digitalDriveEnabled()
+            && prefs_->mode().startsWith(QLatin1String("DIG")))
+            return tr("The digital drive reduction is on. Switch to SSB first.");
+        if (p2Bridge_ && p2Bridge_->isRunning() && !p2Bridge_->txOnAirValidated()
+            && p2Bridge_->txDriveLimitPercent() < 100)
+            return tr("The drive is limited to %1 % for this radio.")
+                       .arg(p2Bridge_->txDriveLimitPercent());
+        return {};
+    };
+    h.radio.carrier = [st](bool on) {
+        if (!on) {
+            if (st->tuneEnabled()) st->setTuneEnabled(false);
+            return;
+        }
+        st->armSteadyTune();                    // never pulses
+        // Marks the carrier as a test one, so the meter calibration and the
+        // Max cap do not learn from it.
+        st->setSweepTxHz(st->txFreqHz());
+    };
+    h.radio.drive = [st](int raw) {
+        if (st->tuneDriveOverride() == raw) return false;
+        st->setTuneDriveOverride(raw);          // only while the carrier is armed
+        return true;
+    };
+    h.part = [st](int raw, int band) { return st->drivePart(raw, band); };
+    h.dialBand = [st]() { return lyra::paPowerBandIndexForFreq(int(st->rx1FreqHz())); };
+    h.radio.part = [h](int raw) { return h.part(raw, h.dialBand()); };
+    h.radio.coarse = [this]() { return !(p2Bridge_ && p2Bridge_->isRunning()); };
+    h.radio.key    = [st](bool on) { st->requestMox(on); };
+    h.radio.wanted = [st]() { return st->moxRequested(); };
+    h.radio.onAir  = [st]() { return st->moxActive(); };
+    h.radio.fwdW   = [st]() { return st->fwdPowerW(); };
+    h.radio.revW   = [st]() { return st->revPowerW(); };
+    h.radio.protection = [st]() {
+        return st->swrProtectTripped() ? st->swrProtectReason() : QString();
+    };
+    h.trim  = [st](int band) { return st->pwrTrimForBand(band); };
+    h.curve = [st](int band) {
+        PowerCurveBox::Curve c;
+        const QJsonObject o = QJsonDocument::fromJson(st->powerCurve(band).toUtf8()).object();
+        c.when = QDateTime::fromString(o[QLatin1String("when")].toString(), Qt::ISODate);
+        for (const QJsonValue &v : o[QLatin1String("points")].toArray()) {
+            const QJsonArray a = v.toArray();
+            const lyra::tx::PowerPoint p{a[0].toInt(-1), a[1].toDouble(-1), a[2].toDouble(-1)};
+            if (a.size() != 3 || p.raw < 0 || p.raw > 255 || p.watts < 0.0 || p.part > 1.0
+                || p.part <= (c.points.empty() ? 0.0 : c.points.back().part))
+                return PowerCurveBox::Curve{};
+            c.points.push_back(p);
+        }
+        return c;
+    };
+    h.save = [st](int band, const PowerCurveBox::Curve &c) {
+        if (c.points.empty()) { st->setPowerCurve(band, {}); return; }
+        QJsonArray a;
+        for (const auto &p : c.points) a.append(QJsonArray{p.raw, p.part, p.watts});
+        st->setPowerCurve(band, QString::fromUtf8(QJsonDocument(QJsonObject{
+            {QStringLiteral("when"), c.when.toString(Qt::ISODate)},
+            {QStringLiteral("points"), a}}).toJson(QJsonDocument::Compact)));
+    };
+    h.driveRaw = [st]() { return st->txDriveLevel(); };
+    h.tuneRaw  = [this, st]() {
+        const int m = prefs_ ? int(prefs_->tuneDriveMode()) : 0;
+        return m == Prefs::TuneDriveTune    ? qRound(prefs_->tuneDrivePct() * 2.55)
+             : m == Prefs::TuneDriveFixed   ? qRound(prefs_->fixedTuneDrivePct() * 2.55)
+                                            : st->txDriveLevel();
+    };
+    h.confirm = [box](const QString &text) {
+        QMessageBox ask(QMessageBox::Warning, tr("Power curve"), text, QMessageBox::NoButton, box);
+        auto *go = ask.addButton(tr("Transmit"), QMessageBox::AcceptRole);
+        ask.setDefaultButton(ask.addButton(QMessageBox::Cancel));
+        ask.exec();
+        return ask.clickedButton() == go;
+    };
+    box->setHost(std::move(h));
+    connect(st, &lyra::ipc::HL2Stream::moxIntentPulse, box, &PowerCurveBox::onKeyIntent);
+    connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, box, &PowerCurveBox::onDialMoved);
+    if (prefs_) connect(prefs_, &Prefs::modeChanged, box, &PowerCurveBox::onDialMoved);
+}
+
 void MainWindow::ensureSettingsDialog() {
     // Constructed once, kept hidden.  The shell is cheap (lazy tabs);
     // each page is built on first visit after the dialog paints.
@@ -4002,6 +4100,7 @@ void MainWindow::ensureSettingsDialog() {
             voiceKeyer_, recorder_, converter_,
             profiles_, companion_, serialPtt_, serialCwKey_, catServers_,
             p2Bridge_, desk_, qrv_, midi_, keys_, this);
+        settingsDlg_->setPowerCurveSetup([this](PowerCurveBox *b) { setUpPowerCurve(b); });
         connect(settingsDlg_, &SettingsDialog::openQrvPanelRequested,
                 this, &MainWindow::showQrvPanel);
         // Opening a radio whose per-rig profile differs from the active rig
