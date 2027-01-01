@@ -3515,7 +3515,9 @@ void MainWindow::buildDocks() {
             return {};
         };
         h.radio.carrier = [st](bool on) {
-            if (st->tuneEnabled() != on) st->setTuneEnabled(on);
+            if (st->tuneEnabled() == on) return;
+            if (on) st->armSteadyTune();        // never pulses
+            else    st->setTuneEnabled(false);
         };
         h.radio.power = [st](int pct) {
             // Only when it differs: Protocol 2 resends the whole transmit

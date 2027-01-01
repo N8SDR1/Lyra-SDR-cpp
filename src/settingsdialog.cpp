@@ -8459,10 +8459,22 @@ QWidget *SettingsDialog::buildPaGainTab() {
                                      "calibrate."));
                 return;
             }
+            // Guard — pulses read an average, far below the peak.
+            if (stream_->pulsingTune()) {
+                mcResult->setText(tr("Tune is sending pulses, which read low. "
+                                     "Set it to Steady carrier to calibrate."));
+                return;
+            }
             const bool   keyed = stream_->moxActive() || stream_->cwKeyingActive();
             const double raw   = keyed ? stream_->fwdPowerW()
                                        : stream_->capturedRawWForBand(b);
             if (std::isnan(raw) || raw < 0.25) {
+                if (stream_->tunePulse()) {
+                    mcResult->setText(tr("Tune is set to Pulses, which cannot "
+                                         "be used to calibrate.  Set it to "
+                                         "Steady carrier first."));
+                    return;
+                }
                 mcResult->setText(tr("No reading yet — TUN this band at full "
                                      "drive first, then Calibrate."));
                 return;
@@ -8951,6 +8963,81 @@ QWidget *SettingsDialog::buildTxTab() {
                 tuneSpin->setMaximum(cap);
                 fixedSpin->setMaximum(cap);
             });
+        }
+
+        // Steady carrier or pulses.
+        if (stream_) {
+            using lyra::tx::TunePulse;
+            auto *kind = new QComboBox(grp);
+            kind->addItem(tr("Steady carrier"));
+            kind->addItem(tr("Pulses"));
+            kind->setToolTip(tr(
+                "Pulses let you load an amplifier at full peak power while "
+                "its tube and power supply see much less on average.  Use a "
+                "peak-reading wattmeter: Lyra's own meter reads low on "
+                "pulses.  An automatic tuner may need the steady carrier.\n\n"
+                "Changes count from the next press of Tune."));
+            auto *rate = new QSpinBox(grp);
+            rate->setRange(TunePulse::kMinRate, TunePulse::kMaxRate);
+            rate->setSuffix(tr(" per second"));
+            auto *duty = new QSpinBox(grp);
+            duty->setSuffix(tr(" %"));
+            duty->setToolTip(tr("How much of the time the carrier is at full "
+                                "power.  The ramps come on top."));
+            auto *ramp = new QSpinBox(grp);
+            ramp->setSuffix(tr(" ms"));
+            ramp->setToolTip(tr("How long each pulse takes to rise, and to "
+                                "fall.  Longer is softer: fewer clicks beside "
+                                "your frequency."));
+            auto *info = new QLabel(grp);
+            info->setWordWrap(true);
+            form->addRow(tr("Tune button sends:"), kind);
+            form->addRow(tr("Pulses:"), rate);
+            form->addRow(tr("On time:"), duty);
+            form->addRow(tr("Ramp:"), ramp);
+            form->addRow(info);
+
+            auto show = [this, kind, rate, duty, ramp, info] {
+                const TunePulse p = stream_->tunePulseSettings();
+                const QSignalBlocker b1(kind), b2(rate), b3(duty), b4(ramp);
+                kind->setCurrentIndex(p.on ? 1 : 0);
+                ramp->setRange(TunePulse::kMinRamp, TunePulse::maxRamp(p.rate));
+                duty->setRange(TunePulse::kMinDuty,
+                               TunePulse::maxDuty(p.rate, p.rampMs));
+                rate->setValue(p.rate);
+                duty->setValue(p.duty);
+                ramp->setValue(p.rampMs);
+                for (QWidget *w : {static_cast<QWidget *>(rate),
+                                   static_cast<QWidget *>(duty),
+                                   static_cast<QWidget *>(ramp),
+                                   static_cast<QWidget *>(info)})
+                    w->setEnabled(p.on);
+                info->setText(tr("Window: %1 ms\n"
+                                 "On time: %2 ms\n"
+                                 "Total ramp: %3 ms\n"
+                                 "Total pulse: %4 ms\n"
+                                 "Average power: about %5 % of the peak")
+                                  .arg(p.periodMs(), 0, 'f', 2)
+                                  .arg(p.onMs(), 0, 'f', 2)
+                                  .arg(2 * p.rampMs)
+                                  .arg(p.pulseMs(), 0, 'f', 2)
+                                  .arg(p.powerShare() * 100.0, 0, 'f', 0));
+            };
+            auto apply = [this, kind, rate, duty, ramp] {
+                TunePulse p;
+                p.on     = kind->currentIndex() == 1;
+                p.rate   = rate->value();
+                p.duty   = duty->value();
+                p.rampMs = ramp->value();
+                stream_->setTunePulseSettings(p);
+            };
+            show();
+            connect(kind, qOverload<int>(&QComboBox::currentIndexChanged), grp, apply);
+            for (QSpinBox *s : {rate, duty, ramp}) {
+                s->setKeyboardTracking(false);
+                connect(s, qOverload<int>(&QSpinBox::valueChanged), grp, apply);
+            }
+            connect(stream_, &lyra::ipc::HL2Stream::tunePulseChanged, grp, show);
         }
 
         col3->addWidget(grp);      // §15.28 — TUNE + MODES column (Tune)

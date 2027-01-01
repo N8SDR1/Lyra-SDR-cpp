@@ -2015,7 +2015,8 @@ int main(int argc, char *argv[])
                         txf->high = hi;
                         pushTxFilter();
                     },
-                    .setTune = [txch, txf, wdspEngine](bool on) {
+                    .setTune = [txch, txf, wdspEngine](
+                                   bool on, const lyra::tx::TunePulse &pulse) {
                         wdspEngine->setMonitorTestTone(on);
                         // P4.b TUN — WDSP TXA output-side tone generator
                         // (postgen/gen1), the Thetis TUN mechanism
@@ -2033,6 +2034,22 @@ int main(int argc, char *argv[])
                             constexpr double kMaxToneMag = 0.99999;   // Thetis MAX_TONE_MAG
                             const double freq = static_cast<double>(
                                 lyra::ipc::HL2Stream::postGenTuneToneHz(txf->mode));
+                            if (pulse.on && lyra::wire::SetTXAPostGenPulseFreq) {
+                                lyra::wire::SetTXAPostGenPulseMag(txch, kMaxToneMag);
+                                lyra::wire::SetTXAPostGenPulseIQout(txch, 1);
+                                lyra::wire::SetTXAPostGenPulseToneFreq(txch, freq);
+                                lyra::wire::SetTXAPostGenPulseTransition(
+                                    txch, pulse.rampMs / 1000.0);
+                                lyra::wire::SetTXAPostGenPulseDutyCycle(
+                                    txch, pulse.duty / 100.0);
+                                lyra::wire::SetTXAPostGenPulseFreq(txch, pulse.rate);
+                                lyra::wire::SetTXAPostGenMode(txch, 6);        // 6 = pulse
+                                lyra::wire::SetTXAPostGenRun(txch, 1);
+                                qInfo("[tx] TUN pulses: %d/s, %d %% on, %d ms ramps, "
+                                      "freq=%.0f", pulse.rate, pulse.duty,
+                                      pulse.rampMs, freq);
+                                return;
+                            }
                             lyra::wire::SetTXAPostGenMode(txch, 0);            // 0 = single tone
                             lyra::wire::SetTXAPostGenToneFreq(txch, freq);
                             lyra::wire::SetTXAPostGenToneMag(txch, kMaxToneMag);

@@ -71,6 +71,12 @@ void (*SetTXAPostGenToneMag)(int, double) = nullptr;
 void (*SetTXAPostGenToneFreq)(int, double) = nullptr;
 void (*SetTXAPostGenTTMag)(int, double, double) = nullptr;
 void (*SetTXAPostGenTTFreq)(int, double, double) = nullptr;
+void (*SetTXAPostGenPulseMag)(int, double) = nullptr;
+void (*SetTXAPostGenPulseFreq)(int, double) = nullptr;
+void (*SetTXAPostGenPulseDutyCycle)(int, double) = nullptr;
+void (*SetTXAPostGenPulseToneFreq)(int, double) = nullptr;
+void (*SetTXAPostGenPulseTransition)(int, double) = nullptr;
+void (*SetTXAPostGenPulseIQout)(int, int) = nullptr;
 void (*SetTXAPreGenRun)(int, int) = nullptr;
 void (*SetTXAPreGenMode)(int, int) = nullptr;
 void (*SetTXAPreGenNoiseMag)(int, double) = nullptr;
@@ -170,6 +176,12 @@ static bool g_psClassic = false;
     X(SetTXAPostGenToneFreq)\
     X(SetTXAPostGenTTMag)   \
     X(SetTXAPostGenTTFreq)  \
+    X(SetTXAPostGenPulseMag)        \
+    X(SetTXAPostGenPulseFreq)       \
+    X(SetTXAPostGenPulseDutyCycle)  \
+    X(SetTXAPostGenPulseToneFreq)   \
+    X(SetTXAPostGenPulseTransition) \
+    X(SetTXAPostGenPulseIQout)      \
     X(SetTXAPreGenRun)      \
     X(SetTXAPreGenMode)     \
     X(SetTXAPreGenNoiseMag) \

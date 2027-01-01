@@ -1312,6 +1312,17 @@ if(MSVC)
     target_compile_options(test_agc_memory PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# Pulsed tune (TunePulse.h), and the pulses the real engine makes.
+add_executable(test_tune_pulse EXCLUDE_FROM_ALL
+    scratch/test_tune_pulse.cpp
+    src/tx/TunePulse.h
+)
+target_include_directories(test_tune_pulse PRIVATE src)
+target_link_libraries(test_tune_pulse PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_tune_pulse PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # Instant replay test (InstantReplay.h).  Qt-free; EXCLUDE_FROM_ALL.
 # Build + run:  cmake --build build --target test_replay
 add_executable(test_replay EXCLUDE_FROM_ALL

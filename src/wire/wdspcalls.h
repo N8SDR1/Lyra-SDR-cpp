@@ -180,6 +180,16 @@ extern void (*SetTXAPostGenToneMag)(int channel, double mag);
 extern void (*SetTXAPostGenToneFreq)(int channel, double freq);
 extern void (*SetTXAPostGenTTMag)(int channel, double mag1, double mag2);
 extern void (*SetTXAPostGenTTFreq)(int channel, double freq1, double freq2);
+// Mode 6: a tone in pulses with raised-cosine edges (gen.c).  freq = pulses
+// per second, dc = full-power part of the period, transtime = one edge in
+// seconds.  Both edges come on top of dc; if the three do not fit the period
+// the generator sends silence.
+extern void (*SetTXAPostGenPulseMag)(int channel, double mag);
+extern void (*SetTXAPostGenPulseFreq)(int channel, double freq);
+extern void (*SetTXAPostGenPulseDutyCycle)(int channel, double dc);
+extern void (*SetTXAPostGenPulseToneFreq)(int channel, double freq);
+extern void (*SetTXAPostGenPulseTransition)(int channel, double transtime);
+extern void (*SetTXAPostGenPulseIQout)(int channel, int IQout);
 // Input-side generator.  Mode 2 is Gaussian noise; the TX bandpass
 // after it sets the occupied bandwidth.  Names verified in the
 // bundled wdsp.dll export table.

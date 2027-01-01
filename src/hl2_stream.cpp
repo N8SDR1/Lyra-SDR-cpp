@@ -488,6 +488,14 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     swrProtectDuringTune_ = QSettings().value(
         QStringLiteral("tx/swrProtectDuringTune"),
         kDefaultSwrProtectDuringTune).toBool();
+    tunePulse_.on     = QSettings().value(QStringLiteral("tx/tunePulse"), false).toBool();
+    tunePulse_.rate   = QSettings().value(QStringLiteral("tx/tunePulseRate"),
+                                          tunePulse_.rate).toInt();
+    tunePulse_.duty   = QSettings().value(QStringLiteral("tx/tunePulseDuty"),
+                                          tunePulse_.duty).toInt();
+    tunePulse_.rampMs = QSettings().value(QStringLiteral("tx/tunePulseRampMs"),
+                                          tunePulse_.rampMs).toInt();
+    tunePulse_ = tunePulse_.fitted();
     swrBlankMs_   = std::max(0, QSettings().value(
         QStringLiteral("tx/swrBlankMs"), kSwrBlankMsDefault).toInt());
     swrDwellMs_   = std::max(0, QSettings().value(
@@ -802,6 +810,14 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     swrEvalTimer_->setSingleShot(false);
     connect(swrEvalTimer_, &QTimer::timeout,
             this, &HL2Stream::evalSwrProtect);
+    // Pulsed tune: the 50 ms tick is too coarse to see whole pulses.
+    pulseSwrTimer_ = new QTimer(this);
+    pulseSwrTimer_->setTimerType(Qt::PreciseTimer);
+    pulseSwrTimer_->setInterval(7);
+    connect(pulseSwrTimer_, &QTimer::timeout, this, [this] {
+        pulseSwr_.add(pulseSwrClock_.nsecsElapsed() / 1.0e6,
+                      fwdPowerW(), revPowerW());
+    });
     connect(this, &HL2Stream::moxActiveChanged, this, [this](bool on) {
         if (on)  armSwrProtect();
         else     disarmSwrProtect();
@@ -3862,6 +3878,22 @@ int HL2Stream::txAnalyzerOffsetHz() const {
     return nco - displayCenter;
 }
 
+void HL2Stream::setTunePulseSettings(const lyra::tx::TunePulse &p) {
+    tunePulse_ = p.fitted();
+    QSettings s;
+    s.setValue(QStringLiteral("tx/tunePulse"),       tunePulse_.on);
+    s.setValue(QStringLiteral("tx/tunePulseRate"),   tunePulse_.rate);
+    s.setValue(QStringLiteral("tx/tunePulseDuty"),   tunePulse_.duty);
+    s.setValue(QStringLiteral("tx/tunePulseRampMs"), tunePulse_.rampMs);
+    emit tunePulseChanged();
+}
+
+void HL2Stream::armSteadyTune() {
+    if (tuneEnabled_.load(std::memory_order_relaxed)) setTuneEnabled(false);
+    steadyTuneOnce_ = true;
+    setTuneEnabled(true);
+}
+
 void HL2Stream::setTuneEnabled(bool on) {
     // Arms / disarms the tune carrier.  P4.b re-home: the carrier now
     // comes from the WDSP TXA output-side tone generator (postgen /
@@ -3882,15 +3914,25 @@ void HL2Stream::setTuneEnabled(bool on) {
         setNoiseEnabled(false);
     const bool prev = tuneEnabled_.exchange(on, std::memory_order_relaxed);
     if (prev == on) return;
+    if (on) {
+        tunePulseNow_ = tunePulse_;
+        if (steadyTuneOnce_) tunePulseNow_.on = false;
+        pulseSwr_.start(tunePulseNow_);
+        pulseSwrClock_.start();
+        if (tunePulseNow_.on) pulseSwrTimer_->start();
+    } else {
+        pulseSwrTimer_->stop();
+    }
+    steadyTuneOnce_ = false;
     // Forward to the registered postgen callback (no-op if TX control
     // not yet registered — same pattern as the other setters).
     {
-        std::function<void(bool)> fwd;
+        std::function<void(bool, const lyra::tx::TunePulse &)> fwd;
         {
             std::lock_guard<std::mutex> lk(txControlMtx_);
             fwd = txControl_.setTune;
         }
-        if (fwd) fwd(on);
+        if (fwd) fwd(on, tunePulseNow_);
     }
     if (!on) setSweepTxHz(0);       // tone is off: back to the dial
     // P4.b TUN zero-beat: re-push the TX NCO so the ∓cw_pitch DDS offset
@@ -6362,12 +6404,12 @@ void HL2Stream::setTxMode(int wdspMode) {
     // Re-stamp postgen if TUN / 2-tone is already armed — USB vs DIGU vs
     // LSB used to keep a stale tone sign until the button was cycled.
     if (tuneEnabled_.load(std::memory_order_relaxed)) {
-        std::function<void(bool)> tun;
+        std::function<void(bool, const lyra::tx::TunePulse &)> tun;
         {
             std::lock_guard<std::mutex> lk(txControlMtx_);
             tun = txControl_.setTune;
         }
-        if (tun) tun(true);
+        if (tun) tun(true, tunePulseNow_);
     }
     if (twoToneEnabled_.load(std::memory_order_relaxed)) {
         std::function<void(bool)> tt;
@@ -6626,7 +6668,8 @@ void HL2Stream::evalSwrProtect() {
     // so "Calibrate this band" can compute the trim (and, at full drive, set
     // Full Output) off a held sample without a second key-down.
     // Not in an SWR sweep: its power is its own, not the Drive set point.
-    if (fwd >= swrFwdFloorW_ && !sweepingTx()) {
+    // Nor pulsing: the meter shows an average then, far below the peak.
+    if (fwd >= swrFwdFloorW_ && !sweepingTx() && !pulsingTune()) {
         const int cb = lyra::paPowerBandIndexForFreq(
             ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed)));
         if (cb >= 0 && cb < kNumPaGainBands) {
@@ -6660,8 +6703,9 @@ void HL2Stream::evalSwrProtect() {
 
     // Stage B — in TUN with the cap on, AUTO-LEARN this band's drive ceiling
     // (walk it up to the cap from below + lock). SSB uses the locked ceiling
-    // statically.
-    if (capActive_() && tunLearn && !sweepingTx())
+    // statically.  Never from pulses: they read low, and the walk would push
+    // the peak past the cap.
+    if (capActive_() && tunLearn && !sweepingTx() && !pulsingTune())
         tickCapServo_(fwdCal);
 
     // #169 SWR protect — operator opt-out for a deliberate ATU tune carrier
@@ -6670,6 +6714,15 @@ void HL2Stream::evalSwrProtect() {
     if (!swrProtectEnabled_) return;
     if (tuneEnabled_.load(std::memory_order_relaxed) && !swrProtectDuringTune_)
         return;
+    if (pulsingTune()) {
+        double s = 1.0;
+        if (!pulseSwr_.tick(swrProtectLimit_, swrFwdFloorW_, swrRevFloorW_,
+                            std::max(2, swrDwellMs_ / kSwrEvalIntervalMs), &s))
+            return;
+        if (swrProtectAction_ == 1) foldSwrProtect(s);
+        else                        tripSwrProtect(s);
+        return;
+    }
     // Guard B — power floors: below them we're not transmitting enough
     // for the reflected-power ratio to be anything but noise.  NaN (no
     // telemetry yet) fails the >= comparisons → treated as below-floor.
