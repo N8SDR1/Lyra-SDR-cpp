@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57.8
+    VERSION 0.25.57.9
     DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -1312,6 +1312,17 @@ add_executable(test_cw_swr EXCLUDE_FROM_ALL
 target_include_directories(test_cw_swr PRIVATE src)
 if(MSVC)
     target_compile_options(test_cw_swr PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Pulsed tune (TunePulse.h), and the pulses the real engine makes.
+add_executable(test_tune_pulse EXCLUDE_FROM_ALL
+    scratch/test_tune_pulse.cpp
+    src/tx/TunePulse.h
+)
+target_include_directories(test_tune_pulse PRIVATE src)
+target_link_libraries(test_tune_pulse PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_tune_pulse PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Instant replay test (InstantReplay.h).  Qt-free; EXCLUDE_FROM_ALL.

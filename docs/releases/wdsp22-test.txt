@@ -47,6 +47,24 @@ NEW MESSAGES ON THE PURESIGNAL PANEL
   switched itself off. Reduce drive and turn it on again.
 
 
+NEW IN 0.25.57.9
+
+- PULSED TUNE, for loading an amplifier with a tetrode or other tube that
+  should not sit at full carrier for long. The amplifier reaches full peak
+  power in each pulse, but the average is much lower (about 38 % with the
+  start settings).
+  Settings > TX > Tune > "Tune button sends": Pulses. It starts at 30 per
+  second, 25 % on time and 6 ms ramp. The button on the TX panel then reads
+  Pulse. Set it back to Steady carrier for a normal tune.
+  Please try it in this order:
+   1. Dummy load, amplifier out of line, low drive, a few seconds. Does it
+      stop at once when you press the button again? Is the signal clean, with
+      nothing spreading to the sides?
+   2. Then with the amplifier and a PEAK-READING wattmeter or a scope. Lyra's
+      own meter reads low on pulses. Watch your screen and plate current.
+  It is new: measured with the engine, but not tried on a radio yet.
+
+
 NEW IN 0.25.57.8
 
 - If you transmit with Enable PA off, the P2 box on the TX panel turns orange
@@ -97,6 +115,5 @@ Windows Settings > Apps > Lyra WDSP 2.2 Test > Uninstall. Your normal Lyra
 stays as it is.
 
 Lyra and WDSP are free software under the GPL v3. The source code for this
-test copy is in the Lyra-WDSP22-Test-Source zip, next to this download on
-GitHub: https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/wdsp22-beta-1
+test copy is in the Lyra-WDSP22-Test-Source zip, in the same shared folder.
 Reports are welcome in the Lyra Discord channel or on GitHub Issues.

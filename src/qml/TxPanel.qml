@@ -601,7 +601,8 @@ Rectangle {
             checkable: false
             implicitWidth: 64
             implicitHeight: 26
-            text: qsTr("Tune")
+            // Pulses chosen in Settings → TX: say so before it is pressed.
+            text: Stream.tunePulse && !DeskLink.deskSide ? qsTr("Pulse") : qsTr("Tune")
             font.bold: true
             font.pixelSize: 12
             checked: DeskLink.deskSide ? DeskLink.tuneLit : Stream.tuneEnabled
@@ -641,7 +642,9 @@ Rectangle {
             HoverHandler { id: tunHov }
             LyraHoverHelp {
                 title: qsTr("Tune")
-                text: qsTr("Arms a dummy-load carrier at TX frequency and keys MOX. Click again to release. Useful when PA is on and Drive > 0%.")
+                text: Stream.tunePulse && !DeskLink.deskSide
+                      ? qsTr("Sends the tune carrier in short pulses, for loading an amplifier at full peak power with a low average. Click again to release. Lyra's watt meter reads low on pulses. Steady carrier or pulses: Settings → TX → Tune.")
+                      : qsTr("Arms a dummy-load carrier at TX frequency and keys MOX. Click again to release. Useful when PA is on and Drive > 0%. For pulses instead of a steady carrier: Settings → TX → Tune.")
                 hovered: tunHov.hovered
             }
         }

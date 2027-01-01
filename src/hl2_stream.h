@@ -101,6 +101,7 @@
 #include "tx/VoxDetector.h"
 #include "tx/VoxKeyGate.h"
 #include "tx/CwSwrDwell.h"
+#include "tx/TunePulse.h"
 #include <memory>
 
 // #105 CW-3a — host CW keyer (CWX); the full type is pulled in the .cpp.
@@ -358,6 +359,8 @@ class HL2Stream : public QObject {
     // explicit operator gesture, not a configured state).
     Q_PROPERTY(bool tuneEnabled READ tuneEnabled WRITE setTuneEnabled
                NOTIFY tuneEnabledChanged)
+    // What the Tune button sends: a steady carrier, or pulses (Settings).
+    Q_PROPERTY(bool tunePulse READ tunePulse NOTIFY tunePulseChanged)
     Q_PROPERTY(bool twoToneEnabled READ twoToneEnabled WRITE setTwoToneEnabled
                NOTIFY twoToneEnabledChanged)
     // PureSignal calibration stimulus: male-voice shaped noise into
@@ -799,7 +802,8 @@ public:
         // Run); on=false stops it.  The Thetis TUN mechanism (console.cs:
         // 30787-30801) — replaces the retired legacy DC-injection that
         // died with the EP2 packer.  Empty = no-op (pre-registration).
-        std::function<void(bool)> setTune;
+        // The TunePulse says steady or pulsed.
+        std::function<void(bool, const lyra::tx::TunePulse &)> setTune;
         // Brick CW-chip carrier. Same postgen tone as Tune (0 Hz in CW,
         // because the TX NCO is already the carrier). 1 = element down,
         // 0 = silence while the message PTT is still held (generator
@@ -1120,6 +1124,10 @@ public:
     // wire atomic.  True means "emit a 1 kHz complex tone in TX I/Q
     // whenever MOX is active"; auto-clears on the next MOX-off edge.
     bool    tuneEnabled() const { return tuneEnabled_.load(std::memory_order_relaxed); }
+    bool    tunePulse() const { return tunePulse_.on; }
+    lyra::tx::TunePulse tunePulseSettings() const { return tunePulse_; }
+    // Pulses are going out now: the watt meter shows an average.
+    bool    pulsingTune() const { return tunePulseNow_.on && tuneEnabled(); }
     int     txModeWdsp() const { return txMode_.load(std::memory_order_relaxed); }
     bool    twoToneEnabled() const { return twoToneEnabled_.load(std::memory_order_relaxed); }
     bool    noiseEnabled() const { return noiseEnabled_.load(std::memory_order_relaxed); }
@@ -1488,6 +1496,10 @@ public slots:
     // safety so a stray MOX click after a tune session can't re-emit
     // the carrier.  Not persisted — operator must explicitly arm.
     void setTuneEnabled(bool on);
+    // Taken at the next Tune; a carrier that is up keeps what it started with.
+    void setTunePulseSettings(const lyra::tx::TunePulse &p);
+    // A steady carrier whatever the setting says (SWR sweep).
+    void armSteadyTune();
     // Arm/disarm the continuous two-tone generator.
     // Mutually exclusive with Tune and the noise stimulus, and
     // auto-cleared when MOX drops.
@@ -2030,6 +2042,7 @@ signals:
     void swrProtectEnabledChanged(bool on);
     void swrProtectLimitChanged(double ratio);
     void swrProtectDuringTuneChanged(bool on);
+    void tunePulseChanged();
     void swrProtectTrippedChanged(bool tripped);
     void swrProtectReasonChanged(const QString& reason);
     void swrProtectActionChanged(int action);
@@ -3069,6 +3082,12 @@ private:
     void   onCwAirChanged(bool on);           // arms timeout + SWR for CW
     void   evalCwSwr();
     lyra::tx::CwSwrDwell cwSwr_;
+    // Pulsed tune (main thread): the setting, and what is being sent now.
+    lyra::tx::TunePulse tunePulse_, tunePulseNow_;
+    bool                steadyTuneOnce_ = false;
+    lyra::tx::PulseSwr  pulseSwr_;
+    QTimer             *pulseSwrTimer_ = nullptr;
+    QElapsedTimer       pulseSwrClock_;
     QElapsedTimer cwAirEnded_;                // since CW last left the air
     bool   cwCut_         = false;            // PA held off until the key is up
     int    cwCutQuiet_    = 0;                // 50 ms polls with the key up

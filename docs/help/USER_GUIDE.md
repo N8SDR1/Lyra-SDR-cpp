@@ -38,7 +38,7 @@ Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
 is the previous public build. See
 [What's new in 0.25.57](#whats-new-in-02557).
 
-## What's new in the test version (0.25.57.8)
+## What's new in the test version (0.25.57.9)
 
 This is the separate **Lyra WDSP 2.2 Test** copy, for testers. The public
 version, **v0.25.57**, does not have these yet.
@@ -49,6 +49,8 @@ version, **v0.25.57**, does not have these yet.
 - **AUTO in the DIV panel** (radios with two receivers) finds the gain and
   phase that cancel noise. See
   [Auto](#auto-let-lyra-find-the-gain-and-phase).
+- **Pulsed tune** for loading a tube amplifier at full peak power with a low
+  average. See [Pulsed tune](#pulsed-tune-for-loading-an-amplifier).
 - **SWR Sweep** plots your antenna's SWR across a band. It transmits by
   itself. See [SWR Sweep](#swr-sweep).
 - **Listen on a KiwiSDR** inside Lyra. See
@@ -1230,7 +1232,7 @@ Dummy load first.
 
 ## Contents
 
-- [What's new in the test version](#whats-new-in-the-test-version-025578)
+- [What's new in the test version](#whats-new-in-the-test-version-025579)
 - [What's new in 0.25.49](#whats-new-in-02549)
 - [What's new in 0.25.48](#whats-new-in-02548)
 - [What's new in 0.25.47](#whats-new-in-02547)
@@ -3645,7 +3647,9 @@ no matter where you changed it — front panel or Settings.)
   border glows amber. Carrier power follows the **Tune drive mode** you
   pick in [Settings → TX](#settings--tx-mic--alc-tr-sequencing--cos-fade)
   (your TX Drive slider, a separate tune slider, or a fixed value — see
-  there), and is always held to your **Max TX drive** ceiling.
+  there), and is always held to your **Max TX drive** ceiling. The button
+  reads **Pulse** when you chose
+  [pulses](#pulsed-tune-for-loading-an-amplifier) instead of a steady carrier.
 - **MOX button** — the keying button. Funnels through Lyra's TR-
   sequenced FSM (the same one your **space-bar momentary** uses when
   no text widget has focus). Goes **bold red** the instant the wire-
@@ -6617,6 +6621,42 @@ your voice-TX setting. Only the spinner the active mode uses is enabled.
 > typical workflow: set a low tune level (e.g. 25 % into a dummy / tuner)
 > and a higher voice-TX drive, and TUN tunes safe while your QSO drive is
 > untouched.
+
+### Pulsed tune (for loading an amplifier)
+
+**Settings → TX → Tune → Tune button sends** has two choices:
+
+- **Steady carrier** — the normal tune carrier.
+- **Pulses** — the same carrier in short bursts. The amplifier reaches full
+  peak power in every burst, while its tube and power supply see much less on
+  average. Made for tuning amplifiers with a tetrode or other tube that should
+  not sit at full carrier for long.
+
+With **Pulses** chosen the button on the TX panel reads **Pulse**.
+
+| Setting | Starts at | What it does |
+|---|---|---|
+| **Pulses** | 30 per second | How many bursts a second (5 to 50). |
+| **On time** | 25 % | How much of the time the carrier is at full power. |
+| **Ramp** | 6 ms | How long each burst takes to rise, and to fall. Longer is softer. |
+
+The lines below them show the **window** (the time from one pulse to the next),
+the **on time**, the **total ramp** (up and down together), the **total pulse**,
+and the average power. Lyra limits the three settings so the pulse always fits
+the window. Changes count from your next press of Tune.
+
+**Good to know**
+
+- **Use a peak-reading wattmeter** or a scope to load the amplifier. Lyra's own
+  watt meter reads low on pulses, because the radio reports an average.
+- An **automatic antenna tuner** may need the steady carrier. Match the antenna
+  first, then load the amplifier with pulses.
+- **SWR protection** works on pulses. It looks at several whole pulses, so it
+  acts within about half a second.
+- **Calibrate this band** and the learning of **Max Output** need the steady
+  carrier, and wait while pulses are going out.
+- **SWR Sweep** always uses a steady carrier.
+- A program or MIDI button that starts Tune gets the same choice.
 
 ---
 
