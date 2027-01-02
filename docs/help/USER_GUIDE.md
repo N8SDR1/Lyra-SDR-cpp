@@ -38,7 +38,7 @@ Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
 is the previous public build. See
 [What's new in 0.25.57](#whats-new-in-02557).
 
-## What's new in the test version (0.25.57.12)
+## What's new in the test version (0.25.57.14)
 
 This is the separate **Lyra WDSP 2.2 Test** copy, for testers. It now has
 **everything that is in test**, in one Lyra. The public version, **v0.25.57**,
@@ -50,6 +50,12 @@ close and reopen it. Your normal Lyra is not changed.
 
 **New since 0.25.57.11**
 
+- **Lights in the buttons of a MIDI controller** follow Lyra. Settings → MIDI. See
+  [MIDI controllers](#midi-controllers).
+- **True Peak ALC** catches transmit peaks between the samples. Settings → TX,
+  off until you tick it.
+- **Settings → MIDI no longer freezes Lyra** while Windows starts its MIDI
+  service, which could take ten seconds.
 - **Mouse wheel on more sliders:** AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB,
   APF and BIN now follow the wheel, like Vol and Drive.
 - **Correction in numbers in Amp View:** how much PureSignal changes gain and
@@ -1279,7 +1285,7 @@ Dummy load first.
 
 ## Contents
 
-- [What's new in the test version](#whats-new-in-the-test-version-0255712)
+- [What's new in the test version](#whats-new-in-the-test-version-0255714)
 - [What's new in 0.25.49](#whats-new-in-02549)
 - [What's new in 0.25.48](#whats-new-in-02548)
 - [What's new in 0.25.47](#whats-new-in-02547)
@@ -6269,6 +6275,7 @@ Mic source → Mic Boost (+20 dB HW) → Mic Gain (SW) → Leveler (optional) �
 | **Mic Gain** | 0 dB | The mic-into-modulator gain (WDSP TXA PanelGain1 — TXA chain stage #3, before phrot / EQ / leveler / CFCOMP / bandpass / compressor / OSCtrl / ALC). **Bidirectionally bound with the TxPanel front-UI slider** — slider for quick QSO-time adjustments, spin-box here for typed precision. 0 dB = WDSP unity; +10 to +20 dB typical SSB; +25 to +35 dB ESSB with headroom. Range −90 dB to +40 dB matches the reference's Default TX profile. **Stacks on top of Mic Boost** — if Mic Boost is ON, the modulator sees Mic Boost +20 dB + Mic Gain combined. |
 | **ALC Max Gain** ⚠ | 3 (LINEAR) | The ALC (Automatic Level Control) max-gain ceiling — the always-on output limiter that catches peaks the leveler and compressor didn't bound, **before** the I/Q reaches the wire. **LINEAR amplitude factor (NOT dB) — units corrected in §15.27**: 1 = unity (limiter cannot amplify, only attenuate); 3 = the verified reference's default = 3× amplitude headroom = +9.54 dB of allowed amplification before the ALC pulls down. Earlier Lyra builds shipped this property as dB and called `dbToLin(3.0) = 1.413` — capping the ceiling at 47% of the reference's value and producing a ~6 dB power deficit on continuous mic-input tones (the §15.27 / #79 root cause; fixed 2026-06-03). Range 0..120 LINEAR matches the reference spinner exactly. Operator tuning: lower (1–2) for tighter splatter protection at the cost of headroom; higher (5–20) for ESSB-style program-level headroom. In **DIGU / DIGL** the live ceiling is held at **1** (limiter only) whatever you set here (since 0.25.36); the saved value is untouched. |
 | **ALC Decay** | 10 ms | The ALC release time constant — exponential-curve tau, NOT an absolute time. Sets how quickly the limiter releases gain reduction after a peak. Default 10 ms matches the verified reference's Setup-load value EXACTLY. Operator tuning: lower (3–5 ms) for snappier release that lets program material breathe but can sound 'pumpy' on aggressive content; higher (30–50 ms) for smoother release that holds gain steadier but compresses dynamics more. Range 1..50 ms matches the reference spinner exactly. Attack stays at the WDSP create-time default (1 ms) and is not exposed (reference UI doesn't expose attack either). |
+| **True Peak ALC** | Off | Needs WDSP 2.2. The ALC normally looks at the samples only, and the real signal can go slightly higher in between. With this on, it catches those peaks too. The difference is small, usually under 0.1 dB; it matters most for very wide (ESSB) audio. It adds no delay. |
 | **Mic Hold** | Off | **Protocol 2, voice modes.** Silences the mic for this long after each key-down (0–1000 ms). Use it when stations hear a short burst of your receive audio at the start of each over: receive audio is muted when you key, but some speakers (especially ones fed by an optical or digital input) keep playing for a fraction of a second and the mic picks it up. Set it a little longer than that tail, typically 250–400 ms. Anything you say during that time is not sent. Tune, two-tone and CW are not affected. |
 
 > **The ALC ceiling is a SAFETY knob, not a daily-use one.** Set it
@@ -8039,7 +8046,19 @@ settings and stay as they are. The normal
 - **A control does nothing**: watch the **Monitor** box as you move it. If
   it says *not assigned*, use **Learn**. If nothing appears, the
   controller is not sending it.
-- Controller lights are not driven by Lyra yet.
+- **The lights do not follow Lyra**: see below.
+
+**Button lights**, for controllers that have lights in their buttons: tick
+**Light the controller's own buttons while their function is on** in
+**Settings → MIDI**. A button on the controller then lights while its
+function is on, also when you switch it on the screen or from a logger. This works for on / off
+functions, transmit, Tune, 2-tone, a set mode and the AGC speeds. Wheels,
+knobs and one-press buttons such as *Band up* have no light.
+
+Lyra sends each button its own message back, which is how most controllers
+light up. If yours needs something else, its lights stay as they were. The box
+is off until you tick it; switch it off if a controller starts to act
+strangely.
 
 Lyra's MIDI support is based on **TciMidi** by Anthony, KG4WQP.
 

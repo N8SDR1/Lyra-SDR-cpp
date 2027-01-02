@@ -162,7 +162,7 @@ Rectangle {
             id: corrRow
             readonly property var n: Stream.psCorrNumbers
             readonly property bool have: n !== undefined && n.length >= 5
-            readonly property color tint: have && Stream.psCorrecting
+            readonly property color tint: have && root.txNow && Stream.psCorrecting
                                           ? root.cText : root.cMuted
             function signed(v) {
                 var r = Math.round(Number(v) * 10) / 10

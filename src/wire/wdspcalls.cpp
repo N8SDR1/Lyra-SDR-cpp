@@ -84,6 +84,7 @@ void (*SetTXAMode)(int, int) = nullptr;
 void (*SetTXABandpassFreqs)(int, double, double) = nullptr;
 void (*SetTXAPanelGain1)(int, double) = nullptr;
 void (*SetTXAALCDecay)(int, int) = nullptr;
+void (*SetTXAALCTruePeak)(int, int) = nullptr;
 void (*SetTXAALCMaxGain)(int, double) = nullptr;
 void (*SetTXALevelerSt)(int, int) = nullptr;
 void (*SetTXALevelerDecay)(int, int) = nullptr;
@@ -190,6 +191,7 @@ static bool g_psClassic = false;
     X(SetTXABandpassFreqs)  \
     X(SetTXAPanelGain1)     \
     X(SetTXAALCDecay)       \
+    X(SetTXAALCTruePeak)    \
     X(SetTXAALCMaxGain)     \
     X(SetTXALevelerSt)      \
     X(SetTXALevelerDecay)   \

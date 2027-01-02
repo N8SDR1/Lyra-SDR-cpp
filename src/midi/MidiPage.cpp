@@ -47,6 +47,14 @@ MidiPage::MidiPage(MidiController *c, QWidget *parent) : QWidget(parent), c_(c)
     devRow->addWidget(refresh);
     devRow->addWidget(status_, 1);
     devLay->addLayout(devRow);
+    auto *lights = new QCheckBox(tr("Light the controller's own buttons while their function is on"), devBox);
+    lights->setChecked(c_->lights());
+    lights->setToolTip(tr("For controllers with lights in their buttons. Lyra sends each "
+                          "button's own message back to the controller: "
+                          "on = 127, off = 0. Most controllers light up that way. "
+                          "Switch it off if yours starts to act strangely."));
+    connect(lights, &QCheckBox::toggled, c_, &MidiController::setLights);
+    devLay->addWidget(lights);
     auto *note = new QLabel(tr(
         "Only one program can use the controller at a time, so close any other "
         "MIDI program first. If the controller is unplugged while one of its "
@@ -204,7 +212,8 @@ MidiPage::MidiPage(MidiController *c, QWidget *parent) : QWidget(parent), c_(c)
     connect(device_, &QComboBox::activated, this, [this](int i) {
         c_->setDevice(device_->itemData(i).toString());
     });
-    connect(refresh, &QPushButton::clicked, this, &MidiPage::refreshDevices);
+    connect(refresh, &QPushButton::clicked, c_, &MidiController::scan);
+    connect(c_, &MidiController::devicesFound, this, &MidiPage::refreshDevices);
     connect(c_, &MidiController::changed, this, &MidiPage::refreshStatus);
     connect(c_, &MidiController::message, this, [this](const QString &t) {
         if (isVisible()) log_->appendPlainText(t);
@@ -256,6 +265,7 @@ MidiPage::MidiPage(MidiController *c, QWidget *parent) : QWidget(parent), c_(c)
     });
 
     refreshDevices();
+    c_->scan();
     refreshTable();
     showMapping(Mapping{});
 }
@@ -283,15 +293,16 @@ void MidiPage::refreshDevices()
 {
     const QSignalBlocker b(device_);
     device_->clear();
-    const QStringList found = MidiController::devices();
+    const QStringList &found = c_->found();
     for (const QString &n : found)
         if (!n.isEmpty() && device_->findData(n) < 0) device_->addItem(n, n);
     const QString saved = c_->device();
     if (!saved.isEmpty() && device_->findData(saved) < 0)
-        device_->addItem(tr("%1 (not connected)").arg(saved), saved);
+        device_->addItem(c_->scanned() ? tr("%1 (not connected)").arg(saved) : saved, saved);
     device_->setCurrentIndex(saved.isEmpty() ? (device_->count() ? 0 : -1)
                                              : device_->findData(saved));
-    device_->setPlaceholderText(tr("No MIDI controller found"));
+    device_->setPlaceholderText(c_->scanned() ? tr("No MIDI controller found")
+                                              : tr("Looking for MIDI controllers…"));
     refreshStatus();
 }
 

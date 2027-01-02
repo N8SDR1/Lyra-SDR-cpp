@@ -783,6 +783,9 @@ public:
         // to match the verified reference's working profile (typical
         // ON / max_gain=15 LINEAR / decay=100 ms).
         std::function<void(int)>         setAlcDecayMs;
+
+        // ALC also catches peaks between samples (WDSP 2.2).
+        std::function<void(bool)>   setAlcTruePeak;
         std::function<void(bool,double)> setLevelerOn;        // (enabled, topLinear)
         std::function<void(int)>         setLevelerDecayMs;
         // #93/#106 — AM/SAM carrier fraction (0..1) → SetTXAAMCarrierLevel.
@@ -1179,6 +1182,7 @@ public:
     // unset).  See Q_PROPERTY block above for the safety rationale.
     double  micGainDb()             const { return micGainDb_;             }
     double  alcMaxGainLinear()      const { return alcMaxGainLinear_;      }
+    bool    alcTruePeak()           const { return alcTruePeak_;           }
     int     alcDecayMs()            const { return alcDecayMs_;            }
     bool    levelerOn()             const { return levelerOn_;             }
     double  levelerMaxGainLinear()  const { return levelerMaxGainLinear_;  }
@@ -1738,6 +1742,7 @@ public slots:
     // TxControl callback (no-op if TxControl not yet registered).
     void setMicGainDb(double db);
     void setAlcMaxGainLinear(double linear);
+    void setAlcTruePeak(bool on);
     // §15.27 Commit B — ALC decay + Leveler trio.  Each clamps to its
     // declared range, persists under tx/<key>, emits the changed signal,
     // and forwards to the registered TxControl callback.
@@ -2049,6 +2054,7 @@ signals:
     void alcMaxGainLinearChanged(double linear);
     // §15.27 Commit B.
     void alcDecayMsChanged(int decay_ms);
+    void alcTruePeakChanged(bool on);
     void levelerOnChanged(bool on);
     void levelerMaxGainLinearChanged(double linear);
     void levelerDecayMsChanged(int decay_ms);
@@ -3001,6 +3007,7 @@ private:
     double micGainDb_              = kDefaultMicGainDb;
     double alcMaxGainLinear_       = kDefaultAlcMaxGainLinear;
     int    alcDecayMs_             = kDefaultAlcDecayMs;
+    bool   alcTruePeak_            = false;
     bool   levelerOn_              = kDefaultLevelerOn;
     // Digital key: panel mic gain held at unity, leveler run held off.
     // The checkbox values above are not rewritten.

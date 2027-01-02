@@ -223,6 +223,8 @@ extern void (*SetTXAMode)(int channel, int mode);
 extern void (*SetTXABandpassFreqs)(int channel, double f_low, double f_high);
 extern void (*SetTXAPanelGain1)(int channel, double gain);
 extern void (*SetTXAALCDecay)(int channel, int decay);
+// WDSP 2.2 and later; null on older engines.
+extern void (*SetTXAALCTruePeak)(int channel, int run);
 extern void (*SetTXAALCMaxGain)(int channel, double maxgain);
 extern void (*SetTXALevelerSt)(int channel, int state);
 extern void (*SetTXALevelerDecay)(int channel, int decay);

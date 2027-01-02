@@ -47,6 +47,25 @@ NEW MESSAGES ON THE PURESIGNAL PANEL
   switched itself off. Reduce drive and turn it on again.
 
 
+NEW IN 0.25.57.14
+
+- Opening Settings > MIDI could freeze Lyra for ten seconds the first time
+  after starting the PC, while Windows woke up its MIDI service. Fixed. If
+  you use a controller: please check that it still connects, and that
+  unplugging it while transmitting (dummy load) still drops transmit.
+
+
+NEW IN 0.25.57.13
+
+- LIGHTS IN THE BUTTONS OF A MIDI CONTROLLER: Settings > MIDI > "Light the
+  controller's own buttons while their function is on". Try it in receive
+  first: does the button on your controller light when you switch its function
+  on in Lyra's window, and go dark again?
+- TRUE PEAK ALC: Settings > TX. Catches transmit peaks between the samples.
+  Off until you tick it. The difference is small.
+- Amp View: the correction numbers turn grey after you unkey.
+
+
 NEW IN 0.25.57.12
 
 - MOUSE WHEEL on AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB, APF and BIN.

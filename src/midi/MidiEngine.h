@@ -107,6 +107,8 @@ public:
     void resend() { last_.clear(); }
     void setClock(qint64 (*ms)()) { clock_ = ms; }
 
+    bool wheelsLocked() const { return wheelLock_; }
+
     static int wheelClicks(int value, const QString &mode);
 
 private:

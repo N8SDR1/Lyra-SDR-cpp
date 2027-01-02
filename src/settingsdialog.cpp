@@ -147,6 +147,7 @@
 #include <QMap>
 
 #include "testcopy.h"
+#include "wire/wdspcalls.h"
 
 #include <algorithm>
 #include <utility>
@@ -9517,6 +9518,22 @@ QWidget *SettingsDialog::buildTxTab() {
                     if (alcDecaySpin->value() != v) alcDecaySpin->setValue(v);
                 });
         form->addRow(tr("ALC Decay:"), alcDecaySpin);
+
+        if (lyra::wire::SetTXAALCTruePeak) {
+            auto *tp = new QCheckBox(tr("Catch peaks between samples"), this);
+            tp->setChecked(stream_->alcTruePeak());
+            tp->setToolTip(tr(
+                "The ALC normally looks at the samples only. The real signal "
+                "can go a little higher in between them. With this on, the "
+                "ALC catches those peaks too.\n\n"
+                "The difference is small: under 0.1 dB on normal SSB, up to "
+                "about half a dB on very wide (ESSB) audio. It adds no delay."));
+            connect(tp, &QCheckBox::toggled, this,
+                    [this](bool on) { stream_->setAlcTruePeak(on); });
+            connect(stream_, &lyra::ipc::HL2Stream::alcTruePeakChanged,
+                    tp, &QCheckBox::setChecked);
+            form->addRow(tr("True Peak ALC:"), tp);
+        }
 
         // ── Mic hold after key-down (Protocol 2, voice) ──────────
         // Speakers keep playing for a moment after receive audio is

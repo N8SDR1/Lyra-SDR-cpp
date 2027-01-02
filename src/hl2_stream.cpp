@@ -667,6 +667,7 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
                           kDefaultAlcMaxGainLinear).toDouble(),
         kMinAlcMaxGainLinear, kMaxAlcMaxGainLinear);
     // §15.27 Commit B — ALC decay (operator-tunable wcpagc release tau).
+    alcTruePeak_ = QSettings().value(QStringLiteral("tx/alcTruePeak"), false).toBool();
     alcDecayMs_ = std::clamp(
         QSettings().value(QStringLiteral("tx/alcDecayMs"),
                           kDefaultAlcDecayMs).toInt(),
@@ -5594,6 +5595,19 @@ void HL2Stream::setAlcDecayMs(int decay_ms) {
     if (fwd) fwd(clamped);
 }
 
+void HL2Stream::setAlcTruePeak(bool on) {
+    if (on == alcTruePeak_) return;
+    alcTruePeak_ = on;
+    QSettings().setValue(QStringLiteral("tx/alcTruePeak"), on);
+    emit alcTruePeakChanged(on);
+    std::function<void(bool)> fwd;
+    {
+        std::lock_guard<std::mutex> lk(txControlMtx_);
+        fwd = txControl_.setAlcTruePeak;
+    }
+    if (fwd) fwd(on);
+}
+
 // §15.27 Commit B — Leveler enable.  Forwards the CURRENT max-gain
 // value alongside the enable state because the WDSP run-flag setter
 // pairs with the ceiling (we always want them coherent on every
@@ -6727,6 +6741,7 @@ void HL2Stream::registerTxControl(TxControl ctl) {
     std::function<void(double)>       pushMic;
     std::function<void(double)>       pushAlc;
     std::function<void(int)>          pushAlcDecay;
+    std::function<void(bool)> pushTruePeak;
     std::function<void(bool,double)>  pushLeveler;
     std::function<void(int)>          pushLevelerDecay;
     std::function<void(double)>       pushAmCarrier;
@@ -6751,6 +6766,7 @@ void HL2Stream::registerTxControl(TxControl ctl) {
         pushMic          = txControl_.setMicGainDb;
         pushAlc          = txControl_.setAlcMaxGainLinear;
         pushAlcDecay     = txControl_.setAlcDecayMs;
+        pushTruePeak     = txControl_.setAlcTruePeak;
         pushLeveler      = txControl_.setLevelerOn;
         pushLevelerDecay = txControl_.setLevelerDecayMs;
         pushAmCarrier    = txControl_.setAmCarrierLevel;
@@ -6781,6 +6797,7 @@ void HL2Stream::registerTxControl(TxControl ctl) {
     if (pushMic)          pushMic(micGainParked_ ? 0.0 : micGainDb_);
     if (pushAlc)          pushAlc(alcLin);
     if (pushAlcDecay)     pushAlcDecay(alcDecayMs_);
+    if (pushTruePeak)     pushTruePeak(alcTruePeak_);
     if (pushLeveler)      pushLeveler(levOn, levTop);
     if (pushLevelerDecay) pushLevelerDecay(levelerDecayMs_);
     if (pushAmCarrier)    pushAmCarrier(amCarLin);

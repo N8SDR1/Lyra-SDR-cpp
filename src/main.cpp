@@ -2010,6 +2010,10 @@ int main(int argc, char *argv[])
                     .setAlcDecayMs = [txch](int ms) {
                         lyra::wire::SetTXAALCDecay(txch, ms);
                     },
+                    .setAlcTruePeak = [txch](bool on) {
+                        if (lyra::wire::SetTXAALCTruePeak)
+                            lyra::wire::SetTXAALCTruePeak(txch, on ? 1 : 0);
+                    },
                     .setLevelerOn = [txch](bool on, double top) {
                         lyra::wire::SetTXALevelerSt(txch, on ? 1 : 0);
                         lyra::wire::SetTXALevelerTop(txch, top);

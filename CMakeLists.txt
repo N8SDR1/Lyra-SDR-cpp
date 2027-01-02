@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57.12
+    VERSION 0.25.57.14
     DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -545,6 +545,9 @@ qt_add_executable(lyra
     src/tci_server.cpp
     src/midi/MidiEngine.h
     src/midi/MidiEngine.cpp
+    src/midi/BackgroundList.h
+    src/midi/MidiLights.h
+    src/midi/MidiLights.cpp
     src/midi/MidiController.h
     src/midi/MidiController.cpp
     src/midi/MidiPage.h
@@ -1164,6 +1167,8 @@ endif()
 # arguments to check those too.
 add_executable(test_midi_engine EXCLUDE_FROM_ALL
     scratch/test_midi_engine.cpp
+    src/midi/MidiLights.h
+    src/midi/MidiLights.cpp
     src/midi/MidiEngine.h
     src/midi/MidiEngine.cpp
 )
@@ -1402,6 +1407,25 @@ target_link_libraries(test_drive_watts PRIVATE Qt6::Widgets Qt6::Quick Qt6::Quic
 set_target_properties(test_drive_watts PROPERTIES AUTOMOC ON)
 if(MSVC)
     target_compile_options(test_drive_watts PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# True Peak ALC with the real engine: peaks between samples stay under full.
+add_executable(test_true_peak EXCLUDE_FROM_ALL
+    scratch/test_true_peak.cpp
+)
+target_link_libraries(test_true_peak PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_true_peak PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# A slow MIDI service must not hold up the window (BackgroundList.h).
+add_executable(test_background_list EXCLUDE_FROM_ALL
+    scratch/test_background_list.cpp
+)
+target_include_directories(test_background_list PRIVATE src)
+target_link_libraries(test_background_list PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_background_list PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # PureSignal correction numbers for Amp View (PsCorrNumbers.h).
