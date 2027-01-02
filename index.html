@@ -3,19 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lyra v0.25.57 M56 — Play back what you just heard, recorder playback, power meter fix</title>
-<meta name="description" content="Lyra v0.25.57 M56: Windows 10/11 Qt6 HPSDR transceiver. Instant replay of what you just heard; play recordings inside Lyra; record your own TX audio; correct watts on ANAN-7000DLE / 8000DLE class radios. Crash when changing the Rate fixed; finer panadapter and waterfall detail as you zoom. MIDI controllers with no helper program; TX monitor plays your finished transmit audio; separate outputs for receive and monitor. PureSignal on the Anvelina-Pro3 with an external sampler; receive DSP control over TCI. Hear yourself transmit (MON TX) on Protocol 2 radios; Radio speaker on every Protocol 2 radio. No burst of receive audio at key-down on Protocol 2, Mic Hold, Line In for ANAN / Orion, Mic Boost that reaches the radio. Session recorder without stutter, record gain and level meter. PureSignal with a sampler after an external amplifier on Protocol 2 (feedback input Internal / Ext1 / ByPass / Ext2), calibrates in voice, correction hold; Tune and 2-tone fade out before transmit drops on Protocol 2. Radio lost detection, CAT PS0;. Dual RX1/RX2 panadapters, Diversity, CW decode. P1 HL2/2+; P2 Brick and ANAN (G2 dummy-load arm). ASIO for VAC in test. LAN remote. GPL v3+.">
+<title>Lyra v0.26.0 RR Lyrae — WDSP 2.2 with faster, steadier PureSignal (PS 3.0), Drive in watts</title>
+<meta name="description" content="Lyra v0.26.0 RR Lyrae: Windows 10/11 Qt6 HPSDR transceiver. WDSP 2.2 with faster, steadier PureSignal (PS 3.0); Drive and Tune in watts; pulsed tune for amplifiers; SWR Sweep; AGC gain slider; automatic diversity nulling; KiwiSDR inside Lyra; Send on air; Audio Scope; VOX and voice keyer on every radio. Instant replay of what you just heard; play recordings inside Lyra; record your own TX audio; correct watts on ANAN-7000DLE / 8000DLE class radios. Crash when changing the Rate fixed; finer panadapter and waterfall detail as you zoom. MIDI controllers with no helper program; TX monitor plays your finished transmit audio; separate outputs for receive and monitor. PureSignal on the Anvelina-Pro3 with an external sampler; receive DSP control over TCI. Hear yourself transmit (MON TX) on Protocol 2 radios; Radio speaker on every Protocol 2 radio. No burst of receive audio at key-down on Protocol 2, Mic Hold, Line In for ANAN / Orion, Mic Boost that reaches the radio. Session recorder without stutter, record gain and level meter. PureSignal with a sampler after an external amplifier on Protocol 2 (feedback input Internal / Ext1 / ByPass / Ext2), calibrates in voice, correction hold; Tune and 2-tone fade out before transmit drops on Protocol 2. Radio lost detection, CAT PS0;. Dual RX1/RX2 panadapters, Diversity, CW decode. P1 HL2/2+; P2 Brick and ANAN (G2 dummy-load arm). ASIO for VAC in test. LAN remote. GPL v3+.">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://n8sdr1.github.io/Lyra-SDR-cpp/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Lyra">
-<meta property="og:title" content="Lyra v0.25.57 M56 — Play back what you just heard, recorder playback, power meter fix">
-<meta property="og:description" content="Windows 10/11 Qt6 HPSDR transceiver. PureSignal with an external amplifier sampler on Protocol 2, calibrates in voice, correction hold. Clean Tune key-up on Protocol 2. Radio lost detection. Dual RX1/RX2 panadapters, Diversity, CW decode. P1 HL2/2+; P2 Brick and ANAN. ASIO for VAC in test.">
+<meta property="og:title" content="Lyra v0.26.0 RR Lyrae — WDSP 2.2 with faster, steadier PureSignal (PS 3.0), Drive in watts">
+<meta property="og:description" content="Windows 10/11 Qt6 HPSDR transceiver. WDSP 2.2 with faster, steadier PureSignal (PS 3.0), Drive in watts, pulsed tune, SWR Sweep. PureSignal with an external amplifier sampler on Protocol 2, calibrates in voice, correction hold. Clean Tune key-up on Protocol 2. Radio lost detection. Dual RX1/RX2 panadapters, Diversity, CW decode. P1 HL2/2+; P2 Brick and ANAN. ASIO for VAC in test.">
 <meta property="og:url" content="https://n8sdr1.github.io/Lyra-SDR-cpp/">
 <meta property="og:image" content="https://n8sdr1.github.io/Lyra-SDR-cpp/app-hero.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Lyra v0.25.57 M56 — Play back what you just heard, recorder playback, power meter fix">
-<meta name="twitter:description" content="Windows 10/11 Qt6 HPSDR transceiver. PureSignal with an external amplifier sampler on Protocol 2, calibrates in voice. Clean Tune key-up on Protocol 2. Dual RX1/RX2 panadapters, Diversity. ASIO for VAC in test.">
+<meta name="twitter:title" content="Lyra v0.26.0 RR Lyrae — WDSP 2.2 with faster, steadier PureSignal (PS 3.0), Drive in watts">
+<meta name="twitter:description" content="Windows 10/11 Qt6 HPSDR transceiver. WDSP 2.2 with faster, steadier PureSignal (PS 3.0), Drive in watts, pulsed tune, SWR Sweep. PureSignal with an external amplifier sampler on Protocol 2, calibrates in voice. Clean Tune key-up on Protocol 2. Dual RX1/RX2 panadapters, Diversity. ASIO for VAC in test.">
 <meta name="twitter:image" content="https://n8sdr1.github.io/Lyra-SDR-cpp/app-hero.jpg">
 <link rel="icon" type="image/png" href="logo.png">
 <style>
@@ -183,11 +183,11 @@
       <img class="logo" src="logo.png" alt="Lyra logo">
       <div class="wordmark">LYRA<span class="accent"> SDR</span></div>
       <p class="tagline">Windows 10/11 Qt&nbsp;6 transceiver — dual RX1/RX2 panadapters, Diversity, PureSignal, WDSP, CW decode. Protocol&nbsp;1 HL2 / 2+ · Protocol&nbsp;2 Brick and ANAN.</p>
-      <div><span class="badge">v0.25.57 M56 · QRV (opt-in) · GPL v3</span></div>
-      <p class="current-ver">Current version: <a href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.25.57">v0.25.57 M56</a> · Lyra-Setup-0.25.57.exe</p>
-      <p class="platforms" style="margin-top:8px;">SHA256 <code style="color:var(--text); font-size:12px; word-break:break-all;">44F6A6A6539752FC83903743B64E40C977CC21F1E8A68C9E6ED9C18C2384CBD4</code></p>
+      <div><span class="badge">v0.26.0 RR Lyrae · QRV (opt-in) · GPL v3</span></div>
+      <p class="current-ver">Current version: <a href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.26.0">v0.26.0 RR Lyrae</a> · Lyra-Setup-0.26.0.exe</p>
+      <p class="platforms" style="margin-top:8px;">SHA256 <code style="color:var(--text); font-size:12px; word-break:break-all;">AAADE440A7D24EF8B30FE8691EFC70A272495465D36B1F432980E7D910F58378</code></p>
       <div class="cta">
-        <a class="btn btn-primary" href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.25.57">⬇ Download</a>
+        <a class="btn btn-primary" href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.26.0">⬇ Download</a>
         <a class="btn btn-ghost" href="https://github.com/N8SDR1/Lyra-SDR-cpp/wiki">📖 Docs</a>
         <a class="btn btn-ghost" href="https://discord.gg/BwjsQvjcSc">💬 Discord</a>
         <a class="btn btn-ghost" href="https://www.facebook.com/groups/1994335921523916">Facebook group</a>
@@ -197,14 +197,10 @@
       <p class="platforms" style="margin-top:8px;">Protocol 1: Hermes Lite 2 / 2+ only. Protocol 2: BrickSDR2, Brick3SDR, ANAN-10 / 10E / 100-series / 200D, ANAN-7000DLE / 8000DLE / Orion&nbsp;MkII / Anvelina-Pro3 — pick the marketed model in Settings → Hardware. P1 Brick / ANAN rows Discover but will not Open (flash P2). G2 / G2-1K is dummy-load arm.</p>
     </header>
 
-    <section>
-      <h2>What's new in v0.25.57 M56</h2>
-      <p class="marquee-sub" style="max-width:720px; margin-left:auto; margin-right:auto;"><strong style="color:var(--head)">Instant replay:</strong> missed a callsign? Press Replay to hear the last 15 seconds again, up to a minute back, or Save 2 min to keep it. <strong style="color:var(--head)">Recorder:</strong> play your recordings inside Lyra, with the panadapter pictures, and include your own TX audio if you like. <strong style="color:var(--head)">Power meter:</strong> ANAN-7000DLE, 8000DLE, Orion MkII, Anvelina-Pro3 and Red Pitaya now read the right watts; calibrate each band again after installing. <strong style="color:var(--head)">Fixes:</strong> PureSignal Reset, TX Inhibit on CW, CAT and many small ones. <strong style="color:var(--head)">Found a problem?</strong> The new features have not been tried on a Hermes Lite 2 yet. Please tell us on <a href="https://github.com/N8SDR1/Lyra-SDR-cpp/issues">GitHub issues</a> or the <a href="https://discord.gg/BwjsQvjcSc">Lyra Discord</a>.</p>
-    </section>
-
-    <section id="in-test">
-      <h2>In test now</h2>
-      <p class="marquee-sub" style="max-width:720px; margin-left:auto; margin-right:auto;">New features go to testers first. Everything is now in <strong style="color:var(--head)">one test version, 0.25.57.11</strong>. It installs next to your normal Lyra, brings your settings along, and does not change it. The public version stays v0.25.57. Most of this has only been tried on a Brick3SDR, so <strong style="color:var(--head)">Hermes Lite 2 and ANAN owners are needed most</strong>.</p>
+    <section id="whats-new">
+      <h2>What's new in v0.26.0 RR Lyrae</h2>
+      <p class="marquee-sub" style="max-width:720px; margin-left:auto; margin-right:auto;"><strong style="color:var(--head)">A new engine, WDSP 2.2, with faster, steadier PureSignal (PS 3.0)</strong>, and a long list of new features. Installs over your Lyra and keeps your settings. <strong style="color:var(--head)">The first start takes several minutes</strong>, once, while Lyra optimizes for the new engine. Use a dummy load first, with any amplifier out of line.</p>
+      <p class="marquee-sub" style="max-width:720px; margin-left:auto; margin-right:auto;"><em>Named after a star in Lyra that swells and fades every 13½ hours, and that astronomers use as a power reference. Our pulsed tune is a little quicker.</em></p>
       <div class="shot" style="width:min(922px,100%); margin:0 auto 22px;">
         <img src="test-power-curve.png" width="1172" height="279" alt="Lyra power curve of a Brick3SDR on 10 m: watts against the Drive percent, 18.4 W at full drive" loading="lazy">
         <div class="cap"><b>Power curve</b> &mdash; Lyra measures the watts at each Drive setting, so the Drive and Tune sliders can read in watts</div>
@@ -226,12 +222,13 @@
         <div class="card"><h3><span class="ico">📼</span> Send on air</h3><p>Play a recording back over the air, so the other station can hear how they sound.</p></div>
         <div class="card"><h3><span class="ico">📈</span> Audio Scope</h3><p>See the audio you hear, and your own finished audio while you transmit.</p></div>
         <div class="card"><h3><span class="ico">🎙️</span> VOX and voice keyer</h3><p>Now on every radio, also with a PC mic. On Protocol&nbsp;2 radios, a paddle works in the radio's own jack.</p></div>
-        <div class="card"><h3><span class="ico">✨</span> WDSP 2.2</h3><p>The new engine and its new PureSignal. On radios with two receivers, <strong>AUTO</strong> diversity looks for noise both antennas hear and cancels it.</p></div>
+        <div class="card"><h3><span class="ico">✨</span> WDSP 2.2 and PS 3.0</h3><p>PureSignal calibrates faster and holds steadier. On radios with two receivers, <strong>AUTO</strong> diversity looks for noise both antennas hear and cancels it.</p></div>
       </div>
       <div class="cta" style="margin-top:20px;">
-        <a class="btn btn-primary" href="https://github.com/N8SDR1/Lyra-SDR-cpp/wiki/Test-Version">🧪 Get the test version</a>
-        <a class="btn btn-ghost" href="https://discord.gg/BwjsQvjcSc">Report on Discord</a>
+        <a class="btn btn-primary" href="https://github.com/N8SDR1/Lyra-SDR-cpp/releases/tag/v0.26.0">⬇ Get v0.26.0</a>
+        <a class="btn btn-ghost" href="https://github.com/N8SDR1/Lyra-SDR-cpp/blob/main/docs/releases/v0.26.0.md">Full release notes</a>
       </div>
+      <p class="marquee-sub" style="margin-top:18px; max-width:720px; margin-left:auto; margin-right:auto;"><strong style="color:var(--head)">Found a problem, or does it just work?</strong> Most of this was tried on a Brick3SDR, so reports from Hermes Lite 2 and ANAN owners help the most: <a href="https://github.com/N8SDR1/Lyra-SDR-cpp/issues">GitHub issues</a> or the <a href="https://discord.gg/BwjsQvjcSc">Lyra Discord</a>.</p>
     </section>
 
     <section class="showcase">
@@ -323,13 +320,13 @@
         <div class="card"><h3><span class="ico">📡</span> Diversity</h3><p>Dual-ADC phase/gain combine on one frequency (DIV chip). RX2 jack / Ext1, not ANT2. Not a second VFO. Confirmed on Brick3SDR; same path on ANAN-100D / 200D. Drops while keyed or while PureSignal is live.</p></div>
         <div class="card"><h3><span class="ico">✨</span> PureSignal</h3><p>Adaptive TX predistortion on coupler-mod HL2 / HL2+, BrickSDR2, and Brick3SDR, with a compact dock and an Amp View plot (Snap / Hold). <a href="#puresignal">See it up close</a>.</p></div>
         <div class="card"><h3><span class="ico">🎚️</span> Studio TX chain</h3><p>8-band parametric EQ, a multiband combinator, tube-plate reverb, speech processing, a voice keyer and VOX — shape your audio like a broadcast desk, saved as recallable profiles.</p></div>
-        <div class="card"><h3><span class="ico">🔇</span> Noise reduction</h3><p>WDSP 2.11 classic NR (Modes 1–4) or neural NNR (Standard / Premium + mask slider; CW-trained models in CW modes), plus noise blanker, auto-notch, LMS, and a captured-noise profile of your own band.</p></div>
+        <div class="card"><h3><span class="ico">🔇</span> Noise reduction</h3><p>WDSP 2.2 classic NR (Modes 1–4) or neural NNR (Standard / Premium + mask slider; CW-trained models in CW modes), plus noise blanker, auto-notch, LMS, and a captured-noise profile of your own band.</p></div>
         <div class="card"><h3><span class="ico">📡</span> CW</h3><p>An on-screen CW decoder with a choice of engine — the classic fldigi reader or the <a href="#deepfist">DeepFist neural decoder</a> — plus click-to-send macros, an internal / Winkeyer keyer, and a callsign ID rendered right into your waterfall.</p></div>
         <div class="card"><h3><span class="ico">🗺️</span> Band awareness</h3><p>DX cluster / RBN spots overlaid on the panadapter for click-to-tune, an EiBi shortwave-broadcaster overlay, plus live solar and propagation panels.</p></div>
         <div class="card"><h3><span class="ico">⛈️</span> Weather aware</h3><p>Lightning and severe-storm alerts from the NWS, plus live wind and conditions from your own Ambient or Ecowitt station &mdash; so you know when to pull the antenna before the storm rolls in.</p></div>
         <div class="card"><h3><span class="ico">🔗</span> SDRLogger+ Combo link</h3><p>A two-way link with <a href="https://n8sdr1.github.io/SDRLoggerPlus/">SDRLogger+</a> over TCI — frequency, mode and DX spots stay in sync, and CW contacts log straight from Lyra's console with call and RST.</p></div>
         <div class="card"><h3><span class="ico">📡</span> QRV board</h3><p>Opt-in (default off). Settings → Network, toolbar chip after Apps, or View → QRV. Publishes call, band, and mode to <a href="https://qrvsdr.cc">qrvsdr.cc</a> while the radio is running. Double-click a Lyra+Hz row to tune the focused VFO. Discord #qrv is Hostinger, not Lyra. Exact Hz is optional and off by default.</p></div>
-        <div class="card"><h3><span class="ico">🎛️</span> Station control</h3><p>TCI, MIDI controllers, Kenwood CAT, VAC for digital apps. <strong>ASIO for VAC is in test</strong> (v0.25.41, still test in v0.25.57, Settings opt-in, default off). Not Thetis CMASIO and not a WING as the radio mixer. USB-BCD / OC, tuner memory, companion-app launch.</p></div>
+        <div class="card"><h3><span class="ico">🎛️</span> Station control</h3><p>TCI, MIDI controllers, Kenwood CAT, VAC for digital apps. <strong>ASIO for VAC is in test</strong> (v0.25.41, still test in v0.26.0, Settings opt-in, default off). Not Thetis CMASIO and not a WING as the radio mixer. USB-BCD / OC, tuner memory, companion-app launch.</p></div>
         <div class="card"><h3><span class="ico">💻</span> LAN remote</h3><p><a href="https://github.com/N8SDR1/Lyra-Remote/releases/latest">Lyra Remote</a> is a browser desk on the <strong>house LAN</strong> — not Thetis-style WAN remote. Do not port-forward TCI. Lyra-to-Lyra (beta) is a second Lyra on a laptop attached to the shack session.</p></div>
       </div>
     </section>
