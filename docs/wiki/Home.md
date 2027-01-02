@@ -25,7 +25,7 @@
 > The installer adds the Windows Firewall rules so Lyra connects **without
 > administrator rights**.
 
-> 🧪 **Testers:** Drive in watts, pulsed tune, AGC for each band, SWR Sweep, KiwiSDR inside Lyra, Audio Scope and more are in the **[Test Versions](Test-Version)**.
+> 🧪 **Testers:** Drive in watts, pulsed tune, AGC for each band, SWR Sweep, KiwiSDR inside Lyra, WDSP 2.2 and more are now all in one **[test version](Test-Version)**.
 
 **New here? Start with one of these:**
 🚀 **[Quick Start](Quick-Start)**  ·  🎙️ **[First Voice Setup](First-Voice-Setup)**  ·  💻 **[PC Requirements](PC-Requirements)**  ·  📻 **[Supported Radios](Supported-Radios)**

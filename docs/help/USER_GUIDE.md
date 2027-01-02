@@ -1270,7 +1270,7 @@ Dummy load first.
 
 ## Contents
 
-- [What's new in the test version](#whats-new-in-the-test-version-025579)
+- [What's new in the test version](#whats-new-in-the-test-version-0255711)
 - [What's new in 0.25.49](#whats-new-in-02549)
 - [What's new in 0.25.48](#whats-new-in-02548)
 - [What's new in 0.25.47](#whats-new-in-02547)

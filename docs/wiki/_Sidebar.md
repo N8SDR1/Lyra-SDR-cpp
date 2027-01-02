@@ -18,7 +18,7 @@
 - ✅ [Feature Status](Feature-Status)
 - 🗺️ [Roadmap](Roadmap)
 - 📖 [User Guide](User-Guide)
-- 🧪 [Test Versions](Test-Version) — for testers
+- 🧪 [Test version](Test-Version) — for testers
 - 🔗 [SDRLogger+ Combo](SDRLogger-Plus-Combo)
 - 🌐 [Lyra Remote](Lyra-Remote)
 - ❓ [FAQ &amp; Troubleshooting](FAQ-and-Troubleshooting)
