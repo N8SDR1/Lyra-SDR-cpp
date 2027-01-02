@@ -572,8 +572,13 @@ QString WdspNative::wisdomDir() {
     // Follows the settings name so a side-by-side test build (e.g. a newer
     // WDSP) keeps its own plans and impulse cache, which a different DLL
     // can't safely share.  "Lyra-cpp" for normal builds.
-    return QDir::cleanPath(base + QStringLiteral("/N8SDR/") +
-        QCoreApplication::applicationName() + QStringLiteral("/fftw"));
+    // Normal Lyra moved to WDSP 2.2 in 0.26.0: its own folder, so the filters
+    // cached by WDSP 2.11 in "fftw" are neither loaded nor overwritten, and
+    // going back to an older Lyra still works.
+    const QString app = QCoreApplication::applicationName();
+    const bool normal = app == QLatin1String("Lyra-cpp");
+    return QDir::cleanPath(base + QStringLiteral("/N8SDR/") + app +
+        (normal ? QStringLiteral("/fftw-wdsp22") : QStringLiteral("/fftw")));
 }
 
 namespace {

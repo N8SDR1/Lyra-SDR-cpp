@@ -14,7 +14,7 @@ namespace {
 // Big or per-run folders that must not be copied.
 bool skipped(const QString &rel) {
     const QString top = rel.section(QLatin1Char('/'), 0, 0).toLower();
-    return top == QLatin1String("fftw") || top == QLatin1String("logs")
+    return top.startsWith(QLatin1String("fftw")) || top == QLatin1String("logs")
         || top == QLatin1String("recordings") || top == QLatin1String("clips");
 }
 

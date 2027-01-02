@@ -30,52 +30,28 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.25.57 M56** — **instant replay** of what you just heard, **playback**
-of recordings inside Lyra, recording of your **own TX audio**, correct
-**watts** on ANAN-7000DLE / 8000DLE class radios, and many small fixes. Plus
-everything in v0.25.56. Star name **M56** (the globular star cluster in
-Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
-is the previous public build. See
-[What's new in 0.25.57](#whats-new-in-02557).
+**v0.26.0 RR Lyrae** — the **WDSP 2.2** engine with a **new PureSignal**,
+**Drive and Tune in watts**, **pulsed tune**, an **AGC gain slider**, **SWR
+Sweep**, a **KiwiSDR** inside Lyra and much more. Star name **RR Lyrae**, a
+star in Lyra that swells and fades every 13½ hours. Full installer over
+0.25.57: **Lyra-cpp** settings stay. **v0.25.57** is the previous public
+build. See [What's new in 0.26.0](#whats-new-in-0260).
 
-## What's new in the test version (0.25.57.14)
+## What's new in 0.26.0
 
-This is the separate **Lyra WDSP 2.2 Test** copy, for testers. It now has
-**everything that is in test**, in one Lyra. The public version, **v0.25.57**,
-does not have these yet.
+**Before your first transmission:** the first start takes several minutes
+while Lyra optimizes its FFT plans for the new engine. That happens once. Then
+use a dummy load first, with any amplifier out of line, and check **Drive**,
+**Tune**, **Enable PA** and PureSignal.
 
-It keeps its own settings. To bring over what you changed in your normal Lyra,
-use **Settings → Backup & Restore → Copy settings from normal Lyra**, then
-close and reopen it. Your normal Lyra is not changed.
+**WDSP 2.2**
 
-**New since 0.25.57.11**
-
-- **Lights in the buttons of a MIDI controller** follow Lyra. Settings → MIDI. See
-  [MIDI controllers](#midi-controllers).
-- **True Peak ALC** catches transmit peaks between the samples. Settings → TX,
-  off until you tick it.
-- **Settings → MIDI no longer freezes Lyra** while Windows starts its MIDI
-  service, which could take ten seconds.
-- **Mouse wheel on more sliders:** AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB,
-  APF and BIN now follow the wheel, like Vol and Drive.
-- **Correction in numbers in Amp View:** how much PureSignal changes gain and
-  phase, and your amplifier's compression. See [Amp View](#amp-view).
-- **The cyan correction curve in Amp View is right again.** With WDSP 2.2 it
-  was drawn too high and too flat. Only the picture was wrong.
-
-**New since 0.25.57.10**
-
-- **AGC gain slider** beside the AGC cell on the DSP + Audio panel, and an
-  **Auto** that starts with less hiss. With Auto on, the slider follows the
-  band noise; drag it for a little more or a little less gain and Auto stays
-  on. Each band and mode can keep its own.
-- **A PTT that is already on when Lyra connects no longer transmits.** Foot
-  on the switch, a stuck switch or a wiring fault: Lyra stays in receive
-  until you let go and press again.
-- **The log says what keyed the radio**, for example *TX: keyed by the space
-  bar*. See **Help → Show Log…**
-- **A TCI program that freezes while it transmits** no longer leaves you on
-  the air. **Settings → Network → Drop TX if the program freezes**.
+- **PureSignal** from WDSP 2.2, with more messages and timing settings. See
+  [PureSignal](#puresignal).
+- **AUTO in the DIV panel** (radios with two receivers) finds the gain and
+  phase that cancel noise. See
+  [Auto](#auto-let-lyra-find-the-gain-and-phase). DIV shows under
+  **Tools ▾** after the radio has connected.
 
 **Transmit**
 
@@ -96,15 +72,6 @@ close and reopen it. Your normal Lyra is not changed.
   [CW operating](#cw-operating-paddle-keyboard-tci).
 - **PA OFF warning** if you transmit on a Protocol 2 radio with Enable PA off.
 
-**WDSP 2.2**
-
-- **PureSignal** from WDSP 2.2, with more messages and timing settings. See
-  [PureSignal](#puresignal).
-- **AUTO in the DIV panel** (radios with two receivers) finds the gain and
-  phase that cancel noise. See
-  [Auto](#auto-let-lyra-find-the-gain-and-phase). DIV shows under
-  **Tools ▾** after the radio has connected.
-
 **Receive and the rest**
 
 - **AGC remembered for each band and mode.** Right-click the AGC cell to switch
@@ -119,8 +86,44 @@ close and reopen it. Your normal Lyra is not changed.
 - **RX input:** RX2 on a Brick3SDR, and Ext1 / XVTR on an ANAN-10 to 200D,
   now switch to that jack. The ANAN part has not been tried yet.
 
-Most of this has been tried on a **Brick3SDR only**. Reports from a Hermes
-Lite 2 and from ANAN radios help the most.
+**AGC, safety, MIDI and the mouse wheel**
+
+- **AGC gain slider** beside the AGC cell on the DSP + Audio panel, and an
+  **Auto** that starts with less hiss. With Auto on, the slider follows the
+  band noise; drag it for a little more or a little less gain and Auto stays
+  on. Each band and mode can keep its own.
+- **A PTT that is already on when Lyra connects no longer transmits.** Foot
+  on the switch, a stuck switch or a wiring fault: Lyra stays in receive
+  until you let go and press again.
+- **The log says what keyed the radio**, for example *TX: keyed by the space
+  bar*. See **Help → Show Log…**
+- **A TCI program that freezes while it transmits** no longer leaves you on
+  the air. **Settings → Network → Drop TX if the program freezes**.
+- **Lights in the buttons of a MIDI controller** follow Lyra. Settings → MIDI. See
+  [MIDI controllers](#midi-controllers).
+- **True Peak ALC** catches transmit peaks between the samples. Settings → TX,
+  off until you tick it.
+- **Settings → MIDI no longer freezes Lyra** while Windows starts its MIDI
+  service, which could take ten seconds.
+- **Mouse wheel on more sliders:** AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB,
+  APF and BIN now follow the wheel, like Vol and Drive.
+- **Correction in numbers in Amp View:** how much PureSignal changes gain and
+  phase, and your amplifier's compression. See [Amp View](#amp-view).
+
+**Good to know**
+
+- The auto notch (**ANF**) and **LMS** can misbehave with the **Low Latency**
+  receive filters in WDSP 2.2. If they do, try the other filter type.
+- **NR2** is about 1 dB quieter than before.
+- **Did you use the WDSP 2.2 test copy?** Its settings are separate. Export a
+  backup there in **Settings → Backup & Restore**, restore that file here, and
+  restart Lyra. Voice keyer clips stay with the copy that recorded them.
+
+Nearly all of this was tried on a **Brick3SDR**. If something does not work on
+your radio, please report it on
+[GitHub issues](https://github.com/N8SDR1/Lyra-SDR-cpp/issues) or the
+[Lyra Discord](https://discord.gg/BwjsQvjcSc). Reports from a **Hermes Lite 2**
+and from **ANAN** radios help the most.
 
 ## What's new in 0.25.57
 
@@ -1285,7 +1288,8 @@ Dummy load first.
 
 ## Contents
 
-- [What's new in the test version](#whats-new-in-the-test-version-0255714)
+- [What's new in 0.26.0](#whats-new-in-0260)
+- [What's new in 0.25.57](#whats-new-in-02557)
 - [What's new in 0.25.49](#whats-new-in-02549)
 - [What's new in 0.25.48](#whats-new-in-02548)
 - [What's new in 0.25.47](#whats-new-in-02547)
@@ -2470,7 +2474,7 @@ change when you change bands.
 
 ### Auto: let Lyra find the gain and phase
 
-Needs WDSP 2.2, which is in the WDSP 2.2 test copy. Auto looks for noise
+Auto looks for noise
 that **both** antennas hear and sets gain and phase so it cancels. It keeps
 following if the noise changes.
 
@@ -2973,7 +2977,7 @@ laid out in old Lyra's three-row arrangement:
 Use **either** classic **NR** (EMNR) **or** **NNR** (neural). They are
 exclusive. **NR-C** (captured profile) is independent of both.
 
-- **NNR** — WDSP 2.11 neural denoiser. Default **off**. While on, Row 3
+- **NNR** — WDSP 2.2 neural denoiser. Default **off**. While on, Row 3
   shows **Model** and **Mask** instead of Mode / AEPF / NPE:
   - **Standard** (default) vs **Premium**. Premium is the heavier model
     and uses more CPU. Standard is the start; switch to Premium when
@@ -3937,9 +3941,9 @@ chip or Lyra (same as Amp View and Diversity).
 - **OVER-DRIVE** chip — appears for a few seconds when PureSignal
   stops correcting because the amplifier is driven past what it can
   correct. Reduce drive. Can be turned off in Settings (below).
-- **RAISE LEVEL** (test version) — your audio does not quite reach the level
+- **RAISE LEVEL** — your audio does not quite reach the level
   PureSignal needs. Raise mic gain or drive a little.
-- **PS OFF: OVER-DRIVE** (test version) — over-drive happened three times in a
+- **PS OFF: OVER-DRIVE** — over-drive happened three times in a
   row, so PureSignal switched itself off. Reduce drive, then turn it on again.
 - **Reset** — restart the calibrator. Use after a stuck state, not as
   a daily ritual. Engine chips (**st / cal / D0 / D1**) live on
@@ -8421,7 +8425,7 @@ the GPL-licensed components it depends on:
   Used by WDSP internally; bundled as `libfftw3-3.dll` /
   `libfftw3f-3.dll`. Lyra's first-launch FFTW WISDOM build optimises
   FFT plans for the host CPU and caches them under
-  `%LOCALAPPDATA%\N8SDR\Lyra-cpp\fftw\`.
+  `%LOCALAPPDATA%\N8SDR\Lyra-cpp\fftw-wdsp22\`.
 
 ### Contributors
 

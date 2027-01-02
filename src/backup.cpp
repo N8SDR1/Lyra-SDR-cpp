@@ -139,6 +139,8 @@ bool isMachineSpecificKey(const QString &k) {
     if (k.startsWith(QStringLiteral("profileLaunch/"))) return true;
     if (k.startsWith(QStringLiteral("autostart/")))     return true;
     if (k.startsWith(QStringLiteral("apps/")))          return true;
+    // Bookkeeping of a side-by-side test copy.
+    if (k.startsWith(QStringLiteral("testCopy/")))      return true;
     return false;
 }
 
@@ -181,6 +183,15 @@ bool exportToFile(const QString &path, const QString &name, bool automatic) {
 }
 
 // ── Restore ─────────────────────────────────────────────────────────────────
+static bool foreignClips(const QString &dir) {
+    const QString mine = QDir::cleanPath(QStandardPaths::writableLocation(
+        QStandardPaths::AppDataLocation));
+    const QString all = QFileInfo(mine).absolutePath() + QLatin1Char('/');
+    const QString d = QDir::cleanPath(QDir::fromNativeSeparators(dir));
+    return d.startsWith(all, Qt::CaseInsensitive)
+        && !d.startsWith(mine + QLatin1Char('/'), Qt::CaseInsensitive);
+}
+
 static bool g_layoutRestored = false;   // GUI thread only
 
 bool layoutRestoredThisRun() { return g_layoutRestored; }
@@ -195,6 +206,10 @@ int restoreFromFile(const QString &path, const QSet<QString> &sectionIds) {
         if (isMachineSpecificKey(k)) continue;                // never import hw id
         const QString sid = sectionForKey(k);
         if (sid.isEmpty() || !sectionIds.contains(sid)) continue;
+        // The voice clips of a test copy (or of normal Lyra) live in its own
+        // folder: a backup from the other one must not point us there.
+        if (k == QLatin1String("clips/dir") && foreignClips(file.value(k).toString()))
+            continue;
         live.setValue(k, file.value(k));
         ++n;
         for (const Section &s : catalogue())

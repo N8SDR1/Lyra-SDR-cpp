@@ -16,12 +16,14 @@
 ; Keep AppVersion in sync with CMake project(VERSION) / LYRA_VERSION.
 
 #define AppName     "Lyra"
-#define AppVersion  "0.25.57.10"
-#define AppStarName "M56"
+#define AppVersion  "0.26.0"
+#define AppStarName "RR Lyrae"
 #define AppPublisher "Rick Langford (N8SDR)"
 #define AppURL      "https://github.com/N8SDR1/Lyra-SDR-cpp"
 #define AppExe      "lyra.exe"
-#define BuildDir    "..\build"
+#ifndef BuildDir
+  #define BuildDir    "..\build"
+#endif
 #define IcoFile     "..\src\assets\logo\lyra.ico"
 
 [Setup]
@@ -92,7 +94,7 @@ Type: filesandordirs; Name: "{app}\*"
 [Files]
 ; The whole deployed build tree, minus CMake/Ninja build artifacts.
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-    Excludes: "*.log,*lyra-log*.txt,lyra_qml_err.txt,Testing\*,test_*_autogen\*,test_*.exe,*.out,lyra_qmltyperegistrations.cpp,*.lib,*.pdb,*.exp,*.ilk,*.cmake,*.ninja,CMakeCache.txt,.ninja_deps,.ninja_log,CMakeFiles\*,.qt\*,.qsb\*,.rcc\*,lyra_autogen\*,meta_types\*,qmltooling\*,qmltypes\*,third_party\*"
+    Excludes: "*.log,*lyra-log*.txt,lyra_qml_err.txt,Testing\*,test_*_autogen\*,test_*.exe,*.out,lyra_qmltyperegistrations.cpp,*.lib,*.pdb,*_autogen\*,*.exp,*.ilk,*.cmake,*.ninja,CMakeCache.txt,.ninja_deps,.ninja_log,CMakeFiles\*,.qt\*,.qsb\*,.rcc\*,lyra_autogen\*,meta_types\*,qmltooling\*,qmltypes\*,third_party\*"
 ; Getting-Started PDF — the first-run "New to Lyra?" splash link opens
 ; {app}\docs\Lyra-Getting-Started.pdf (offline).  Regenerate after editing
 ; docs\help\GETTING_STARTED.md with tools\build_getting_started_pdf.py.

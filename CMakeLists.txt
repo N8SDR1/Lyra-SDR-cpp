@@ -18,8 +18,8 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57.14
-    DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
+    VERSION 0.26.0
+    DESCRIPTION "Lyra RR Lyrae — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -753,7 +753,7 @@ set(LYRA_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/_native" CACHE PATH
     "Folder with wdsp.dll and its companions")
 target_compile_definitions(lyra PRIVATE
     LYRA_VERSION="${PROJECT_VERSION}"
-    LYRA_VERSION_NAME="M56"
+    LYRA_VERSION_NAME="RR Lyrae"
     LYRA_REPO_OWNER="N8SDR1"
     LYRA_REPO_NAME="Lyra-SDR-cpp"
     LYRA_APP_NAME="${LYRA_APP_NAME}"
@@ -932,6 +932,17 @@ add_executable(test_tx_drive_split EXCLUDE_FROM_ALL
 target_include_directories(test_tx_drive_split PRIVATE src)
 if(MSVC)
     target_compile_options(test_tx_drive_split PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# A test copy's backup restored into normal Lyra.
+add_executable(test_backup_restore EXCLUDE_FROM_ALL
+    scratch/test_backup_restore.cpp
+    src/backup.cpp
+)
+target_include_directories(test_backup_restore PRIVATE src)
+target_link_libraries(test_backup_restore PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_backup_restore PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 add_executable(test_testcopy EXCLUDE_FROM_ALL
