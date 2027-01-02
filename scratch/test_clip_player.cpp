@@ -129,6 +129,53 @@ int main() {
         p.stop();
     }
 
+    // -- 6. With an on-air probe: wait, lead-in, tail, no live mic at the end --
+    {
+        ClipRecorderPlayer p; std::vector<bool> keys; bool air = false;
+        p.setKeyFn([&](bool on) { keys.push_back(on); });
+        p.setOnAirFn([&] { return air; });
+        ClipRecorderPlayer::PlayOptions o; o.leadSamples = 20; o.tailSamples = 30;
+        double b[2 * 10];
+        CHECK(p.play(ramp(10), o), "play accepted");
+        CHECK(p.fillBlock(10, b) && b[0] == 0.0 && p.progress() == 0.0, "silent until on the air");
+        air = true;
+        p.fillBlock(10, b); CHECK(b[0] == 0.0, "lead-in 1 silent");
+        p.fillBlock(10, b); CHECK(b[0] == 0.0, "lead-in 2 silent");
+        p.fillBlock(10, b); CHECK(std::fabs(b[0] - 0.01) < 1e-6 && std::fabs(b[18] - 0.10) < 1e-6, "whole clip after the lead-in");
+        CHECK(keys.size() == 1, "still keyed after the last sample");
+        for (int i = 0; i < 3; ++i) p.fillBlock(10, b);
+        CHECK(keys.size() == 2 && !keys[1], "unkeyed after the tail");
+        std::vector<double> big(2 * 4800);
+        for (int i = 0; i < 3; ++i) { big.assign(big.size(), 9.0); CHECK(p.fillBlock(4800, big.data()) && big[0] == 0.0, "silence, not the mic, until receive"); }
+        air = false; p.fillBlock(4800, big.data());
+        CHECK(!p.playing(), "idle once in receive");
+    }
+    // -- 7. Never comes on the air: gives up and unkeys --
+    {
+        ClipRecorderPlayer p; std::vector<bool> keys;
+        p.setKeyFn([&](bool on) { keys.push_back(on); }); p.setOnAirFn([] { return false; });
+        p.play(ramp(10), {}); std::vector<double> b(2 * 4800); int n = 0;
+        while (p.playing() && n < 100) { p.fillBlock(4800, b.data()); ++n; }
+        CHECK(n > 15 && n < 25, "gives up after about 2 s"); CHECK(keys.size() == 2 && !keys[1], "and unkeys");
+    }
+    // -- 8. Transmit dropped by something else: the clip ends --
+    {
+        ClipRecorderPlayer p; std::vector<bool> keys; bool air = true;
+        p.setKeyFn([&](bool on) { keys.push_back(on); }); p.setOnAirFn([&] { return air; });
+        p.play(ramp(1000), {}); double b[20]; p.fillBlock(10, b); air = false;
+        CHECK(!p.fillBlock(10, b) && b[0] == 0.0 && !p.playing(), "clip ends with the transmission");
+        CHECK(keys.size() == 2 && !keys[1], "key intent released too");
+    }
+    // -- 9. Stop while on the air: silence until receive; second stop is final --
+    {
+        ClipRecorderPlayer p; bool air = true; int ups = 0;
+        p.setKeyFn([&](bool on) { ups += !on; }); p.setOnAirFn([&] { return air; });
+        p.play(ramp(1000), {}); double b[20]; p.fillBlock(10, b); p.stop();
+        CHECK(ups == 1 && p.playing(), "unkeyed, still guarding");
+        CHECK(p.fillBlock(10, b) && b[0] == 0.0, "silence while unkeying");
+        p.stop(); CHECK(!p.playing() && ups == 1, "second stop goes idle, no extra key");
+    }
+
     std::printf(g_fail ? "\nRESULT: %d CHECK(S) FAILED\n" : "\nRESULT: ALL CHECKS PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }

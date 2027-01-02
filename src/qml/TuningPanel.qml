@@ -45,8 +45,8 @@ Rectangle {
     // Local mirror of the wire (DDS) freq — signal-driven (a direct
     // binding to Stream.rx1FreqHz is unreliable in this QQuickWidget).
     property int centerHz: 0
-    // VFO B (split TX VFO) mirror — vfoBHz IS the carrier (the TX-NCO
-    // offset is applied at push time), so display it directly.
+    // VFO B (split TX VFO) mirror, stored like VFO A: in CW the carrier is
+    // vfoBHz + WdspEngine.markerOffsetHz (VFO B transmits in A's mode).
     property int vfoBHz: 0
     // RX2 DDS (SUB).  Same QQuickWidget mirror pattern as A / VFO B.
     property int rx2Hz: 0
@@ -113,18 +113,15 @@ Rectangle {
     // B readout: SPLIT shows VFO B carrier; SUB-only is RX2 DDS + CW offset;
     // wide simplex shows the parked VFO B so a gray TX pip can assign TX.
     readonly property int displayBHz: Stream.splitEnabled
-        ? root.vfoBHz
+        ? (root.vfoBHz + WdspEngine.markerOffsetHz)
         : (Stream.subEnabled
                ? (root.rx2Hz + WdspEngine.markerOffsetHzRx2)
-               : root.vfoBHz)
+               : (root.vfoBHz + WdspEngine.markerOffsetHz))
 
-    function aCarrierHz() {
-        return Stream.rx1FreqHz + WdspEngine.markerOffsetHz
-    }
     function assignTx(toB) {
         if (toB) {
             if (Stream.vfoBHz === 0)
-                Stream.setVfoBHz(root.aCarrierHz() + Prefs.splitShiftHz(Prefs.mode))
+                Stream.setVfoBHz(Stream.rx1FreqHz + Prefs.splitShiftHz(Prefs.mode))
             Stream.setSplitEnabled(true)
             Stream.setFocusedRx(2)
         } else {
@@ -133,7 +130,7 @@ Rectangle {
         }
     }
     function applySplitShift(hz) {
-        Stream.setVfoBHz(root.aCarrierHz() + hz)
+        Stream.setVfoBHz(Stream.rx1FreqHz + hz)
         Stream.setSplitEnabled(true)
         Stream.setFocusedRx(2)
         Prefs.setSplitShiftHz(Prefs.mode, hz)
@@ -147,7 +144,7 @@ Rectangle {
 
     function commitBCarrier(hz) {
         if (Stream.splitEnabled || !Stream.subEnabled)
-            Stream.setVfoBHz(hz)
+            Stream.setVfoBHz(hz - WdspEngine.markerOffsetHz)
         else
             Stream.setRx2FreqHz(hz - WdspEngine.markerOffsetHzRx2)
     }
@@ -767,8 +764,7 @@ Rectangle {
                             FreqDisplay {
                                 id: ledB
                                 anchors.fill: parent
-                                // vfoBHz IS the carrier (TX-NCO offset
-                                // applied at push), so show/tune it directly.
+                                // Carrier, like VFO A's readout.
                                 freqHz: root.displayBHz
                                 externalStepHz: stepComboB.stepVals[stepComboB.currentIndex]
                                 stickyWheel: Prefs.vfoStickyWheel
@@ -903,7 +899,7 @@ Rectangle {
                 checked: Stream.splitEnabled
                 onToggled: {
                     if (checked && Stream.vfoBHz === 0)
-                        Stream.setVfoBHz(root.aCarrierHz()
+                        Stream.setVfoBHz(Stream.rx1FreqHz
                                          + Prefs.splitShiftHz(Prefs.mode))
                     Stream.setSplitEnabled(checked)
                 }
@@ -1078,7 +1074,6 @@ Rectangle {
                         spacing: 8
                         Label {
                             text: qsTr("Name (optional)")
-                            color: "#cdd9e5"
                         }
                         TextField {
                             id: nameField

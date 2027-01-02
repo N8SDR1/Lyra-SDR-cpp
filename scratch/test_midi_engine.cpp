@@ -2,6 +2,7 @@
 // Arguments: mapping files to check as well.
 
 #include "midi/MidiEngine.h"
+#include "midi/MidiLights.h"
 
 #include <QFile>
 
@@ -366,7 +367,71 @@ static void files(int argc, char **argv) {
     }
 }
 
+static void lights() {
+    Rig r;
+    L sent; bool ok = true;
+    MidiLights li;
+    li.setClock([] { return gNow; });
+    auto send = [&](const QString &k, int c, int n, int v) {
+        sent << QStringLiteral("%1 %2 %3 %4").arg(k).arg(c).arg(n).arg(v); return ok; };
+    auto go = [&](const QVector<Mapping> &m, bool lock = false) {
+        sent.clear(); const bool good = li.update(m, r, lock, send); CHECK(good == ok);
+        return sent; };
+    auto at = [](Mapping m, int num, int ch = -1) { m.number = num; m.channel = ch; return m; };
+    const QVector<Mapping> nr{at(M("noise_reduction"), 20)};
+    CHECK(go(nr).isEmpty());                       // state not known: leave it alone
+    r.st["rx_nr_enable:0,"] = "false";
+    CHECK(go(nr) == L{"note 0 20 0"});             // starts dark
+    CHECK(go(nr).isEmpty());                       // only changes
+    r.st["rx_nr_enable:0,"] = "true";
+    CHECK(go(nr) == L{"note 0 20 127"});
+    // Sent straight back: not a press. A release always counts.
+    CHECK(li.isEcho("note", 0, 20, 127));
+    CHECK(!li.isEcho("note", 0, 20, 0) && !li.isEcho("note", 0, 21, 127));
+    gNow += 200;
+    CHECK(!li.isEcho("note", 0, 20, 127));         // a real press later on
+    li.input("note", 0, 20);                       // pressed: light it again
+    CHECK(go(nr) == L{"note 0 20 127"});
+    li.input("cc", 3, 20);                         // really a CC on channel 4
+    CHECK(go(nr) == (L{"cc 3 20 127", "note 0 20 0"}));
+    CHECK(go({}) == L{"cc 3 20 0"});               // mapping removed
+    li.forget();
+    // Fixed channel and type; transmit, tune, lock, mode, AGC
+    r.m = true;
+    Mapping px = at(M("mox", "", 0, 0, "cc"), 5, 2);
+    CHECK(go({px}) == L{"cc 2 5 127"});
+    r.m = false;
+    CHECK(go({px}) == L{"cc 2 5 0"});
+    li.forget();
+    CHECK(go({at(M("vfo_lock"), 6)}, true) == L{"note 0 6 127"});
+    li.forget();
+    r.st["modulation:0,"] = "USB"; r.st["agc_mode:0,"] = "fast";
+    CHECK(go({at(M("modulation", "usb"), 1), at(M("modulation", "lsb"), 2),
+              at(M("agc_fast"), 3), at(M("agc_slow"), 4)})
+          == (L{"note 0 1 127", "note 0 2 0", "note 0 3 127", "note 0 4 0"}));
+    li.forget();
+    // Two functions on one button: lit when either is on
+    r.st["rx_nb_enable:0,"] = "false";
+    CHECK(go({at(M("noise_blanker"), 20, 0), at(M("noise_reduction"), 20, 0)})
+          == L{"cc 0 20 127"});
+    li.forget();
+    // No light: knobs, one-shots, and typed commands that are not ours
+    for (const char *a : {"volume", "band_up", "memory", "panel_ps", "zoom_in", "none"})
+        CHECK(lightFor(M(a), r, false) == -1);
+    r.st["drive:0,"] = "true";
+    CHECK(lightFor(M("toggle", "drive:0,"), r, false) == -1);
+    CHECK(lightFor(M("toggle", "rx_nr_enable:0,"), r, false) == 1);
+    r.m = true; CHECK(lightFor(M("toggle", "trx:0,"), r, false) == 1);
+    // Closing turns off what is lit; a failed send stops
+    go(nr); sent.clear(); li.allOff(send);
+    CHECK(sent.size() == 1);
+    CHECK(sent.first().endsWith(" 0"));
+    ok = false; go(nr);
+    CHECK(sent.size() == 1);
+}
+
 int main(int argc, char **argv) {
+    lights();
     keying();
     messages();
     wheels();

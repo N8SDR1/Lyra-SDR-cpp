@@ -153,9 +153,41 @@ int main(int argc, char **argv) {
         att.setAttOnTx(true, 31);
         att.diagnosticArmHealthyTx(true, false, 64);
         const QByteArray noPa = att.diagnosticHighPriorityPacket(true);
-        ok &= expect(static_cast<quint8>(noPa[1442]) == 7 &&
-                         static_cast<quint8>(noPa[1443]) == 12,
-                     "keyed without PA does not overlay ATT-on-TX");
+        ok &= expect(static_cast<quint8>(noPa[1442]) == 31 &&
+                         static_cast<quint8>(noPa[1443]) == 31,
+                     "keyed without PA still protects the receivers");
+    }
+
+    // Enable PA off must mean no RF on every model: no drive, relay open.
+    for (const char *key : {"BRICK3-SDR", "BRICK-SDR", "ANAN-7000DLE",
+                            "ANAN-8000DLE", "ANVELINA-PRO3", "ANAN-10",
+                            "ANAN-100", "ANAN-100D", "ANAN-200D", "ANAN-G2"}) {
+        const auto *prof = p2ProfileForModel(QString::fromLatin1(key));
+        P2Session p;
+        p.setProfile(prof);
+        p.setDdcFrequencyHz(0, 3'630'000u);
+        p.setDucFrequencyHz(3'630'000u);
+        p.setWireDriveProvider([]() { return 38; });
+        auto relay = [](const QByteArray &h) {
+            return (h[1432] & 0x08) || (h[1428] & 0x08);
+        };
+        const bool hasRelay = prof->alexEnableBits != 0 || prof->fixedTxFrontEnd;
+        p.diagnosticArmHealthyTx(true, true, 38);
+        QByteArray h = p.diagnosticHighPriorityPacket(true);
+        ok &= expect(static_cast<quint8>(h[345]) == 38 && relay(h) == hasRelay,
+                     "PA on: drive and T/R relay as before");
+        p.diagnosticArmHealthyTx(true, false, 38);
+        h = p.diagnosticHighPriorityPacket(true);
+        ok &= expect(h[345] == 0, "PA off: no drive");
+        ok &= expect(!relay(h) && h[1402] == 0, "PA off: T/R relay open");
+        ok &= expect((h[4] & 0x02) != 0, "PA off: still keyed");
+        p.setDriveWithoutPa(true);
+        h = p.diagnosticHighPriorityPacket(true);
+        ok &= expect(static_cast<quint8>(h[345]) == 38 && !relay(h),
+                     "transverter slot, PA off: low-level drive, relay open");
+        p.diagnosticArmHealthyTx(false, false, 0);
+        h = p.diagnosticHighPriorityPacket(true);
+        ok &= expect(h[345] == 0, "receive: no drive");
     }
 
     {
@@ -271,12 +303,85 @@ int main(int argc, char **argv) {
                 (static_cast<quint8>(packet[1434]) << 8) |
                 static_cast<quint8>(packet[1435]));
         };
-        ok &= expect(classicRx(1'799'999u) == 0x1200,
+        ok &= expect(classicRx(1'799'999u) == 0x1A00,
                      "classic RX below 1.8 MHz uses EXT1 plus HPF bypass");
-        ok &= expect(classicRx(7'100'000u) == 0x0220,
+        ok &= expect(classicRx(7'100'000u) == 0x0A20,
                      "classic RX 7.1 MHz uses the 6.5 MHz HPF (not Saturn 9.5)");
-        ok &= expect(classicRx(11'000'000u) == 0x0210,
+        ok &= expect(classicRx(11'000'000u) == 0x0A10,
                      "classic RX 11 MHz uses the 9.5 MHz HPF");
+        // The jack needs its select bit AND the bypass relay, and lets go
+        // of both while transmitting. A keyed packet must not depend on it.
+        for (const char *key : {"ANAN-100D", "ANAN-100"}) {
+            P2Session b;
+            b.setProfile(p2ProfileForModel(QString::fromLatin1(key)));
+            b.setDdcFrequencyHz(0, 3'630'000u);
+            b.setDucFrequencyHz(3'630'000u);
+            const auto route = [&b]() {
+                return static_cast<quint8>(
+                    b.diagnosticHighPriorityPacket(true)[1434]) & 0x0F;
+            };
+            ok &= expect(route() == 0x00, "TRX: receiver on the ANT jack");
+            b.diagnosticArmHealthyTx(true, true, 20);
+            const QByteArray keyedTrx = b.diagnosticHighPriorityPacket(true);
+            b.diagnosticArmHealthyTx(false, false, 0);
+            b.setRxInput(P2RxInput::Ext1);
+            ok &= expect(route() == 0x0A, "RX2 / Ext1: select + relay");
+            b.diagnosticArmHealthyTx(true, true, 20);
+            ok &= expect(b.diagnosticHighPriorityPacket(true) == keyedTrx,
+                         "transmit is the same whatever the RX input is");
+            b.diagnosticArmHealthyTx(false, false, 0);
+            ok &= expect(route() == 0x0A, "and it comes back on unkey");
+            b.setRxInput(P2RxInput::Xvtr);
+            ok &= expect(route() == 0x09, "XVTR: select + relay");
+            b.setRxInput(P2RxInput::Bypass);
+            ok &= expect(route() == 0x08, "Bypass: relay only");
+        }
+        // Brick3: the RX2 jack is only on converter 2, so the RX2 choice
+        // moves the main receiver there and throws no relay.
+        {
+            P2Session b;
+            b.setProfile(p2ProfileForModel(QStringLiteral("BRICK3-SDR")));
+            b.enablePrimaryRx(192);
+            b.setDdcFrequencyHz(0, 14'200'000u);
+            b.setDucFrequencyHz(14'200'000u);
+            b.setAdcAttenuation(0, 7);
+            b.setAdcAttenuation(1, 0);
+            const auto rx1Adc = [&b]() {     // DDC2's converter byte
+                return static_cast<int>(static_cast<quint8>(
+                    b.diagnosticDdcSpecificPacket()[17 + 6 * 2]));
+            };
+            const QByteArray trxDdc = b.diagnosticDdcSpecificPacket();
+            const QByteArray trxHp = b.diagnosticHighPriorityPacket(true);
+            b.diagnosticArmHealthyTx(true, true, 20);
+            const QByteArray keyed = b.diagnosticHighPriorityPacket(true);
+            b.diagnosticArmHealthyTx(false, false, 0);
+            ok &= expect(rx1Adc() == 0, "Brick3 TRX: converter 1");
+
+            b.setRxInput(P2RxInput::Ext1);
+            ok &= expect(rx1Adc() == 1, "Brick3 RX2: converter 2");
+            const QByteArray hp = b.diagnosticHighPriorityPacket(true);
+            ok &= expect((static_cast<quint8>(hp[1434]) & 0x0F) == 0,
+                         "Brick3 RX2: no relay route");
+            ok &= expect(hp[1442] == 7, "Brick3 RX2: the RX step moves along");
+            b.diagnosticArmHealthyTx(true, true, 20);
+            ok &= expect(b.diagnosticHighPriorityPacket(true) == keyed,
+                         "Brick3 RX2: transmit is the same");
+            b.diagnosticArmHealthyTx(false, false, 0);
+
+            b.setDiversityArmed(true);
+            const QByteArray div = b.diagnosticDdcSpecificPacket();
+            ok &= expect(div[17] == 0 && div[23] == 1,
+                         "Brick3 RX2: diversity still mixes both converters");
+            b.setDiversityArmed(false);
+            b.armSubSecondaryDdcs(192, 21'074'000u);
+            ok &= expect(rx1Adc() == 1, "Brick3 RX2: holds with SUB on");
+            b.disarmSubSecondaryDdcs();
+
+            b.setRxInput(P2RxInput::Trx);
+            ok &= expect(b.diagnosticDdcSpecificPacket() == trxDdc &&
+                             b.diagnosticHighPriorityPacket(true) == trxHp,
+                         "Brick3 TRX: exactly as before");
+        }
     }
 
     // Front-end filter readout (display only) — decoded from the same

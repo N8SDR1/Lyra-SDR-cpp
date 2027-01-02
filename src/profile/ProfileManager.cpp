@@ -28,12 +28,18 @@ void ProfileManager::setBaselineFromActive() {
 
 bool ProfileManager::isModified() const {
     if (!hasBaseline_ || !b_.capture) return false;
-    return !b_.capture().sameValues(baseline_);
+    return !captureForCompare().sameValues(baseline_);
 }
 
 QStringList ProfileManager::changes() const {
     if (!hasBaseline_ || !b_.capture) return {};
-    return baseline_.changesTo(b_.capture());
+    return baseline_.changesTo(captureForCompare());
+}
+
+Profile ProfileManager::captureForCompare() const {
+    Profile p = b_.capture();
+    if (b_.agcIsPerBand()) p.agcMode = baseline_.agcMode;
+    return p;
 }
 
 void ProfileManager::saveActive() {
@@ -49,6 +55,7 @@ void ProfileManager::saveAs(const QString &name) {
     if (name.isEmpty() || !b_.capture) return;
     const bool isNew = !store_.contains(name);
     Profile p = b_.capture();
+    if (!isNew && b_.agcIsPerBand()) p.agcMode = store_.get(name).agcMode;
     p.name = name;
     store_.put(p);
     store_.setActive(name);

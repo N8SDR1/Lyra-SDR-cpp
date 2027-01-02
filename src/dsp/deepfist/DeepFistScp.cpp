@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Brent Crier (N9BC) - part of Lyra (GPLv3+) per NOTICE.md
 
 #include "dsp/deepfist/DeepFistScp.h"
+#include "dsp/deepfist/Utf8File.h"
 
 #include <algorithm>
 #include <cctype>
@@ -58,7 +59,7 @@ int editDistanceCapped(const std::string& a, const std::string& b, int cap) {
 }  // namespace
 
 int DeepFistScp::loadFile(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(utf8Path(path), std::ios::binary);
     if (!f) return 0;
 
     std::vector<std::string> calls;

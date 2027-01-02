@@ -128,6 +128,8 @@ struct Profile {
     // (PHROT on, dev 5 kHz wide, CTCSS off / 100 Hz, AM carrier 100 %) so a
     // pre-v4 profile tolerate-loads to the current global behaviour.
     bool    phrotEnabled  = true;
+    bool    phrotVoiceOn  = false;   // learned rotator frequency in use
+    double  phrotVoiceHz  = 0.0;     // 0 = nothing learned
     double  fmDeviationHz = 5000.0;
     bool    ctcssEnabled  = false;
     double  ctcssToneHz   = 100.0;

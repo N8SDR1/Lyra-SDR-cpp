@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include "dsp/Diversity.h"
 #include "wdsp_native.h"
 
 #include <QAudioDevice>
@@ -41,6 +42,7 @@
 #include <thread>
 #include <vector>
 
+#include "dsp/MonitorFilter.h" // quick TX monitor's copy of the TX filter
 #include "dsp/TxAudioTap.h"    // finished TX signal -> monitor audio
 #include "dsp/InstantReplay.h" // hear the last seconds again (value member)
 #include "dsp/MonitorRing.h"   // #90 — TX-monitor SPSC ring (value member)
@@ -95,38 +97,6 @@ struct RxConfig {
     // 1 = fexchange0 blocks until the DSP thread has produced the next
     // output buffer.  Required for a steady cadence (§14.2).
     int    block      = 1;
-};
-
-// Host combiner for two converters on one carrier.  create_div leaves
-// the rotate at zero and output at 0, so ensure() sets output to "sum"
-// and the stored rotate before anything calls setRunning(true).
-// Defaults are 0 dB / 0°.  setMix is the operator control.
-class DivExt {
-public:
-    DivExt() = default;
-    ~DivExt();
-    DivExt(const DivExt &) = delete;
-    DivExt &operator=(const DivExt &) = delete;
-
-    bool ensure(WdspNative *wdsp);
-    // Path 0 stays identity.  Path 1 is amp = 10^(dB/20), angle in degrees.
-    // Safe before ensure(); the DLL call waits until the combiner is open.
-    void setMix(double gainDb, double phaseDeg);
-    void setRunning(bool on);
-    bool running() const { return running_; }
-    // s0/s1/out are interleaved I,Q doubles, 2*n each.
-    bool process(int n, double *s0, double *s1, double *out);
-
-private:
-    void applyRotate();
-
-    WdspNative *wdsp_ = nullptr;
-    double gainDb_ = 0.0;
-    double phaseDeg_ = 0.0;
-    double irot_[2]{1.0, 1.0};
-    double qrot_[2]{0.0, 0.0};
-    bool open_ = false;
-    bool running_ = false;
 };
 
 class WdspEngine : public QObject {
@@ -565,6 +535,15 @@ public:
     // setAudioOutputDevice: switch output device live (restarts sink).
     Q_INVOKABLE void setVolume(double v);
     Q_INVOKABLE void setMuted(bool m);
+    // The operator is listening to a web receiver instead: speakers quiet,
+    // Mute itself, VAC, TCI and the recorder unchanged.  Not saved.
+    void setListenAway(bool on) {
+        listenAway_.store(on, std::memory_order_relaxed);
+    }
+    // Speaker level of other sound Lyra plays, so Anti-VOX hears it too.
+    void setOtherSpeakerLevel(double rms) {
+        otherSpeakerLin_.store(rms, std::memory_order_relaxed);
+    }
     Q_INVOKABLE void setVolumeRx2(double v);
     Q_INVOKABLE void setMutedRx2(bool m);
     // Auto-mute-on-TX driver: setTxMuted is wired to HL2Stream's
@@ -583,6 +562,10 @@ public:
     void replayPress();
     void replayStop();
     int  replayBackSec() const { return replayShown_; }   // 0 = live
+    // Keep the last two minutes at all (persisted, default on).  Off frees the
+    // memory and the replay controls do nothing.
+    void setReplayKept(bool on);
+    bool replayKept() const { return replayKept_; }
     // The last two minutes of receive audio, mono at outRate, AF gain out.
     std::vector<float> replayCopy() const {
         return replay_.copyMono(lyra::dsp::InstantReplay::kKeepSec);
@@ -625,8 +608,7 @@ public:
     // One-shot Auto: set the knee from the measured passband noise floor
     // (WDSP-dBFS raw, from MeterModel.noiseFloorWdspRawDbFs()) + marginDb.
     // Subtracts the per-bin noise_offset (WDSP re-adds it internally), so
-    // the effective knee lands on the floor + margin.  marginDb 0 matches
-    // the reference's default (knee on the floor).
+    // the effective knee lands on the floor + margin.
     Q_INVOKABLE void applyAutoAgcThresh(double passbandFloorRawDbFs,
                                         double marginDb);
     // Latching Auto AGC-T.  autoAgcThresh() is the live on/off state.
@@ -638,6 +620,14 @@ public:
     // Offset (dB) the latch anchors above the floor.  Persisted; re-tracks
     // immediately when the latch is engaged.  +ve lowers the AGC max-gain.
     Q_INVOKABLE void setAutoAgcMarginDb(double db);
+    // AGC slider: the wanted max gain (-20..120 dB).  Auto off = moves the
+    // threshold; Auto on = moves the offset, and Auto stays on.
+    Q_INVOKABLE void setAgcSliderDb(double wantDb);
+    // The threshold Auto gives back when it is turned off.
+    void setManualAgcThreshDb(double db);
+    // A jump to another band: Auto may only lower the gain until the noise
+    // reading has settled, then starts fresh.
+    void holdAutoAgc();
     // Resulting AGC max-gain (WDSP GetRXAAGCTop); NaN when not running.  The
     // reference-comparable number to dial the offset against.
     double agcMaxGainDb() const;
@@ -884,6 +874,8 @@ public:
     // decomposition wires this in step 2, where the sign convention vs the
     // HL2 mirrored baseband is bench-verified before any caller exists.
     void setRxShiftHz(double hz);
+    double rxShiftHz() const { return rxShiftHz_; }
+    int  nnrSlotForMode() const { return nnrSlotFor(mode_); }
     int  markerOffsetHz() const;     // VFO − DDS (CW carrier convention)
     // Same VFO−DDS offset for an ARBITRARY mode — used when tuning to a CW
     // spot/VFO whose freq is the carrier (DDS = carrier − this).
@@ -899,14 +891,20 @@ public:
     Q_INVOKABLE QStringList monitorOutputs() const;
     int              monitorOutputIndex() const;
     Q_INVOKABLE void setMonitorOutput(int index);
-    // What MON TX listens to.  true = the finished transmit audio (mic gain,
-    // leveler, filter and ALC included, about 0.1 s late); false = the mic
-    // after the rack, without that delay.  SSB / digital only; other modes
-    // always use the mic.
-    bool monitorFinished() const {
-        return monFinished_.load(std::memory_order_relaxed);
+    // What MON TX listens to.
+    //   Finished: the finished transmit audio (mic gain, leveler, filter and
+    //             ALC included, about 0.1 s late).  SSB / digital only; other
+    //             modes use the mic.
+    //   Mic:      the mic after the rack, without that delay.
+    //   Quick:    the same mic copy plus mic gain and the TX filter's width,
+    //             still with almost no delay.  No leveler or ALC.
+    enum class MonSource { Mic = 0, Finished = 1, Quick = 2 };
+    MonSource monitorSource() const {
+        return static_cast<MonSource>(monSource_.load(std::memory_order_relaxed));
     }
-    void setMonitorFinished(bool on);
+    void setMonitorSource(MonSource src);
+    // Edges the transmit filter was just given (sign-coded, as sent to it).
+    void setMonitorTxFilter(double loHz, double hiHz);
     // Told by the TX control: the modulator's mode, and whether it is
     // sending a test tone or CW carrier instead of the operator's audio.
     void setMonitorTxMode(int txaMode) {
@@ -921,6 +919,12 @@ public:
     // to it while output index 0 is selected, and the TX monitor while it
     // is routed there.  Called on the RX feeder thread or the TX pump
     // thread, so the sink must be thread-safe.
+    // Protocol 2 CW: the radio adds its own sidetone to the audio stream it
+    // gets from the PC, and stays silent without one.  On = send it silence
+    // whenever nothing else is playing there.
+    void setRadioToneFeed(bool on) {
+        radioToneFeed_.store(on, std::memory_order_relaxed);
+    }
     void setRadioAudioSink(
         std::function<void(const qint16 *lr, int nframes)> sink);
     // Lyra-to-Lyra desk tee. Pre-volume receiver audio (doubles,
@@ -1070,6 +1074,12 @@ public:
     }
     void setTxRecordOn(bool on) { txRecordOn_.store(on, std::memory_order_relaxed); }
     void setTxRecordMicGainDb(double db);
+    // The same finished audio for the Audio Scope, only while it is on screen.
+    // Same rules: a copy, on the TX thread, tap set once before it runs.
+    void setTxScopeTap(std::function<void(const double *, int)> tap) {
+        txScopeTap_ = std::move(tap);
+    }
+    void setTxScopeOn(bool on) { txScopeOn_.store(on, std::memory_order_relaxed); }
     // True while those overs replace the receive audio in the recording.
     bool txRecordKeyed() const {
         return txRecordOn_.load(std::memory_order_relaxed)
@@ -1128,6 +1138,7 @@ signals:
     void passbandRx2Changed();
     void txMutedChanged();
     void replayChanged();
+    void replayKeptChanged(bool on);
     void autoMuteOnTxChanged();
     void rxResumeDelayMsChanged();
     void afGainChanged();
@@ -1268,6 +1279,8 @@ private:
     // Clamp/store/push agcThreshDb_ + emit, WITHOUT persisting to QSettings.
     // The no-persist core of setAgcThreshDb; the latch timer uses this.
     void applyAgcThreshNoPersist(double db);
+    double agcNoiseOffsetDb() const;   // passband vs one FFT bin, dB
+    void endAutoAgc();                 // Auto off, threshold left as it is
     void ensureCwScpLocal();    // lazy load of scp_local.txt (GUI thread)
     // Push ANF (auto-notch) + LMS (line enhancer) run/vals.  No-op when
     // closed; channel-parameterized for RX2 reuse.
@@ -1425,8 +1438,8 @@ private:
     std::vector<double> outBuf_;
     int                 fexErr_ = 0;
     std::atomic<double> audioDbFs_{-200.0};
-    // #91 VOX anti-VOX — running RMS (linear [0,1)) of the RX audio the
-    // operator HEARS (post-EQ mono).  Written by the audio thread in
+    // #91 VOX anti-VOX — running RMS (linear [0,1)) of the audio sent
+    // to the speakers (after volume and mute).  Written by the audio thread in
     // dispatchAudioFrame; read via voxRxAudioRmsLin() by the Qt-main VOX
     // poll (HL2Stream, provider-pull).  Studio-monitor bleed into the mic
     // is suppressed by VOX using this level.
@@ -1476,6 +1489,7 @@ private:
     lyra::dsp::InstantReplay replay_;
     std::atomic<bool>   replayTx_{false};   // wire MOX or CW keying
     bool                replayArmed_ = false;
+    bool                replayKept_  = true;
     int                 replayShown_ = 0;
     int                 replayIdle_ = 0;
     QTimer              replayPoll_;        // runs only during a replay
@@ -1527,6 +1541,7 @@ private:
     double  filterLow_  = 100.0;
     double  passbandLowHz_  = 200.0;    // edges for the panadapter overlay
     double  passbandHighHz_ = 2400.0;
+    double  rxShiftHz_ = 0.0;           // CTUN offset last given to RX1
     // RX DSP operator state (main-thread only; restored from QSettings
     // in the ctor, pushed to WDSP on open + on each setter).  NR off by
     // default; Mode 3 (MMSE-LSA, WDSP default) + AEPF on + NPE OSMS
@@ -1547,7 +1562,9 @@ private:
     // latch is engaged.  agcFloorProvider_ is injected at wire-up.  Margin 0
     // matches the reference (knee on the measured floor).
     bool    autoAgcThresh_    = false;
-    double  autoAgcMarginDb_  = 0.0;
+    double  autoAgcMarginDb_  = 25.0;     // see kAutoAgcMarginDefaultDb
+    double  manualAgcThreshDb_ = -100.0;  // last threshold set by hand
+    qint64  autoAgcHoldUntilMs_ = 0;      // band jump, see holdAutoAgc()
     QTimer  autoAgcTimer_;
     std::function<double()> agcFloorProvider_;
     // Auto AGC-T stabilization (2026-09-10, deskHPSDR-informed + 2 red-team):
@@ -1799,13 +1816,14 @@ private:
     std::atomic<long long> lastDispatchUs_{0};
     std::atomic<bool>      monDirect_{false};
     std::vector<qint16>    monDirectPcm_;
-    // What MON TX listens to: the finished transmit audio, or the mic after
-    // the rack (no delay).
-    std::atomic<bool>      monFinished_{true};
+    std::atomic<int>       monSource_{int(MonSource::Finished)};
+    lyra::dsp::MonitorFilter monFilter_;         // Quick; TX pump thread
     std::atomic<int>       monTxMode_{1};        // WDSP TXA mode (1 = USB)
     std::atomic<bool>      monTestTone_{false};  // TUN / two-tone / CW carrier
     // Session recorder's copy of the finished TX audio (setTxRecordTap).
     std::function<void(const double *, int)> txRecordTap_;
+    std::function<void(const double *, int)> txScopeTap_;
+    std::atomic<bool>      txScopeOn_{false};
     std::atomic<bool>      txRecordOn_{false};
     std::atomic<double>    txRecordMicGain_{1.0};
     bool txIsPlainAudio() const;                 // SSB / digital, no test tone
@@ -1814,6 +1832,10 @@ private:
     std::vector<qint16>    monSepPcm_;        // audio-thread scratch
     QString                monOutPref_;       // "" / "radio" / "pc:<device>"
     std::atomic<int>       monRoute_{0};      // MonRoute
+    std::atomic<bool>      listenAway_{false};
+    std::atomic<double>    otherSpeakerLin_{0.0};
+    std::atomic<bool>      radioToneFeed_{false};
+    void feedRadioTone(int nsamples);
     std::atomic<bool>      radioLive_{false}; // radioSink_ is set
     std::mutex             monPcMtx_;         // guards the four below
     AudioRing             *monPcRing_ = nullptr;

@@ -19,10 +19,8 @@
 // setLive(true) + wires player() into the funnel; that one change lights up
 // OTA/Review/Record + the F-keys with no panel change.
 //
-// PARKED: mic REC / OTA inject still tap the HL2 EP6 codec jack, ahead of
-// VAC / TCI source select.  A VAC or PC headset records the idle jack and
-// playback can be overwritten after inject.  Hold until a Windows dummy-load
-// pass; do not take the macOS-port xcmaster tap as a silent merge.
+// Mic REC and OTA sit in xcmaster, right after the mic source is chosen, so
+// they work on every radio and with a PC mic (MainWindow, SendpTxClip).
 //
 // Global voice-keyer state (playback gain + the single Bypass-TX-DSP toggle,
 // per the locked design decisions) persists to QSettings (clips/*); per-clip
@@ -33,7 +31,9 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
 #include <memory>
+#include <vector>
 
 class QTimer;
 
@@ -107,6 +107,21 @@ public:
     Q_INVOKABLE void openClipsFolder() const;
     Q_INVOKABLE void changeClipsFolderDialog();
 
+    // Transmit a piece of a recording (mono 48 kHz), as it sounded: no mic
+    // rack, no mic gain.  Empty = sending; otherwise why not.
+    QString sendRecording(std::vector<float> mono);
+    bool    sendingRecording() const;
+    // Operator trim on top of the automatic level; works while sending.
+    double  sendLevelDb() const { return sendLevelDb_; }
+    void    setSendLevelDb(double db);
+    // Longest piece sendRecording() takes.
+    static constexpr int kSendMaxSec = 180;
+
+    // Seams for the radio side (MainWindow).
+    void setModeOkFn(std::function<bool()> f)     { modeOk_ = std::move(f); }
+    void setKeyWantedFn(std::function<bool()> f)  { keyWanted_ = std::move(f); }
+    void setMicGainDbFn(std::function<double()> f) { micGainDb_ = std::move(f); }
+
     // Voice-mode F1..F12 accelerator (MainWindow::keyPressEvent).  fn = 1..12.
     void playByFkey(int fn);
 
@@ -139,6 +154,9 @@ signals:
 
 private:
     void play(const QString &id, bool ota);
+    bool startOta(std::shared_ptr<const std::vector<float>> mono,
+                  bool bypass, double gainDb, const QString &id,
+                  QString *why = nullptr);
     void reviewLocal(const QString &id);   // C3 — QAudioSink local playback
     void stopReview();
     void startRecordNow(int kind);         // begin capture (post-countdown)
@@ -147,6 +165,13 @@ private:
     void load();
     void save() const;
 
+    std::function<bool()>   modeOk_, keyWanted_;
+    std::function<double()> micGainDb_;
+    double   sendLevelDb_ = 0.0;
+    double   sendAutoDb_  = 0.0;   // level found for the piece being sent
+    double   micComp_   = 0.0;     // dB taken off so mic gain does not apply
+    unsigned lastPulls_ = 0;
+    int      stalled_   = 0;       // poll ticks without the clip being taken
     ClipBank                            *bank_ = nullptr;
     std::unique_ptr<ClipRecorderPlayer>  player_;
     std::unique_ptr<ClipRecorder>        recorder_;

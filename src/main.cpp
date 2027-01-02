@@ -17,7 +17,8 @@
 #include "mainwindow.h"
 #include "statusbus.h"
 #include "hid_vfo_wheel.h"
-#include "single_instance.h"   // one-instance guard (TCI-port / double-radio collision)
+#include "single_instance.h"
+#include "testcopy.h"   // one-instance guard (TCI-port / double-radio collision)
 // TX-rip Phase 1 (Q2): tci_mic_source.h / tx_dsp_worker.h removed —
 // the TX DSP subsystem is being rebuilt from empty files per
 // docs/TX_ARCHITECTURAL_MAPPING.md §10.3.  TX wiring below collapses
@@ -26,6 +27,7 @@
 #include "wire/ILV.h"       // P0.b direct port — reference ilv.h verbatim (pcm->xmtr[].pilv)
 #include "wire/CMaster.h"   // create_cmaster() / destroy_cmaster() / pcm
 #include "tci/TciTxBridge.h"  // TCI TX-audio re-home bridge (sink + InboundTCITxAudio cb)
+#include "agcmemory.h"        // AGC per band and mode
 #include "eqmodel.h"          // #50 native TX parametric EQ — txProcessCb wire hook
 #include "speechmodel.h"      // #88 native TX speech rack — txProcessCb wire hook
 #include "combinatormodel.h"  // #51 native TX combinator — txProcessCb wire hook
@@ -334,6 +336,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(QStringLiteral(LYRA_APP_NAME));
     QCoreApplication::setOrganizationDomain(
         QStringLiteral("github.com/N8SDR1/Lyra-SDR"));
+    lyra::testcopy::runOnFirstStart();
     // Capture qDebug/qWarning/etc into the in-app Log viewer + a rolling
     // app-data log file.  Release builds are GUI-subsystem (no console),
     // so this is the operator's window into diagnostics.  Install early —
@@ -1075,6 +1078,12 @@ int main(int argc, char *argv[])
                          stream->setCwPitchHz(wdspEngine->cwPitchHz());
                      });
     stream->setCwPitchHz(wdspEngine->cwPitchHz());   // seed from persisted RX pitch
+    // Protocol 2: the radio's own CW sidetone needs its audio stream running.
+    QObject::connect(stream, &lyra::ipc::HL2Stream::p2CwKeyerChanged,
+                     wdspEngine, [stream, wdspEngine] {
+                         const auto &k = stream->p2CwKeyer();
+                         wdspEngine->setRadioToneFeed(k.on && k.sidetone);
+                     });
 
     // #91 VOX anti-VOX — feed the stream's VOX gate the live "what the
     // operator hears" RX-audio RMS from the engine.  Pulled on the Qt
@@ -1223,6 +1232,10 @@ int main(int argc, char *argv[])
     auto *profileSettings = new QSettings(&app);  // app org/app name (set at startup)
     lyra::profile::ProfileBindings pb;
     pb.isTxActive = [stream]() { return stream->moxActive(); };
+    pb.agcIsPerBand = []() {
+        auto *m = lyra::ui::AgcMemory::instance();
+        return m && m->enabled();
+    };
     pb.capture = [prefs, stream, wdspEngine]() {
         lyra::profile::Profile p;
         // NOTE: mode is deliberately NOT captured — a profile is a pure
@@ -1269,6 +1282,8 @@ int main(int argc, char *argv[])
         // sounds", so they ride per-profile (PHROT for SSB/ESSB, FM deviation
         // + CTCSS for repeater vs simplex, AM carrier per AM profile).
         p.phrotEnabled    = stream->phrotEnabled();
+        p.phrotVoiceOn    = stream->phrotVoiceOn();
+        p.phrotVoiceHz    = stream->phrotVoiceHz();
         p.fmDeviationHz   = stream->fmDeviationHz();
         p.ctcssEnabled    = stream->ctcssEnabled();
         p.ctcssToneHz     = stream->ctcssToneHz();
@@ -1328,7 +1343,8 @@ int main(int argc, char *argv[])
         // tuneDrivePct / txDriveLevel NOT applied — BandMemory owns per-band
         // TX power + tune drive; a profile load leaves them untouched.
         prefs->setTciRxGainDb(p.tciRxGainDb);
-        wdspEngine->setAgcMode(p.agcMode);
+        if (auto *m = lyra::ui::AgcMemory::instance(); !m || !m->enabled())
+            wdspEngine->setAgcMode(p.agcMode);   // else the band + mode owns AGC
         wdspEngine->setAutoMuteOnTx(p.autoMuteOnTx);
         // #160: ALC ceiling + Leveler trio (these forward to the live TXA
         // chain via the txControl_ seam; safe to push any time).
@@ -1340,6 +1356,10 @@ int main(int argc, char *argv[])
         // txControl_ seam; CTCSS run stays FM-gated via applyCtcssRun, PHROT
         // stays digital-gated via applyPhrotRun — safe to push any time).
         stream->setPhrotEnabled(p.phrotEnabled);
+        // A profile with nothing learned switches it off but keeps what
+        // this station learned.
+        stream->setPhrotVoice(p.phrotVoiceOn, p.phrotVoiceHz > 0.0
+                                                  ? p.phrotVoiceHz : stream->phrotVoiceHz());
         stream->setFmDeviationHz(p.fmDeviationHz);
         stream->setCtcssEnabled(p.ctcssEnabled);
         stream->setCtcssToneHz(p.ctcssToneHz);
@@ -1382,6 +1402,8 @@ int main(int argc, char *argv[])
                      &lyra::ui::Prefs::tciRxGainDbChanged})
         QObject::connect(prefs, sig, profiles,
                          &lyra::profile::ProfileManager::refreshModified);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::phrotVoiceChanged, profiles,
+                     &lyra::profile::ProfileManager::refreshModified);
     QObject::connect(stream, &lyra::ipc::HL2Stream::micGainDbChanged, profiles,
                      &lyra::profile::ProfileManager::refreshModified);
     QObject::connect(stream, &lyra::ipc::HL2Stream::micBoostChanged, profiles,
@@ -1627,6 +1649,9 @@ int main(int argc, char *argv[])
     }
     // Prefs already restored the last operating mode.  Apply a matching
     // chain: mode-family binding → last active profile → Default.
+    if (auto *m = lyra::ui::AgcMemory::instance())
+        QObject::connect(m, &lyra::ui::AgcMemory::enabledChanged, profiles,
+                         &lyra::profile::ProfileManager::refreshModified);
     profiles->applyDefaultAtStartup(prefs->mode());
 
     // Defer the WDSP load / wisdom / channel-open to the FIRST
@@ -1650,6 +1675,9 @@ int main(int argc, char *argv[])
             {
                 const int missing = lyra::wire::resolve_wdsp_calls();
                 if (missing == 0) {
+                    if (lyra::wire::GetWDSPVersion)
+                        qInfo("[wdspcalls] WDSP engine version %d",
+                              lyra::wire::GetWDSPVersion());
                     qInfo("[wdspcalls] ChannelMaster + PureSignal call "
                           "table fully resolved from wdsp.dll");
                 } else {
@@ -1848,7 +1876,7 @@ int main(int argc, char *argv[])
                 //  band-limiting the audio first.)
                 constexpr double kFmAfLowcutHz  = 300.0;
                 constexpr double kFmAfHighcutHz = 3000.0;
-                auto pushTxFilter = [txch, txf, stream]() {
+                auto pushTxFilter = [txch, txf, stream, wdspEngine]() {
                     // Per-mode sign-coded bandpass (TX mirror of RX §14.2):
                     //   USB-side (USB/CWU/DIGU)         → +low..+high   (positive baseband)
                     //   LSB-side (LSB/CWL/DIGL)         → -high..-low   (negative baseband)
@@ -1885,6 +1913,7 @@ int main(int argc, char *argv[])
                             lo =  txf->low;  hi =  txf->high; break;
                     }
                     lyra::wire::SetTXABandpassFreqs(txch, lo, hi);  // sign-coded edges FIRST
+                    wdspEngine->setMonitorTxFilter(lo, hi);         // headphones only
                     lyra::wire::SetTXAMode(txch, txf->mode);        // then mode (re-runs TXASetupBPFilters)
                     if (txf->mode == 5 && lyra::wire::SetTXAFMAFFreqs)
                         // Pin the FM modulator's audio high-cut so its internal
@@ -1981,6 +2010,10 @@ int main(int argc, char *argv[])
                     .setAlcDecayMs = [txch](int ms) {
                         lyra::wire::SetTXAALCDecay(txch, ms);
                     },
+                    .setAlcTruePeak = [txch](bool on) {
+                        if (lyra::wire::SetTXAALCTruePeak)
+                            lyra::wire::SetTXAALCTruePeak(txch, on ? 1 : 0);
+                    },
                     .setLevelerOn = [txch](bool on, double top) {
                         lyra::wire::SetTXALevelerSt(txch, on ? 1 : 0);
                         lyra::wire::SetTXALevelerTop(txch, top);
@@ -1999,7 +2032,8 @@ int main(int argc, char *argv[])
                         txf->high = hi;
                         pushTxFilter();
                     },
-                    .setTune = [txch, txf, wdspEngine](bool on) {
+                    .setTune = [txch, txf, wdspEngine](
+                                   bool on, const lyra::tx::TunePulse &pulse) {
                         wdspEngine->setMonitorTestTone(on);
                         // P4.b TUN — WDSP TXA output-side tone generator
                         // (postgen/gen1), the Thetis TUN mechanism
@@ -2017,6 +2051,22 @@ int main(int argc, char *argv[])
                             constexpr double kMaxToneMag = 0.99999;   // Thetis MAX_TONE_MAG
                             const double freq = static_cast<double>(
                                 lyra::ipc::HL2Stream::postGenTuneToneHz(txf->mode));
+                            if (pulse.on && lyra::wire::SetTXAPostGenPulseFreq) {
+                                lyra::wire::SetTXAPostGenPulseMag(txch, kMaxToneMag);
+                                lyra::wire::SetTXAPostGenPulseIQout(txch, 1);
+                                lyra::wire::SetTXAPostGenPulseToneFreq(txch, freq);
+                                lyra::wire::SetTXAPostGenPulseTransition(
+                                    txch, pulse.rampMs / 1000.0);
+                                lyra::wire::SetTXAPostGenPulseDutyCycle(
+                                    txch, pulse.duty / 100.0);
+                                lyra::wire::SetTXAPostGenPulseFreq(txch, pulse.rate);
+                                lyra::wire::SetTXAPostGenMode(txch, 6);        // 6 = pulse
+                                lyra::wire::SetTXAPostGenRun(txch, 1);
+                                qInfo("[tx] TUN pulses: %d/s, %d %% on, %d ms ramps, "
+                                      "freq=%.0f", pulse.rate, pulse.duty,
+                                      pulse.rampMs, freq);
+                                return;
+                            }
                             lyra::wire::SetTXAPostGenMode(txch, 0);            // 0 = single tone
                             lyra::wire::SetTXAPostGenToneFreq(txch, freq);
                             lyra::wire::SetTXAPostGenToneMag(txch, kMaxToneMag);
@@ -2106,6 +2156,10 @@ int main(int argc, char *argv[])
                     .setPhrotRun = [txch](bool on) {   // #109 phase rotator
                         if (lyra::wire::SetTXAPHROTRun)
                             lyra::wire::SetTXAPHROTRun(txch, on ? 1 : 0);
+                    },
+                    .setPhrotCorner = [txch](double hz) {
+                        if (lyra::wire::SetTXAPHROTCorner)
+                            lyra::wire::SetTXAPHROTCorner(txch, hz);
                     },
                     .setFmEmphasis = [txch](int mode) {   // FM pre-emphasis: 0=Off, 1=Comm
                         if (lyra::wire::SetTXAFMEmphPosition)

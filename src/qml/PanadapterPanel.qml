@@ -112,6 +112,8 @@ Item {
     // through local copies so overlays track the wire (a direct
     // Stream.subEnabled binding can stay stale after the SUB click).
     property int vfoBHz: 0
+    // Stored like VFO A (CW: one pitch off the carrier); this is the carrier.
+    readonly property int vfoBCarrierHz: vfoBHz + WdspEngine.markerOffsetHz
     property bool splitOn: false
     property bool txKeyed: false
     property bool subOn: false
@@ -165,7 +167,9 @@ Item {
         Stream.setFocusedRx(1)
     }
     function rx2CueTooltip() {
-        var hz = Stream.splitEnabled ? Stream.vfoBHz : Stream.rx2FreqHz
+        var hz = Stream.splitEnabled
+            ? Stream.vfoBHz + WdspEngine.markerOffsetHz
+            : Stream.rx2FreqHz + WdspEngine.markerOffsetHzRx2
         var mhz = (hz / 1e6).toFixed(6)
         return qsTr("Show RX2 on the panadapter (%1 MHz)").arg(mhz)
     }
@@ -650,7 +654,7 @@ Item {
                 z: 12
                 anchors.fill: parent
                 readonly property real spanHz: Math.max(1, WdspEngine.spanHz)
-                readonly property real txOffHz: root.vfoBHz - root.centerHz
+                readonly property real txOffHz: root.vfoBCarrierHz - root.centerHz
                 readonly property real carrierX: spectrumArea.width
                     * (0.5 + txOffHz / spanHz)
                 readonly property bool inSpan: carrierX >= 0
@@ -661,7 +665,7 @@ Item {
                            * (0.5 + (hz - root.centerHz) / spanHz)
                 }
                 function txEdgesHz() {
-                    var carrier = root.vfoBHz
+                    var carrier = root.vfoBCarrierHz
                     var mode = (Prefs.mode || "").toUpperCase()
                     var hi = Prefs.txBandwidth
                     var lo = Prefs.txFilterLow
@@ -1004,7 +1008,7 @@ Item {
                 function currentCarrierHz(rx) {
                     if (rx === 2) {
                         if (root.splitOn)
-                            return Stream.vfoBHz
+                            return Stream.vfoBHz + WdspEngine.markerOffsetHz
                         return Stream.rx2FreqHz + WdspEngine.markerOffsetHzRx2
                     }
                     return Stream.rx1FreqHz + WdspEngine.markerOffsetHz
@@ -1012,9 +1016,10 @@ Item {
                 }
                 function tuneVfoBAt(carrierHz) {
                     var c = Math.round(snapCarrier(carrierHz))
-                    Stream.setVfoBHz(c)
+                    // With SPLIT + SUB the two are linked: VFO B (transmit) last.
                     if (root.subOn)
                         Stream.setRx2FreqHz(c - WdspEngine.markerOffsetHzRx2)
+                    Stream.setVfoBHz(c - WdspEngine.markerOffsetHz)
                 }
                 // Tune to an operator-facing CARRIER freq, snapped to a grid:
                 //   • "100 Hz" toggle → round to the 100 Hz grid (override).
@@ -1032,7 +1037,7 @@ Item {
                     var c = Math.round(carrierHz)
                     if (rx === 2) {
                         if (root.splitOn)
-                            Stream.setVfoBHz(c)
+                            Stream.setVfoBHz(c - WdspEngine.markerOffsetHz)
                         else
                             Stream.setRx2FreqHz(Math.round(
                                 c - WdspEngine.markerOffsetHzRx2))
@@ -1048,7 +1053,7 @@ Item {
                     var c = snapCarrier(carrierHz)
                     if (rx === 2) {
                         if (root.splitOn)
-                            Stream.setVfoBHz(Math.round(c))
+                            Stream.setVfoBHz(Math.round(c - WdspEngine.markerOffsetHz))
                         else
                             Stream.setRx2FreqHz(Math.round(
                                 c - WdspEngine.markerOffsetHzRx2))
@@ -1658,8 +1663,9 @@ Item {
                     if (!root.txKeyed || !Prefs.bandPlanTxWarn
                         || BandPlan.region === "NONE")
                         return { out: false, text: "" }
-                    var carrier = root.splitOn ? root.vfoBHz
-                                               : Stream.rx1FreqHz
+                    var carrier = root.splitOn
+                        ? root.vfoBCarrierHz
+                        : Stream.rx1FreqHz + WdspEngine.markerOffsetHz
                     // If the operator has enabled the 11m/CB band and is
                     // tuned there, this is a deliberate non-amateur band —
                     // don't nag "outside the amateur bands".

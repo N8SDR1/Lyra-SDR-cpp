@@ -185,6 +185,10 @@ extern PORT void SendpTxOutMonitorTap (void (*Tap)(int nsamples, int rate, const
 // Speech-shaped calibration noise.  When the callback is set it may
 // replace the mic buffer.  The callback itself decides whether it is
 // armed.  Pass nullptr to clear.
+// Voice keyer (Lyra-native).  Called on every TX block right after the mic
+// source is chosen, before any processing.  Returns 0 = live mic, 1 = the
+// buffer now holds a clip, 2 = a clip that skips the native TX rack.
+extern PORT void SendpTxClip (int (*Clip)(int nsamples, double* buff));
 extern PORT void SendpTxCalNoise (void (*Fill)(int nsamples, double* buff, int rate));
 // #50 — bypass the whole native TX rack (EQ + future Speech/Combinator/Plate).
 // Set 1 for digital modes (DIGU/DIGL) so the mic DSP never touches FT8/JS8/etc.

@@ -673,6 +673,14 @@ extern RadioNet* prn;
 void noteFwdPowerSample(int raw);
 int  takeFwdPowerIntervalMax();
 
+// Protocol 1: key and PTT bits of the last status header (C0 bits 2..0:
+// bit 2 = key jack tip, bit 0 = PTT or CW on the air), as the radio sent
+// them.  Written on the EP6 thread.
+void noteKeyLines(int c0);
+int  keyLines();
+bool keyLinesReported();      // any since forgetKeyLines()
+void forgetKeyLines();        // on connect, before the radio is heard
+
 // ===== §1.12 supplement — `create_rnet()` allocator =====
 //
 // Direct mirror of the reference's `create_rnet()` at

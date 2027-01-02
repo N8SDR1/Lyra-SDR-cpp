@@ -40,6 +40,7 @@ namespace lyra::midi {
 namespace {
 constexpr int kPollMs = 500;
 const auto kKeyEnabled  = QStringLiteral("midi/enabled");
+const auto kKeyLights  = QStringLiteral("midi/lights");
 const auto kKeyDevice   = QStringLiteral("midi/device");
 const auto kKeyMappings = QStringLiteral("midi/mappings");
 
@@ -59,7 +60,9 @@ struct MidiController::CallbackCtx {
 
 class MidiController::Rig : public MidiRig {
 public:
-    Rig(const MidiTargets &t, MidiController *c) : t_(t), c_(c) {}
+    Rig(const MidiTargets &t, std::function<void(const QString &)> notify,
+        const QString &who)
+        : t_(t), notify_(std::move(notify)), who_(who) {}
 
     void command(const QString &cmd) override {
         const QString c = cmd.trimmed();
@@ -76,7 +79,7 @@ public:
         else if (head == QLatin1String("mon_enable")) t_.engine->setMonEnabled(on);
         else if (lyra::ui::TciServer::localCommandAllowed(c)) t_.tci->localCommand(c);
         else
-            emit c_->notice(MidiController::tr("MIDI: Lyra does not act on \"%1\".").arg(head));
+            say(MidiController::tr("MIDI: Lyra does not act on \"%1\".").arg(head));
     }
 
     QString state(const QString &prefix) override {
@@ -104,7 +107,7 @@ public:
     bool txAllowed() const {
         if (desk() || !t_.p2 || !t_.p2->isRunning()) return true;
         if (t_.p2->txBenchArmed() && !t_.p2->txFaultLatched()) return true;
-        emit c_->notice(MidiController::tr("MIDI: transmit is not enabled for this radio."));
+        say(MidiController::tr("MIDI: transmit is not enabled for this radio."));
         return false;
     }
 
@@ -115,6 +118,7 @@ public:
     void setMox(bool on) override {
         if (desk()) { t_.desk->requestRemoteMox(on); return; }
         if (on && !txAllowed()) return;
+        t_.stream->keyedBy(who_);
         t_.stream->requestMox(on);
     }
     bool tune() override {
@@ -125,6 +129,7 @@ public:
         if (!on) { t_.stream->requestMox(false); return; }
         if (!txAllowed()) return;
         t_.stream->setTuneEnabled(true);
+        t_.stream->keyedBy(who_);
         t_.stream->requestMox(true);
         // Keying can be refused (TX inhibit, RX-only transverter slot).
         // Do not leave the tune tone armed for the next voice over.
@@ -147,6 +152,7 @@ public:
         }
         if (!txAllowed()) return;
         t_.stream->setTwoToneEnabled(true);
+        t_.stream->keyedBy(who_);
         t_.stream->requestMox(true);
         auto *st = t_.stream;           // refused: same as Tune above
         QTimer::singleShot(1500, st, [st]() {
@@ -197,7 +203,7 @@ public:
         if (step <= 0) return;
         const qint64 stored = rx2 ? st->rx2FreqHz() : vfoB ? st->vfoBHz() : st->rx1FreqHz();
         const qint64 off = rx2 ? t_.engine->markerOffsetHzRx2()
-                         : vfoB ? 0 : t_.engine->markerOffsetHz();
+                         : t_.engine->markerOffsetHz();
         const int dial = int(std::clamp(stored + off, qint64(0), qint64(2147483647)));
         const qint64 next = qint64(lyra::ui::nextWheelHz(
             dial, step, clicks, t_.prefs->vfoStickyWheel())) - off;
@@ -237,6 +243,12 @@ public:
         else                                    t_.engine->setMonVolume(pos);
     }
 
+    double level(const QString &which) override {
+        if (which == QLatin1String("rx1")) return t_.engine->volume();
+        if (which == QLatin1String("rx2")) return t_.engine->volumeRx2();
+        return t_.engine->monVolume();
+    }
+
     // Same behaviour as clicking a band button: the focused VFO, with its
     // stored frequency for that band.
     void band(const QString &name) override {
@@ -256,7 +268,7 @@ public:
             for (int i = 0; i < int(list.size()); ++i)
                 if (name == QLatin1String(list[size_t(i)].name)) idx = i;
             if (idx < 0)
-                emit c_->notice(MidiController::tr("MIDI: unknown band \"%1\".").arg(name));
+                say(MidiController::tr("MIDI: unknown band \"%1\".").arg(name));
         }
         if (idx < 0) return;
         const lyra::Band &b = list[size_t(idx)];
@@ -275,7 +287,7 @@ public:
     }
 
 private:
-    void say(const QString &text) { emit c_->notice(text); }
+    void say(const QString &text) const { if (notify_) notify_(text); }
 
     // The WF-ID chip's own conditions, with the reason when it refuses.
     void startWfId(const QString &mode) {
@@ -369,6 +381,9 @@ private:
         } else if (head == QLatin1String("replay")) {
             if (desk())
                 say(MidiController::tr("MIDI: Replay is not available on a remote desk."));
+            else if (!t_.engine->replayKept())
+                say(MidiController::tr("Replay is switched off. Turn it on in "
+                                       "Settings > Recording."));
             else
                 t_.engine->replayPress();
         } else if (head == QLatin1String("replay_save")) {
@@ -472,14 +487,21 @@ private:
             say(MidiController::tr("TX profile: %1").arg(names[i]));
     }
 
-    MidiTargets     t_;
-    MidiController *c_;
+    MidiTargets t_;
+    std::function<void(const QString &)> notify_;
+    QString who_;
 };
+
+std::unique_ptr<MidiRig> MidiController::makeRig(
+    const MidiTargets &t, std::function<void(const QString &)> notify,
+    const QString &who) {
+    return std::make_unique<Rig>(t, std::move(notify), who);
+}
 
 // ── Windows MIDI input ───────────────────────────────────────────────
 
 MidiController::MidiController(const MidiTargets &t, QObject *parent)
-    : QObject(parent), t_(t), rig_(std::make_unique<Rig>(t, this)),
+    : QObject(parent), t_(t), rig_(makeRig(t, [this](const QString &m) { emit notice(m); })),
       engine_(std::make_unique<MidiEngine>(rig_.get()))
 {
     QSettings s;
@@ -493,13 +515,20 @@ MidiController::MidiController(const MidiTargets &t, QObject *parent)
     }
     connect(t_.stream, &lyra::ipc::HL2Stream::moxActiveChanged, this,
             [this](bool on) { if (!on) engine_->noteMoxOff(); });
+    search_ = std::make_unique<BackgroundList>(
+        &MidiController::queryDevices,
+        [this](const QStringList &list, qint64 ms) { onScan(list, ms); });
     poll_ = new QTimer(this);
     poll_->setInterval(kPollMs);
-    connect(poll_, &QTimer::timeout, this, &MidiController::poll);
-    setStatus(tr("Off"));
+    connect(poll_, &QTimer::timeout, this, &MidiController::scan);
+    lightsOn_ = s.value(kKeyLights, false).toBool();
+    lightTimer_ = new QTimer(this);
+    lightTimer_->setInterval(150);
+    connect(lightTimer_, &QTimer::timeout, this, &MidiController::updateLights);
+    setStatus(enabled_ ? tr("Looking for the controller…") : tr("Off"));
     if (enabled_) {
-        openDevice();
         poll_->start();
+        scan();
     }
 }
 
@@ -507,6 +536,7 @@ MidiController::~MidiController() { shutdown(); }
 
 void MidiController::shutdown() {
     poll_->stop();
+    search_->stop();            // no reconnecting while Lyra closes
     engine_->unkey();
     closeDevice();
 }
@@ -517,7 +547,23 @@ void MidiController::setLearning(bool on) {
     learning_ = on;
 }
 
-QStringList MidiController::devices() {
+void MidiController::scan() { search_->ask(); }
+
+void MidiController::onScan(const QStringList &list, qint64 ms) {
+    if (ms > 1000)
+        qInfo("[midi] Windows took %lld ms to list the MIDI devices",
+              static_cast<long long>(ms));
+    const bool news = !scanned_ || list != found_;
+    scanned_ = true;
+    found_ = list;
+    if (enabled_) {
+        if (!handle_) openDevice();
+        else if (!list.contains(device_)) deviceLost();
+    }
+    if (news) emit devicesFound();
+}
+
+QStringList MidiController::queryDevices() {
     QStringList out;
     const UINT n = ::midiInGetNumDevs();
     for (UINT i = 0; i < n; ++i) {
@@ -542,8 +588,9 @@ void MidiController::setEnabled(bool on) {
     enabled_ = on;
     QSettings().setValue(kKeyEnabled, on);
     if (on) {
-        openDevice();
+        setStatus(tr("Looking for the controller…"));
         poll_->start();
+        scan();
     } else {
         poll_->stop();
         engine_->unkey();
@@ -559,7 +606,10 @@ void MidiController::setDevice(const QString &name) {
     closeDevice();
     device_ = name;
     QSettings().setValue(kKeyDevice, name);
-    if (enabled_) openDevice();
+    if (enabled_) {
+        setStatus(tr("Looking for the controller…"));
+        scan();
+    }
     emit changed();
 }
 
@@ -576,7 +626,8 @@ void MidiController::openDevice() {
         setStatus(tr("Choose a controller"));
         return;
     }
-    const int idx = int(devices().indexOf(device_));
+    // The service is awake now, so this is quick; the number must be fresh.
+    const int idx = int(queryDevices().indexOf(device_));
     if (idx < 0) {
         setStatus(tr("%1 is not connected").arg(device_));
         return;
@@ -603,10 +654,78 @@ void MidiController::openDevice() {
         return;
     }
     setStatus(tr("Connected: %1").arg(device_));
+    openLights();
 }
 
-void MidiController::closeDevice() {
+// ── Lights ───────────────────────────────────────────────────────────
+
+void MidiController::setLights(bool on) {
+    if (on == lightsOn_) return;
+    lightsOn_ = on;
+    QSettings().setValue(kKeyLights, on);
+    if (on) openLights();
+    else    closeLights();
+    emit changed();
+}
+
+void MidiController::openLights() {
+    if (!lightsOn_ || !handle_ || out_) return;
+    // The way back to the controller has the same name, except for a second
+    // port: MIDIIN2 (...) and MIDIOUT2 (...).
+    QString want = device_;
+    if (want.startsWith(QLatin1String("MIDIIN"))) want.replace(0, 6, QStringLiteral("MIDIOUT"));
+    const UINT n = ::midiOutGetNumDevs();
+    for (UINT i = 0; i < n; ++i) {
+        MIDIOUTCAPSW caps{};
+        if (::midiOutGetDevCapsW(i, &caps, sizeof(caps)) != MMSYSERR_NOERROR
+            || QString::fromWCharArray(caps.szPname) != want)
+            continue;
+        HMIDIOUT h = nullptr;
+        if (::midiOutOpen(&h, i, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) out_ = h;
+        break;
+    }
+    if (!out_) {
+        qInfo("[midi] no way to send lights to %s", qPrintable(device_));
+        return;
+    }
+    qInfo("[midi] lights on");
+    lights_.forget();
+    lightTimer_->start();
+    updateLights();
+}
+
+void MidiController::closeLights(bool gone) {
+    lightTimer_->stop();
+    if (!out_) { lights_.forget(); return; }
+    if (gone) lights_.forget();
+    else lights_.allOff([this](const QString &k, int c, int n, int v) {
+        return sendLight(k, c, n, v);
+    });
+    if (out_) ::midiOutClose(static_cast<HMIDIOUT>(out_));
+    out_ = nullptr;
+}
+
+bool MidiController::sendLight(const QString &kind, int ch, int num, int val) {
+    if (!out_) return false;
+    const DWORD status = (kind == QLatin1String("note") ? 0x90u : 0xB0u) | DWORD(ch & 15);
+    return ::midiOutShortMsg(static_cast<HMIDIOUT>(out_),
+                             status | DWORD(num & 127) << 8 | DWORD(val & 127) << 16)
+        == MMSYSERR_NOERROR;
+}
+
+void MidiController::updateLights() {
+    if (!out_) return;
+    const bool ok = lights_.update(engine_->mappings(), *rig_, engine_->wheelsLocked(),
+        [this](const QString &k, int c, int n, int v) { return sendLight(k, c, n, v); });
+    if (!ok) {
+        qWarning("[midi] lights stopped: the controller did not take a message");
+        closeLights(true);
+    }
+}
+
+void MidiController::closeDevice(bool lost) {
     if (!handle_) return;
+    closeLights(lost);
     auto h = static_cast<HMIDIIN>(handle_);
     handle_ = nullptr;
     ++session_;                 // anything still queued is now stale
@@ -618,7 +737,7 @@ void MidiController::closeDevice() {
 void MidiController::deviceLost() {
     // Transmit first, housekeeping after.
     const bool dropped = engine_->unkey();
-    closeDevice();
+    closeDevice(true);
     setStatus(tr("%1 is not connected").arg(device_));
     if (dropped) {
         qWarning("[midi] controller lost while keyed - TX dropped");
@@ -626,12 +745,6 @@ void MidiController::deviceLost() {
     } else {
         emit notice(tr("MIDI controller disconnected."));
     }
-}
-
-void MidiController::poll() {
-    if (!enabled_) return;
-    if (!handle_) { openDevice(); return; }
-    if (!devices().contains(device_)) deviceLost();
 }
 
 void MidiController::onShort(quint32 d) {
@@ -643,6 +756,10 @@ void MidiController::onShort(quint32 d) {
     else if (status == 0x90) kind = QStringLiteral("note");
     else if (status == 0x80) { kind = QStringLiteral("note"); val = 0; }
     else return;
+    if (out_) {
+        if (lights_.isEcho(kind, ch, num, val)) return;
+        lights_.input(kind, ch, num);
+    }
     const QString what = QStringLiteral("%1  ch %2  #%3  value %4")
         .arg(kind == QLatin1String("cc") ? tr("Knob/wheel (CC)") : tr("Button (Note)"))
         .arg(ch + 1).arg(num).arg(val);

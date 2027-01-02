@@ -16,6 +16,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -28,14 +29,14 @@ struct WavData {
 
 // Write mono float samples as a 32-bit IEEE-float WAV.  Returns false on any
 // I/O error (path unwritable, etc.).
-bool writeWavMonoFloat(const std::string &path,
+bool writeWavMonoFloat(const std::filesystem::path &path,
                        const std::vector<float> &mono,
                        int sampleRate = 48000);
 
 // Read a WAV into mono float.  Handles PCM 8/16/24/32-bit + IEEE float32,
 // mono or stereo (averaged to mono), incl. WAVE_FORMAT_EXTENSIBLE.  On error
 // returns false and sets `err`; on success fills `out`.
-bool readWavMono(const std::string &path, WavData &out, std::string &err);
+bool readWavMono(const std::filesystem::path &path, WavData &out, std::string &err);
 
 // Naive linear resampler (ample for voice clips) — normalise an imported
 // clip to the target rate.  Returns `in` unchanged when the rates match or

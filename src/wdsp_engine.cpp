@@ -171,6 +171,13 @@ constexpr double kAutoAgcMaxGainCeilDb   = 120.0;  // dB; deskHPSDR's natural cl
 // runs knee ~-115 / ~111 dB on the Brick with no audio death, so the ceiling
 // is a runaway SAFETY bound, not the operating point.  120 matches deskHPSDR
 // SetRXAAGCTop clamp [-20,120]; the robust spectrum floor lands the knee.)
+// Offset for anyone who never set one.  0 (the old start) lifts the band noise
+// all the way to full output: about 106 dB max gain on a typical HF floor, a
+// loud hiss in headphones.  +25 gives about 81 dB.
+constexpr double kAutoAgcMarginDefaultDb = 25.0;
+constexpr double kAutoAgcMarginMinDb     = -30.0;
+constexpr double kAutoAgcMarginMaxDb     =  60.0;
+constexpr int    kAutoAgcHoldMs          = 1000;  // after a band jump
 constexpr double kAutoAgcFloorEmaAlpha   = 0.10;   // ~5 s TC at the 500 ms tick (deskHPSDR parity)
 constexpr double kAutoAgcFloorJumpDb     = 8.0;    // |floor-ema|>this => reseed (self-heal domain shift)
 constexpr double kAutoAgcKneeDeadbandDb  = 0.5;    // skip re-push if knee moves < this (anti-chatter)
@@ -624,6 +631,7 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
     autoMuteOnTx_.store(
         s.value(QStringLiteral("audio/autoMuteOnTx"), true).toBool(),
         std::memory_order_relaxed);
+    replayKept_ = s.value(QStringLiteral("replay/keep"), true).toBool();
     // RX-on-unkey delay: deferred un-mute on the keyup MOX-off edge.
     rxResumeDelayMs_.store(std::clamp(
         s.value(QStringLiteral("audio/rxResumeDelayMs"), 50).toInt(), 0, 500),
@@ -652,8 +660,13 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
         s.value(QStringLiteral("audio/monVolume"), 0.5).toDouble(), 0.0, 1.0),
         std::memory_order_relaxed);
     monOutPref_ = s.value(QStringLiteral("audio/monOutput")).toString();
-    monFinished_.store(s.value(QStringLiteral("audio/monSource")).toString()
-                           != QLatin1String("mic"), std::memory_order_relaxed);
+    {
+        const QString src = s.value(QStringLiteral("audio/monSource")).toString();
+        monSource_.store(int(src == QLatin1String("mic")   ? MonSource::Mic
+                           : src == QLatin1String("quick") ? MonSource::Quick
+                                                           : MonSource::Finished),
+                         std::memory_order_relaxed);
+    }
     // #2 — one-time relocate the legacy flat audio-route keys onto the
     // active rig, then read them per-rig (audioOutputKey/audioDeviceKey).
     lyra::rig::migrate::migrateKeyToActiveRig(QStringLiteral("audio/deviceName"));
@@ -719,9 +732,12 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
     agcThreshDb_ = std::clamp(
         s.value(QStringLiteral("dsp/agcThreshDb"), kAgcThreshDbFs).toDouble(),
         kAgcThreshMinDbFs, kAgcThreshMaxDbFs);
+    manualAgcThreshDb_ = agcThreshDb_;
     autoAgcThresh_ = s.value(QStringLiteral("dsp/autoAgcThresh"), false).toBool();
     autoAgcMarginDb_ = std::clamp(
-        s.value(QStringLiteral("dsp/autoAgcMargin"), 0.0).toDouble(), -30.0, 30.0);
+        s.value(QStringLiteral("dsp/autoAgcMargin"),
+                kAutoAgcMarginDefaultDb).toDouble(),
+        kAutoAgcMarginMinDb, kAutoAgcMarginMaxDb);
     anfEnabled_  = s.value(QStringLiteral("dsp/anfEnabled"), false).toBool();
     lmsEnabled_  = s.value(QStringLiteral("dsp/lmsEnabled"), false).toBool();
     lmsStrength_ = std::clamp(
@@ -2636,6 +2652,7 @@ void WdspEngine::setRxShiftHz(double hz)
     if (!opened_ || !wdsp_) return;
     const WdspApi &api = wdsp_->api();
     if (!api.SetRXAShiftFreq || !api.SetRXAShiftRun) return;
+    rxShiftHz_ = hz;
     if (hz == 0.0) {
         api.SetRXAShiftRun(channel_, 0);
     } else {
@@ -3721,8 +3738,24 @@ void WdspEngine::setTxMuted(bool m)
 void WdspEngine::setReplayArmed(bool on)
 {
     replayArmed_ = on;
-    if (on) replay_.enable(cfg_.outRate);
-    else    replayStop();
+    if (!on)              replayStop();
+    else if (replayKept_) replay_.enable(cfg_.outRate);
+}
+
+void WdspEngine::setReplayKept(bool on)
+{
+    if (on == replayKept_) return;
+    replayKept_ = on;
+    QSettings().setValue(QStringLiteral("replay/keep"), on);
+    if (on) {
+        if (replayArmed_) replay_.enable(cfg_.outRate);
+    } else {
+        replayStop();
+        replay_.disable();
+        if (replayPoll_.isActive()) pollReplay();
+    }
+    qInfo("[replay] last two minutes: %s", on ? "kept" : "not kept, memory freed");
+    emit replayKeptChanged(on);
 }
 
 void WdspEngine::setReplayTx(bool on)
@@ -3735,7 +3768,7 @@ void WdspEngine::setReplayTx(bool on)
 
 void WdspEngine::replayPress()
 {
-    if (!replayArmed_ || replayTx_.load(std::memory_order_relaxed)
+    if (!replayArmed_ || !replayKept_ || replayTx_.load(std::memory_order_relaxed)
         || txMuted_.load(std::memory_order_relaxed))
         return;
     replay_.press();
@@ -4065,13 +4098,53 @@ void WdspEngine::setAgcThreshDb(double db)
 {
     // A manual threshold touch releases the latch (reference-faithful: any
     // manual AGC-T adjustment turns Auto off).
-    if (autoAgcThresh_) setAutoAgcThresh(false);
+    endAutoAgc();
     db = std::clamp(db, kAgcThreshMinDbFs, kAgcThreshMaxDbFs);
+    manualAgcThreshDb_ = db;
     const bool changed = (agcThreshDb_ != db);
     applyAgcThreshNoPersist(db);
     QSettings().setValue(QStringLiteral("dsp/agcThreshDb"), db);
     if (changed)
         emitLog(QStringLiteral("[wdsp] AGC threshold %1 dBFS").arg(db, 0, 'f', 0));
+}
+
+void WdspEngine::setManualAgcThreshDb(double db)
+{
+    manualAgcThreshDb_ = std::clamp(db, kAgcThreshMinDbFs, kAgcThreshMaxDbFs);
+}
+
+double WdspEngine::agcNoiseOffsetDb() const
+{
+    const double bwHz = std::max(1.0,
+        std::abs(passbandHighHz_ - passbandLowHz_));
+    const double rate = std::max(1.0, static_cast<double>(cfg_.inRate));
+    return 10.0 * std::log10(bwHz * kAgcThreshFftSize / rate);
+}
+
+void WdspEngine::setAgcSliderDb(double wantDb)
+{
+    if (std::isnan(agcMaxGainDb())) return;   // not running
+    wantDb = std::clamp(wantDb, -20.0, kAutoAgcMaxGainCeilDb);
+    // max gain = K - (threshold + noise offset); see kAutoAgcThreshTransferK.
+    if (autoAgcThresh_) {
+        // threshold = floor + margin - noise offset, so the offset drops out.
+        // Worked out from the floor, not from the gain in use, so dragging
+        // while transmitting or against a limit cannot pile up.
+        if (autoAgcFloorEma_ == 0.0) return;  // no noise reading yet
+        setAutoAgcMarginDb(std::round(
+            kAutoAgcThreshTransferK - wantDb - autoAgcFloorEma_));
+        return;
+    }
+    setAgcThreshDb(kAutoAgcThreshTransferK - wantDb - agcNoiseOffsetDb());
+    const double got = agcMaxGainDb();
+    if (!std::isnan(got) && std::abs(got - wantDb) >= 0.5)
+        setAgcThreshDb(agcThreshDb_ - (wantDb - got));
+}
+
+void WdspEngine::holdAutoAgc()
+{
+    autoAgcHoldUntilMs_ = QDateTime::currentMSecsSinceEpoch() + kAutoAgcHoldMs;
+    autoAgcEmaSeeded_ = false;
 }
 
 void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb)
@@ -4088,11 +4161,7 @@ void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb
     // No-persist: the auto-tracked knee is transient (only the operator's
     // manual value + the latch on/off flag persist).  Gated on an actual
     // change so a stable band doesn't re-log every re-track tick.
-    const double bwHz = std::max(1.0,
-        std::abs(passbandHighHz_ - passbandLowHz_));
-    const double rate = std::max(1.0, static_cast<double>(cfg_.inRate));
-    const double noiseOffset =
-        10.0 * std::log10(bwHz * kAgcThreshFftSize / rate);
+    const double noiseOffset = agcNoiseOffsetDb();
     // Max-gain ceiling as a knee LOWER-BOUND (red-team: the load-bearing fix).
     // max_gain = K - (thresh + noiseOffset) is affine slope -1, so
     // max_gain <= ceiling  <=>  thresh >= K - ceiling - noiseOffset.  Folding it
@@ -4108,6 +4177,8 @@ void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb
     // would chatter at the tick rate (the == short-circuit below rarely fires
     // with a continuously-moving EMA).
     if (std::abs(knee - agcThreshDb_) < kAutoAgcKneeDeadbandDb) return;
+    if (knee < agcThreshDb_
+        && QDateTime::currentMSecsSinceEpoch() < autoAgcHoldUntilMs_) return;
     applyAgcThreshNoPersist(knee);
     emitLog(QStringLiteral(
         "[wdsp] Auto AGC-T: floor %1 dBFS(raw) margin %2 - noiseOffset %3 "
@@ -4120,20 +4191,34 @@ void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb
 void WdspEngine::setAutoAgcThresh(bool on)
 {
     if (autoAgcThresh_ == on) return;
+    if (!on) {
+        // Back to the gain set by hand, before anyone hears that Auto ended.
+        applyAgcThreshNoPersist(manualAgcThreshDb_);
+        endAutoAgc();
+        return;
+    }
     autoAgcThresh_ = on;
     QSettings().setValue(QStringLiteral("dsp/autoAgcThresh"), on);
     emit autoAgcThreshChanged();
-    emitLog(QStringLiteral("[wdsp] Auto AGC-T %1")
-                .arg(on ? QStringLiteral("engaged (latched)")
-                        : QStringLiteral("released")));
+    emitLog(QStringLiteral("[wdsp] Auto AGC-T engaged (latched)"));
     // Engage: seed the EMA fresh then track immediately rather than waiting up
     // to 500 ms for the timer.
-    if (on) { autoAgcEmaSeeded_ = false; retrackAutoAgc(); }
+    autoAgcEmaSeeded_ = false;
+    retrackAutoAgc();
+}
+
+void WdspEngine::endAutoAgc()
+{
+    if (!autoAgcThresh_) return;
+    autoAgcThresh_ = false;
+    QSettings().setValue(QStringLiteral("dsp/autoAgcThresh"), false);
+    emit autoAgcThreshChanged();
+    emitLog(QStringLiteral("[wdsp] Auto AGC-T released"));
 }
 
 void WdspEngine::setAutoAgcMarginDb(double db)
 {
-    db = std::clamp(db, -30.0, 30.0);
+    db = std::clamp(db, kAutoAgcMarginMinDb, kAutoAgcMarginMaxDb);
     if (autoAgcMarginDb_ == db) return;
     autoAgcMarginDb_ = db;
     QSettings().setValue(QStringLiteral("dsp/autoAgcMargin"), db);
@@ -4187,7 +4272,12 @@ void WdspEngine::retrackAutoAgc()
     // the real bug fix).  Self-heal domain shifts (rate / mode / passband /
     // P1<->P2 / band all move the floor's value or meaning) by reseeding on a
     // large jump, so no external reset hooks are needed.
-    if (!autoAgcEmaSeeded_
+    const bool held =
+        QDateTime::currentMSecsSinceEpoch() < autoAgcHoldUntilMs_;
+    if (held) {
+        autoAgcFloorEma_  = floor;   // keep starting fresh until it settles
+        autoAgcEmaSeeded_ = false;
+    } else if (!autoAgcEmaSeeded_
         || std::abs(floor - autoAgcFloorEma_) > kAutoAgcFloorJumpDb) {
         autoAgcFloorEma_  = floor;
         autoAgcEmaSeeded_ = true;
@@ -4787,10 +4877,12 @@ QString WdspEngine::profilesDir() const
 {
     // Beside the FFT-wisdom folder (wdsp_native): N8SDR/Lyra-cpp/profiles
     // under the platform's generic data location.  Created on demand.
+    // Follows the settings name, so a side-by-side test build keeps its own.
     const QString base = QStandardPaths::writableLocation(
         QStandardPaths::GenericDataLocation);
     const QString dir = QDir::cleanPath(
-        base + QStringLiteral("/N8SDR/Lyra-cpp/profiles"));
+        base + QStringLiteral("/N8SDR/") + QCoreApplication::applicationName()
+        + QStringLiteral("/profiles"));
     QDir().mkpath(dir);
     return dir;
 }
@@ -5297,12 +5389,24 @@ long long monNowUs() {
 }
 } // namespace
 
-void WdspEngine::setMonitorFinished(bool on)
+void WdspEngine::setMonitorSource(MonSource src)
 {
-    if (monFinished_.exchange(on, std::memory_order_relaxed) == on) return;
+    if (monSource_.exchange(int(src), std::memory_order_relaxed) == int(src))
+        return;
     QSettings().setValue(QStringLiteral("audio/monSource"),
-                         on ? QStringLiteral("air") : QStringLiteral("mic"));
+                         src == MonSource::Mic   ? QStringLiteral("mic")
+                       : src == MonSource::Quick ? QStringLiteral("quick")
+                                                 : QStringLiteral("air"));
     emit audioDeviceChanged();
+}
+
+void WdspEngine::setMonitorTxFilter(double loHz, double hiHz)
+{
+    // One sideband: both edges on the same side of zero.  Otherwise the
+    // filter is symmetric (AM / FM / DSB) and has no low cut.
+    const double a = std::abs(loHz), b = std::abs(hiHz);
+    monFilter_.setEdges(loHz * hiHz > 0.0 ? std::min(a, b) : 0.0,
+                        std::max(a, b));
 }
 
 // The finished signal is plain audio only on SSB and digital.  AM / FM would
@@ -5310,7 +5414,7 @@ void WdspEngine::setMonitorFinished(bool on)
 // headphones.  All of those keep the mic tap.
 bool WdspEngine::monitorFromFinished() const
 {
-    return monFinished_.load(std::memory_order_relaxed) && txIsPlainAudio();
+    return monitorSource() == MonSource::Finished && txIsPlainAudio();
 }
 
 bool WdspEngine::txIsPlainAudio() const
@@ -5330,11 +5434,15 @@ void WdspEngine::txOutMonitorTapCb(int nsamples, int rate, const double *buff)
     const bool mon = self->monEnabled_.load(std::memory_order_relaxed)
                   && self->monitorFromFinished();
     const bool rec = self->txRecordKeyed() && self->txIsPlainAudio();
-    if (!mon && !rec) return;
+    const bool scope = self->txScopeOn_.load(std::memory_order_relaxed)
+                    && self->txMuted_.load(std::memory_order_relaxed)
+                    && self->txIsPlainAudio();
+    if (!mon && !rec && !scope) return;
     double mono[lyra::dsp::TxAudioTap::kMaxFrames];
     const int n = self->txAudioTap_.process(buff, nsamples, rate, mono);
     if (n <= 0) return;
     if (rec) self->recordTxBlock(mono, n);
+    if (scope && self->txScopeTap_) self->txScopeTap_(mono, n);
     if (mon) self->takeMonitorBlock(mono, n);
 }
 
@@ -5362,10 +5470,15 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     if (self == nullptr || buff == nullptr || nsamples <= 0) {
         return;
     }
+    if (self->radioToneFeed_.load(std::memory_order_relaxed))
+        self->feedRadioTone(nsamples);
     // Session recorder, for the modes the finished-signal tap does not cover:
     // AM / FM get the mic audio at its transmit level.  Test tones and CW get
     // silence, because the mic is not what is going out.
-    if (self->txRecordKeyed() && !self->txIsPlainAudio()) {
+    const bool recMic = self->txRecordKeyed();
+    const bool scopeMic = self->txScopeOn_.load(std::memory_order_relaxed)
+                       && self->txMuted_.load(std::memory_order_relaxed);
+    if ((recMic || scopeMic) && !self->txIsPlainAudio()) {
         double rec[lyra::dsp::TxAudioTap::kMaxFrames];
         const int n = std::min(nsamples, lyra::dsp::TxAudioTap::kMaxFrames);
         const int m = self->monTxMode_.load(std::memory_order_relaxed);
@@ -5375,7 +5488,8 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
             : self->txRecordMicGain_.load(std::memory_order_relaxed);
         for (int i = 0; i < n; ++i)
             rec[i] = std::clamp(buff[2 * i] * g, -1.0, 1.0);
-        self->recordTxBlock(rec, n);
+        if (recMic) self->recordTxBlock(rec, n);
+        if (scopeMic && !silent && self->txScopeTap_) self->txScopeTap_(rec, n);
     }
     // Only fill the ring when MON is on — saves the copy on every TX block
     // when the operator isn't monitoring, and keeps the ring from
@@ -5389,10 +5503,40 @@ void WdspEngine::txMonitorTapCb(int nsamples, double *buff)
     constexpr int kMaxMono = 4096;
     if (nsamples > kMaxMono) nsamples = kMaxMono;
     double mono[kMaxMono];
+    // In CW the mic is not what goes out, so the monitor stays silent (it
+    // would put room noise over the sidetone).
+    const int monMode = self->monTxMode_.load(std::memory_order_relaxed);
+    const bool cw = monMode == 3 || monMode == 4;
     for (int i = 0; i < nsamples; ++i) {
-        mono[i] = buff[2 * i];
+        mono[i] = cw ? 0.0 : buff[2 * i];
     }
+    if (self->monitorSource() == MonSource::Quick)
+        self->monFilter_.process(
+            mono, nsamples,
+            self->txRecordMicGain_.load(std::memory_order_relaxed));
     self->takeMonitorBlock(mono, nsamples);
+}
+
+// Runs on the TX pump, which keeps going in receive AND transmit; the receive
+// side stops on these radios while keyed.
+void WdspEngine::feedRadioTone(int nsamples)
+{
+    const bool keyed  = txMuted_.load(std::memory_order_relaxed);
+    const bool rxLive = monNowUs()
+        - lastDispatchUs_.load(std::memory_order_relaxed) <= kMonDirectIdleUs;
+    if (hl2Out_ && (!keyed || rxLive)) return;     // receive audio feeds it
+    const auto route =
+        static_cast<MonRoute>(monRoute_.load(std::memory_order_relaxed));
+    if (keyed && monEnabled_.load(std::memory_order_relaxed)
+            && (route == MonRoute::Radio
+                || (route == MonRoute::Same && hl2Out_)))
+        return;                                    // the monitor feeds it
+    static constexpr int kBlock = 256;
+    static const qint16 kSilence[2 * kBlock] = {};
+    std::lock_guard<std::mutex> lk(radioSinkMtx_);
+    if (!radioSink_) return;
+    for (int left = nsamples; left > 0; left -= kBlock)
+        radioSink_(kSilence, std::min(left, kBlock));
 }
 
 void WdspEngine::takeMonitorBlock(const double *mono, int nsamples)
@@ -5746,33 +5890,13 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     }
 
     // Instant replay — what the speakers get from here on: the live audio, or
-    // an earlier stretch of it.  Only the output loop and the anti-VOX level
-    // use `heard`; every tee below keeps the live `audio`.
+    // an earlier stretch of it.  Only the output loop uses `heard`; every
+    // tee below keeps the live `audio`.
     const double *heard = replay_.process(
         audio, nframes,
         replayTx_.load(std::memory_order_relaxed)
             || txMuted_.load(std::memory_order_relaxed),
         std::pow(10.0, afGainDb_.load(std::memory_order_relaxed) / 20.0));
-
-    // #91 VOX anti-VOX — running RMS of the RX audio the operator HEARS
-    // (post-EQ, mono-dup: audio[2*f] is the L==R sample).  A studio-
-    // monitor setup can spill this into the mic; the VOX gate reads this
-    // level (WdspEngine::voxRxAudioRmsLin) to suppress opening on it.
-    // EWMA ~40 ms (α=0.2 per block); single writer (this audio thread) →
-    // atomic for the Qt-main VOX poll's provider pull.  One cheap pass,
-    // negligible vs the DSP already run; always computed so the level is
-    // live the instant VOX is enabled.
-    if (nframes > 0) {
-        double sumsq = 0.0;
-        for (int f = 0; f < nframes; ++f) {
-            const double s = heard[2 * f];
-            sumsq += s * s;
-        }
-        const double rms  = std::sqrt(sumsq / nframes);
-        const double prev = voxRxRmsLin_.load(std::memory_order_relaxed);
-        voxRxRmsLin_.store(prev + 0.2 * (rms - prev),
-                           std::memory_order_relaxed);
-    }
 
     // #90 TX monitor — drain the post-rack tap ONCE per block into monScratch_
     // (mono), shared by Route 1 (HL2 jack, in the output loop below) and
@@ -5971,7 +6095,8 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
     // memory_order_relaxed because the gain calc tolerates a
     // one-block stale read (worst case = one ~21 ms output
     // block of pre-edge audio, ear-imperceptible).
-    const bool m_manual = muted_.load(std::memory_order_relaxed);
+    const bool m_away   = listenAway_.load(std::memory_order_relaxed);
+    const bool m_manual = muted_.load(std::memory_order_relaxed) || m_away;
     const bool m_tx     = txMuted_.load(std::memory_order_relaxed) &&
                           autoMuteOnTx_.load(std::memory_order_relaxed);
     double gain =
@@ -6000,6 +6125,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         monRoute_.load(std::memory_order_relaxed));
     const bool monHere  = monActive && monRoute == MonRoute::Same;
     const bool monApart = monActive && !monHere;
+    double sumL = 0.0, sumR = 0.0;   // anti-VOX, see below
     for (int f = 0; f < nframes; ++f) {
         double l, r;
         if (monHere) {
@@ -6011,7 +6137,7 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         } else if (subMix) {
             // SUB: L = RX1, R = RX2.  Per-RX Vol/Mute, then Bal pans 1 vs 2.
             // Skip BIN (that is a single-RX Hilbert nicety).
-            const bool m2 = mutedRx2_.load(std::memory_order_relaxed);
+            const bool m2 = mutedRx2_.load(std::memory_order_relaxed) || m_away;
             const double gL = (m_manual || m_tx)
                 ? 0.0
                 : posToGain(volume_.load(std::memory_order_relaxed));
@@ -6033,6 +6159,8 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
         }
         l = std::clamp(l, -1.0, 1.0);
         r = std::clamp(r, -1.0, 1.0);
+        sumL += l * l;
+        sumR += r * r;
         // Processed RX-audio doubles for the verbatim OutBound(0) tee
         // (P4.b); pcm16_ still feeds the PC sound-card ring.
         lrWire_[static_cast<size_t>(2 * f + 0)] = l;
@@ -6041,6 +6169,17 @@ void WdspEngine::dispatchAudioFrame(const double *audio, int nframes)
             static_cast<qint16>(l * 32767.0);
         pcm16_[static_cast<size_t>(2 * f + 1)] =
             static_cast<qint16>(r * 32767.0);
+    }
+    // Anti-VOX: the level that leaves for the speakers, AFTER volume, mute
+    // and balance (the louder side).  Before volume it is useless: the AGC
+    // brings an empty band up to nearly full scale.
+    if (nframes > 0) {
+        const double rms  = std::max(
+            std::sqrt(std::max(sumL, sumR) / nframes),
+            otherSpeakerLin_.load(std::memory_order_relaxed));
+        const double prev = voxRxRmsLin_.load(std::memory_order_relaxed);
+        voxRxRmsLin_.store(prev + 0.2 * (rms - prev),
+                           std::memory_order_relaxed);
     }
     // P2 radio: output 0 is its own headphone / speaker stream.
     if (hl2Out_) {
@@ -6319,79 +6458,6 @@ void WdspEngine::feedIq(const double *iq, int nframes)
         accum_.erase(accum_.begin(),
                      accum_.begin() + static_cast<std::ptrdiff_t>(blockDoubles));
     }
-}
-
-DivExt::~DivExt() {
-    if (!open_ || !wdsp_ || !wdsp_->isLoaded())
-        return;
-    const WdspApi &api = wdsp_->api();
-    if (running_ && api.SetEXTDIVRun)
-        api.SetEXTDIVRun(0, 0);
-    if (api.destroy_divEXT)
-        api.destroy_divEXT(0);
-    open_ = false;
-    running_ = false;
-}
-
-bool DivExt::ensure(WdspNative *wdsp) {
-    if (open_)
-        return true;
-    if (!wdsp || !wdsp->isLoaded())
-        return false;
-    const WdspApi &api = wdsp->api();
-    if (!api.create_divEXT || !api.xdivEXT || !api.SetEXTDIVOutput ||
-        !api.SetEXTDIVRotate || !api.SetEXTDIVRun)
-        return false;
-    api.create_divEXT(0, 0, 2, 128);
-    wdsp_ = wdsp;
-    open_ = true;
-    running_ = false;
-    api.SetEXTDIVOutput(0, 2);
-    applyRotate();
-    return true;
-}
-
-void DivExt::setMix(double gainDb, double phaseDeg) {
-    if (gainDb == gainDb_ && phaseDeg == phaseDeg_)
-        return;
-    gainDb_ = gainDb;
-    phaseDeg_ = phaseDeg;
-    applyRotate();
-}
-
-void DivExt::applyRotate() {
-    const double amp = std::pow(10.0, gainDb_ / 20.0);
-    const double th = phaseDeg_ * 0.017453292519943295;
-    irot_[0] = 1.0;
-    qrot_[0] = 0.0;
-    irot_[1] = amp * std::cos(th);
-    qrot_[1] = amp * std::sin(th);
-    if (open_ && wdsp_ && wdsp_->isLoaded() && wdsp_->api().SetEXTDIVRotate)
-        wdsp_->api().SetEXTDIVRotate(0, 2, irot_, qrot_);
-}
-
-void DivExt::setRunning(bool on) {
-    if (!open_ || !wdsp_ || !wdsp_->isLoaded())
-        return;
-    if (on == running_)
-        return;
-    const WdspApi &api = wdsp_->api();
-    if (on) {
-        api.SetEXTDIVOutput(0, 2);
-        api.SetEXTDIVRotate(0, 2, irot_, qrot_);
-        api.SetEXTDIVRun(0, 1);
-    } else {
-        api.SetEXTDIVRun(0, 0);
-    }
-    running_ = on;
-}
-
-bool DivExt::process(int n, double *s0, double *s1, double *out) {
-    if (!running_ || !wdsp_ || !s0 || !s1 || !out || n <= 0)
-        return false;
-    double *in[2] = {s0, s1};
-    wdsp_->api().xdivEXT(0, n, in, out);
-    return true;
 }
 
 } // namespace lyra::dsp

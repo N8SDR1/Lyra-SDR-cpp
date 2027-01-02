@@ -1,8 +1,12 @@
 # Feature Status
 
 Where Lyra stands today. Everything marked ✅ is shipped and working in
-**v0.25.57 M56** on the **Hermes Lite 2 / 2+** (Protocol 1) and
+**v0.26.0 RR Lyrae** on the **Hermes Lite 2 / 2+** (Protocol 1) and
 **BrickSDR2 / Brick3SDR** (Protocol 2), unless a row says otherwise.
+**v0.26.0** moves to **WDSP 2.2** with faster, steadier
+**PureSignal (PS 3.0)** and **DIV AUTO**, and
+adds **Drive and Tune in watts**, **pulsed tune**, **SWR Sweep**, an **AGC gain
+slider**, a **KiwiSDR** inside Lyra, **Send on air** and **Audio Scope**.
 **v0.25.57** adds **instant replay** with **Save 2 min**, plays recordings
 inside Lyra, can record your own TX audio, reads the right watts on
 ANAN-7000DLE / 8000DLE class radios, and fixes many small things.
@@ -56,10 +60,11 @@ long return point.
 
 > **Legend:** ✅ working now · 🚧 in progress · 🗺️ planned (see [Roadmap](Roadmap))
 
-### Last several builds (0.25.16 → 0.25.57)
+### Last several builds (0.25.16 → 0.26.0)
 
 | Build | What landed |
 |---|---|
+| **0.26.0** | **WDSP 2.2** with faster, steadier **PureSignal (PS 3.0)** (RAISE LEVEL, OVER-DRIVE, correction in numbers in Amp View); **DIV AUTO** on two-receiver radios; power curve and **Drive / Tune in watts**; **pulsed tune**; **SWR Sweep**; AGC gain slider, better Auto, AGC per band and mode; **KiwiSDR** inside Lyra; Send on air; Audio Scope; VOX and voice keyer on every radio; paddle on Protocol 2; Learn my voice; keyboard shortcuts; MIDI button lights; transmit drops if a TCI program freezes |
 | **0.25.57** | **Instant replay:** hear the last 15 seconds of receive audio again, up to a minute; **Save 2 min** keeps the last two minutes as a recording (from Lyra Glass by N9BC). **Recorder:** play recordings inside Lyra, optionally record your own TX audio, snapshots up to 120 a minute. **Power meter:** correct watts on ANAN-7000DLE / 8000DLE, Orion MkII, Anvelina-Pro3 and Red Pitaya; the meter follows **Calibrate this band** on every Protocol 2 radio; settings go up to 1500 W. **Fixes:** PureSignal Reset clears, TX Inhibit covers CW, CAT releases transmit when its program disconnects, and more. New features not tried on a Hermes Lite 2 yet. **v0.25.56** is the previous public build |
 | **0.25.56** | **Crash when changing the Rate fixed**: switching the sample rate could close Lyra without warning on any radio; rare, and present in earlier builds. **Finer detail as you zoom** on the receive panadapter and waterfall, down to about 6 Hz per point (main receiver; RX2 and the Lyra-to-Lyra laptop view are unchanged). **Mouse wheel in Settings** scrolls the page and no longer changes a setting under the pointer. **v0.25.55** is the previous public build |
 | **0.25.55** | **MIDI controllers built in** (Settings → MIDI): wheels, knobs, faders and buttons, Learn, live monitor, CTR2-Max layout and a Hercules DJControl Compact starter; unplugging a controller that has the radio keyed drops transmit (tested on both). **MON TX** works without a VAC and plays the finished transmit audio (or the mic with no delay). **RX Out / Mon Out**; the radio jack is about 10 dB louder on Protocol 2. **Save question on exit** for unsaved profile changes. **TCI:** transmit drops if the program that keyed it goes away. |
@@ -128,7 +133,7 @@ long return point.
 
 - ✅ Full WDSP receive chain — **USB / LSB / CW / AM / SAM / DSB / FM / DIGU / DIGL / SPEC**
 - ✅ Per-mode filters, AGC (Fast/Med/Slow/Long/Auto), **NR** (EMNR 1–4) **or**
-  **NNR** (WDSP 2.11 neural; Standard default, Premium optional, CW-trained models in CW modes, mask −10…−50 dB, default −40), exclusive
+  **NNR** (WDSP 2.2 neural; Standard default, Premium optional, CW-trained models in CW modes, mask −10…−50 dB, default −40), exclusive
   vs each other; noise blanker, **auto-notch (ANF)**, **LMS**, all-mode **squelch**
 - ✅ **8-band RX parametric EQ** (draggable curve)
 - ✅ **Captured-noise profile (NR-C)** — grab your band noise and subtract it

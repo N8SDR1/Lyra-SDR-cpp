@@ -25,4 +25,30 @@ inline bool autoAttNeedsStep(int fb, int attDb, int minDb, int maxDb) {
     return fb > 181 || (fb <= 128 && attDb > minDb);
 }
 
+// Voice: may the pad move after this calibration attempt? `flags` is the
+// engine's info[6]. An attempt the engine rejected measures a feedback level
+// that is no reason to LOWER the pad. Raising it when the feedback is far too
+// hot stays allowed: that is what cures the rejection. Older engines never
+// pass flags here (0) and keep their behaviour.
+inline bool voicePadNeedsStep(int fb, int flags, int attDb, int minDb,
+                              bool strict) {
+    if (fb > 181) return true;
+    if (strict && (fb <= 0 || flags != 0)) return false;
+    return fb <= 128 && attDb > minDb;
+}
+
+// Switch PureSignal off when the engine reports the amplifier as over-driven
+// on several calibrations in a row while the feedback itself is not too hot.
+class OverdriveStop {
+public:
+    static constexpr int kInARow = 3;
+    void reset() { n_ = 0; }
+    bool attempt(int fb, int flags) {
+        if (!(flags & 2) || fb > 181) { n_ = 0; return false; }
+        return ++n_ == kInARow;
+    }
+private:
+    int n_ = 0;
+};
+
 }  // namespace lyra::ps

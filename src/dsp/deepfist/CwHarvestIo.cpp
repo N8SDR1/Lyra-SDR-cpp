@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Brent Crier (N9BC) - part of Lyra (GPLv3+) per NOTICE.md
 
 #include "dsp/deepfist/CwHarvestIo.h"
+#include "dsp/deepfist/Utf8File.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +39,7 @@ bool writeWav16(const std::string& path, const std::vector<float>& mono,
     put16(h + 34, 16);                                  // bits/sample
     h[36]='d'; h[37]='a'; h[38]='t'; h[39]='a'; put32(h + 40, dataBytes);
 
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = fopenUtf8(path, "wb");
     if (!f) return false;
     bool ok = std::fwrite(h, 1, 44, f) == 44;
     for (size_t i = 0; ok && i < mono.size(); ++i) {
@@ -75,7 +76,7 @@ std::string jsonEscape(const std::string& s) {
 }
 
 bool writeTextFile(const std::string& path, const std::string& body) {
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = fopenUtf8(path, "wb");
     if (!f) return false;
     const bool ok = std::fwrite(body.data(), 1, body.size(), f) == body.size();
     return std::fclose(f) == 0 && ok;

@@ -6,7 +6,9 @@
 
 #pragma once
 
+#include "midi/BackgroundList.h"
 #include "midi/MidiEngine.h"
+#include "midi/MidiLights.h"
 
 #include <QObject>
 #include <QPointer>
@@ -70,7 +72,18 @@ public:
     explicit MidiController(const MidiTargets &t, QObject *parent = nullptr);
     ~MidiController() override;
 
-    static QStringList devices();
+    // Ask Windows for the controllers, in the background: the first question
+    // starts the Windows MIDI service, and that can take ten seconds or more.
+    // devicesFound() follows.
+    void scan();
+    bool scanned() const { return scanned_; }
+    const QStringList &found() const { return found_; }
+
+    // The radio side on its own, for other things that press Lyra's buttons
+    // (keyboard shortcuts).
+    static std::unique_ptr<MidiRig> makeRig(
+        const MidiTargets &t, std::function<void(const QString &)> notify,
+        const QString &who = QStringLiteral("a MIDI controller"));   // for the log
 
     bool    enabled() const { return enabled_; }
     QString device() const  { return device_; }
@@ -82,6 +95,11 @@ public:
     const QVector<Mapping> &mappings() const { return engine_->mappings(); }
     void setMappings(const QVector<Mapping> &m);   // applies and saves
 
+    // Light the buttons of functions that are on.  Off until asked for: not
+    // every controller wants messages back.
+    bool lights() const { return lightsOn_; }
+    void setLights(bool on);
+
     // The next message is reported through learned() and not acted on.
     void setLearning(bool on);
 
@@ -89,6 +107,7 @@ public:
     void shutdown();
 
 signals:
+    void devicesFound();                           // after scan(), when the list changed
     void changed();                                // device or status changed
     void message(const QString &text);             // live monitor line
     void learned(const QString &type, int channel, int number, int value);
@@ -101,21 +120,33 @@ private:
     // Queued here from the Windows MIDI thread.
     Q_INVOKABLE void onMidiData(quint32 session, quint32 data);
     Q_INVOKABLE void onMidiClosed(quint32 session);
-    void openDevice();
-    void closeDevice();
+    static QStringList queryDevices();             // may block, see scan()
+    void onScan(const QStringList &list, qint64 ms);
+    void openDevice();                             // only right after a scan
+    void closeDevice(bool lost = false);
     void deviceLost();
-    void poll();
     void onShort(quint32 msg);
     void setStatus(const QString &s);
+    void openLights();
+    void closeLights(bool gone = false);
+    void updateLights();
+    bool sendLight(const QString &kind, int ch, int num, int val);
 
     MidiTargets                 t_;
-    std::unique_ptr<Rig>        rig_;
+    std::unique_ptr<MidiRig>    rig_;
     std::unique_ptr<MidiEngine> engine_;
     QTimer                     *poll_ = nullptr;
+    std::unique_ptr<BackgroundList> search_;
+    QStringList                 found_;
+    bool                        scanned_ = false;
     void                       *handle_ = nullptr;   // HMIDIIN
     std::vector<std::unique_ptr<CallbackCtx>> ctx_;
     quint32                     session_ = 0;        // drops late messages
     bool                        enabled_ = false;
+    MidiLights                  lights_;
+    QTimer                     *lightTimer_ = nullptr;
+    void                       *out_ = nullptr;      // HMIDIOUT
+    bool                        lightsOn_ = false;
     bool                        learning_ = false;
     QString                     device_;
     QString                     status_;

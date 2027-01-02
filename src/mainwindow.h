@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <vector>
 #include <QHash>
 #include <QImage>
 #include <QMainWindow>
@@ -35,6 +36,7 @@ class QSystemTrayIcon;
 namespace lyra::wx { class WxService; }
 namespace lyra::qrv { class QrvClient; }
 namespace lyra::midi { class MidiController; }
+namespace lyra::keys { class KeyShortcuts; }
 namespace lyra::solar { class SolarService; }
 namespace lyra::wire { class P2RxBridge; }
 namespace lyra::hardware { class ActiveFrontEndModel; }
@@ -42,6 +44,8 @@ namespace lyra::profile { class ProfileManager; class CompanionLauncher; }
 namespace lyra::cat { class SerialPtt; class SerialCwKey; class CatServer; }
 namespace lyra::tx { class ClipBank; class VoiceKeyer; }
 namespace lyra::recorder { class RecorderEngine; class SessionConverter; }
+namespace lyra::kiwi { struct Tune; }
+namespace lyra { struct WebReceiver; }
 namespace lyra::ui {
 
 class ProfileUi;
@@ -54,17 +58,21 @@ class TunerMemory;
 
 class Prefs;
 class SettingsDialog;
+class PowerCurveBox;
 class Help;
 class HelpHint;
 class HelpCard;
 class HelpDialog;
 class LogDialog;
 class PlayerDialog;
+class KiwiDialog;
 class Bands;
 class BandPlan;
 class StatusBus;
 class TimeSync;
 class BandMemory;
+class AgcMemory;
+class DriveWatts;
 class GenSlots;
 class XvtrSlots;
 class TimeStations;
@@ -81,6 +89,9 @@ class UpdateChecker;
 class WxIndicator;
 class NcdxfFollow;
 class DockDragController;
+class AudioScopePanel;
+class ChipMenu;
+class SwrSweepPanel;
 class PanelRack;
 
 class MainWindow : public QMainWindow {
@@ -338,10 +349,15 @@ private:
     void importSettings();
     void restoreBackup(const QString &path);
     void relaunch();
+    QString whyNoTestCarrier() const;   // SWR sweep, power curve; empty = may transmit
+    void setUpPowerCurve(PowerCurveBox *box);
+    std::vector<double> driveWattsNow() const;
+    void setUpDriveWatts();
     void ensureSettingsDialog();   // construct settingsDlg_ if needed (lazy tabs; no startup warmup)
     void openSettings();
     void showQrvPanel();
     void saveReplay();        // last two minutes of receive audio -> a recording
+    void updateReplayChips(); // greyed out while stopped or switched off
     void togglePanel(const QString &name);   // same as its top-row button
     void tuneQrvSpot(qint64 hz, const QString &mode);
     // Per-panel "?" badge targets (driven by the Help bridge).
@@ -376,11 +392,16 @@ private:
     lyra::recorder::RecorderEngine *recorder_ = nullptr;
     PlayerDialog *playerDlg_ = nullptr;                       // recording player
     void openPlayer(const QString &dir);
+    KiwiDialog *kiwiDlg_ = nullptr;                           // web receiver
+    void openKiwi(const lyra::WebReceiver &r);
+    void openWebPage(const lyra::WebReceiver &r);
+    lyra::kiwi::Tune webTune() const;
     lyra::recorder::SessionConverter *converter_ = nullptr;   // #201 offline MP4
     QToolButton                    *recChip_  = nullptr;
     QAction                        *replayAct_     = nullptr;  // Replay chip
     QAction                        *replaySaveAct_ = nullptr;  // Save 2 min chip
     QAction                        *replayStopAct_ = nullptr;  // shown while it plays
+    bool                            replayRunning_ = false;    // a radio is running
     QObject *wdsp_       = nullptr;
     QObject *wdspEngine_ = nullptr;
     Prefs   *prefs_      = nullptr;
@@ -420,7 +441,6 @@ private:
     void setLayoutUseFactory(bool on);
     QAction                    *startStopAction_ = nullptr;   // header Start/Stop
     QToolButton                *startStopBtn_ = nullptr;      // its backing button (green/red)
-    QToolButton                *freqCalBtn_ = nullptr;        // hidden while this Lyra is the desk
     bool                        deskMenuShown_ = false;       // Rig menu rebuilt on role change
     bool                        deskCwLatched_ = false;        // host is holding a desk CW edge
     QLabel                     *connStatus_ = nullptr;        // header conn status
@@ -459,6 +479,8 @@ private:
     // Closing a rack HIDES it (its members go with it — nothing spills onto the
     // screen); the rack chip re-summons it.  Individual mode is byte-identical
     // to the classic chip-per-panel behaviour.
+    ChipMenu    *audioMenu_        = nullptr;   // null while DSP is grouped
+    ChipMenu    *toolsMenu_        = nullptr;
     PanelRack   *dspRack_          = nullptr;
     PanelRack   *optionsRack_      = nullptr;
     QToolButton *dspRackChip_      = nullptr;   // header chip toggling the DSP rack
@@ -480,6 +502,8 @@ private:
     StatusBus                  *statusBus_ = nullptr; // transient status messages (QML+C++)
     int                         lastBandState_ = -1;  // -1 unknown / 0 out-of-band / 1 in-band
     TimeSync                   *timeSync_ = nullptr;  // NTP clock-drift check
+    DriveWatts                 *driveWatts_ = nullptr; // Drive / Tune sliders in watts (optional)
+    AgcMemory                  *agcMemory_ = nullptr; // AGC per band + mode (optional)
     BandMemory                 *bandMemory_ = nullptr;// per-band mode/dB-range memory
     GenSlots                   *gen_ = nullptr;       // GEN1/2/3 general-coverage slots
     XvtrSlots                  *xvtr_ = nullptr;      // Band-dock transverter slots
@@ -491,6 +515,7 @@ private:
     DxClusterFeeder            *dxCluster_ = nullptr; // DX-cluster telnet spot source
     TciServer                  *tci_   = nullptr;     // TCI server (logger/cluster)
     lyra::midi::MidiController *midi_  = nullptr;     // MIDI control surface
+    lyra::keys::KeyShortcuts   *keys_  = nullptr;     // operator's own keys
     DeskLink                   *desk_  = nullptr;     // Lyra-to-Lyra control link
     bool                        deskUndoFilters_ = false;
     bool                        deskUndoTuneDrive_ = false;

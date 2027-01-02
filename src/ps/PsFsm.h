@@ -3,6 +3,10 @@
 
 #pragma once
 
+#include "PsCorrNumbers.h"
+#include "ps/PsAutoAtt.h"
+#include "ps/PsTuning.h"
+
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -59,6 +63,14 @@ public:
     static void setHoldThreshold(double frac);
     static double holdThreshold();
 
+    // Timing settings, saved in ps/moxWait, ps/calWait, ps/ampDelayNs. While
+    // PureSignal is on, a change reaches the engine within about 0.1 s.
+    static void setTuning(PsTuning t);
+    static PsTuning tuning();
+    // Delay the engine really uses, in ns (it works in 20 ns steps); NaN
+    // until it has been set once.
+    static double appliedDelayNs();
+
     // Over-drive warning: the PS 3.0 engine flags info[6] bit 1 when it
     // gives up because the corrected signal can no longer reach the top
     // of the drive range. Shown for a few seconds after each flag.
@@ -66,6 +78,9 @@ public:
     static void setOverdriveWarningEnabled(bool on);
     static bool overdriveWarningEnabled();
     bool overdriven() const;
+    // PS 3.0 engine: calibration cannot finish because the audio never quite
+    // reaches the top of the drive range (info[6] bit 2), for about 2 s.
+    bool levelLow() const { return levelLowTicks_ >= kLevelLowTicks; }
     int  fsmState() const { return fsmState_; }
     bool correcting() const { return correcting_; }
     int  calCount() const { return calCount_; }
@@ -79,14 +94,21 @@ public:
     const QVariantList &ampMagY() const { return ampMagY_; }
     const QVariantList &ampCorrX() const { return ampCorrX_; }
     const QVariantList &ampCorrY() const { return ampCorrY_; }
+    // Correction in numbers, from the last curve: gain in dB and phase in
+    // degrees at 25 % and 50 % drive against full drive, then the amplifier's
+    // compression in dB (NaN = not measured). Empty until there is a curve.
+    QVariantList corrNumbers() const;
     QVariantList info() const;
 
 signals:
     void telemetryChanged();
+    // Over-driven on several calibrations in a row: switch PureSignal off.
+    void overdriveStop();
 
 private:
     void onTick();
     void pushArm();
+    void pushTuning();
     void pushDisarm();
     void pollAmpPlot();
     void resumeAfterReset();
@@ -131,12 +153,17 @@ private:
     int  moxTicks_ = 0;          // ticks since MOX on (key-up junk guard)
     bool liveFbFresh_ = false;   // a new live sample arrived this tick
     int  liveOutCount_ = 0;      // consecutive fresh out-of-window readings
-    // Correction summary from GetPSDisp (diagnostic log only).
+    // Correction summary from GetPSDisp (log and Amp View).
     bool   corrValid_ = false;
     double corrGainLow_ = 0.0, corrGainMid_ = 0.0, corrGainTop_ = 0.0;
     double corrPhLow_ = 0.0, corrPhMid_ = 0.0, corrPhsRef_ = 0.0;
+    double corrPhTop_ = 0.0;
     double ampCompDb_ = 0.0;
+    bool   ampCompValid_ = false;
+    PsCorrNumbers corrShown_;        // what Amp View shows
+    void forgetCorrNumbers();
     int  tickNo_ = 0;
+    PsTuning pushedTuning_;
     // Diagnostic-log state.
     int  diagTicks_ = 0;
     int  diagEngineResets_ = 0;
@@ -158,7 +185,11 @@ private:
     bool waitingNewCal_ = false;
     int  info_[16] = {};
     std::atomic<bool> twoTone_{false};
-    int  prevInfo5_ = -1;        // engine calibration-attempt counter
+    static constexpr int kLevelLowTicks = 20;
+    int  levelLowTicks_ = 0;
+    int  engineFlags_ = 0;       // info[6] of this tick
+    OverdriveStop overdriveStop_;
+    int  prevTries_ = -1;        // engine calibration-attempt counter
     bool calAttempt_ = false;    // counter advanced this tick
     int  ddc0Dbfs_ = -999;
     int  ddc1Dbfs_ = -999;

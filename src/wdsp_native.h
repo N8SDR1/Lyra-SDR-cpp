@@ -223,6 +223,19 @@ using fn_SetEXTDIVNr_t        = void (*)(int id, int nr);
 using fn_SetEXTDIVOutput_t    = void (*)(int id, int output);
 using fn_SetEXTDIVRotate_t    = void (*)(int id, int nr,
                                         double *Irotate, double *Qrotate);
+// Adaptive null (WDSP 2.2+, optional).  Finds the diversity weights by
+// itself; SetEXTDIVAutoNull ties it to a combiner.  Filter edges and shift
+// are the same signed Hz as RXASetPassband / SetRXAShiftFreq, with the shift
+// added to both edges (the nuller sees the IQ before the shift).
+using fn_SetEXTDIVAutoNull_t   = void (*)(int id, int anull_id);
+using fn_create_anullEXT_t     = void (*)(int id, int run, int nr, int ref,
+                                          int rate);
+using fn_anullId_t             = void (*)(int id);
+using fn_anullInt_t            = void (*)(int id, int v);
+using fn_SetEXTANULLPassband_t = void (*)(int id, double lo, double hi);
+using fn_SetEXTANULLShift_t    = void (*)(int id, double fshift);
+using fn_GetEXTANULLWeights_t  = void (*)(int id, double *Iw, double *Qw);
+using fn_GetEXTANULLInfo_t     = void (*)(int id, double *info);
 // APF — CW audio peaking filter (a single in-chain biquad).  Centre on
 // the CW pitch, narrow bandwidth, peak gain (dB→linear at the call site).
 // Mode-gated to CWU/CWL by the engine.
@@ -499,6 +512,21 @@ struct WdspApi {
     fn_SetEXTDIVNr_t         SetEXTDIVNr         = nullptr;
     fn_SetEXTDIVOutput_t     SetEXTDIVOutput     = nullptr;
     fn_SetEXTDIVRotate_t     SetEXTDIVRotate     = nullptr;
+    // Adaptive null: all or nothing, null on a DLL older than 2.2.
+    fn_SetEXTDIVAutoNull_t   SetEXTDIVAutoNull   = nullptr;
+    fn_create_anullEXT_t     create_anullEXT     = nullptr;
+    fn_anullId_t             destroy_anullEXT    = nullptr;
+    fn_anullId_t             flush_anullEXT      = nullptr;
+    fn_anullId_t             SetEXTANULLAcquire  = nullptr;
+    fn_anullInt_t            SetEXTANULLRun      = nullptr;
+    fn_anullInt_t            SetEXTANULLMode     = nullptr;
+    fn_anullInt_t            SetEXTANULLHold     = nullptr;
+    fn_anullInt_t            SetEXTANULLSamplerate = nullptr;
+    fn_anullInt_t            SetEXTANULLNNRModel = nullptr;
+    fn_SetEXTANULLPassband_t SetEXTANULLPassband = nullptr;
+    fn_SetEXTANULLShift_t    SetEXTANULLShift    = nullptr;
+    fn_GetEXTANULLWeights_t  GetEXTANULLWeights  = nullptr;
+    fn_GetEXTANULLInfo_t     GetEXTANULLInfo     = nullptr;
     fn_SetRXABiQuadRun_t       SetRXABiQuadRun       = nullptr;
     fn_SetRXABiQuadFreq_t      SetRXABiQuadFreq      = nullptr;
     fn_SetRXABiQuadBandwidth_t SetRXABiQuadBandwidth = nullptr;

@@ -13,7 +13,7 @@ Rectangle {
     border.color: "#2a4a5a"
 
     readonly property int lyraMinWidth:  420
-    readonly property int lyraMinHeight: 280
+    readonly property int lyraMinHeight: 300
 
     readonly property color cText:  "#cdd9e5"
     readonly property color cMuted: "#8a9aac"
@@ -155,6 +155,51 @@ Rectangle {
                 font.pixelSize: 11
                 font.family: "Consolas"
             }
+        }
+
+        // The correction in numbers.
+        Flow {
+            id: corrRow
+            readonly property var n: Stream.psCorrNumbers
+            readonly property bool have: n !== undefined && n.length >= 5
+            readonly property color tint: have && root.txNow && Stream.psCorrecting
+                                          ? root.cText : root.cMuted
+            function signed(v) {
+                var r = Math.round(Number(v) * 10) / 10
+                return (r > 0 ? "+" : "") + r.toFixed(1)
+            }
+            visible: !DeskLink.deskSide
+            Layout.fillWidth: true
+            spacing: 14
+            Label {
+                text: !corrRow.have
+                    ? qsTr("Correction: no curve yet")
+                    : qsTr("Correction 25 %: %1 dB %2°")
+                          .arg(corrRow.signed(corrRow.n[0]))
+                          .arg(corrRow.signed(corrRow.n[2]))
+                color: corrRow.tint
+                font.pixelSize: 12
+            }
+            Label {
+                visible: corrRow.have
+                text: corrRow.have
+                    ? qsTr("50 %: %1 dB %2°")
+                          .arg(corrRow.signed(corrRow.n[1]))
+                          .arg(corrRow.signed(corrRow.n[3])) : ""
+                color: corrRow.tint
+                font.pixelSize: 12
+            }
+            Label {
+                visible: corrRow.have && !isNaN(corrRow.n[4])
+                text: visible ? qsTr("Amp compression: %1 dB")
+                                    .arg(corrRow.signed(corrRow.n[4])) : ""
+                color: corrRow.tint
+                font.pixelSize: 12
+            }
+            HoverHandler { id: corrHov }
+            ToolTip.text: qsTr("How much PureSignal changes gain and phase at 25 % and 50 % drive, compared with full drive. Amp compression: how much more drive the amplifier needs at the top than in the middle. Below zero means its gain rises at the top.")
+            ToolTip.delay: 800
+            ToolTip.visible: corrHov.hovered && Prefs.tooltipsEnabled
         }
 
         Canvas {

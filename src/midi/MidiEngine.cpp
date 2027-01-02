@@ -62,6 +62,12 @@ QVector<Action> buildActions() {
     add("rx1_volume", "RX1 volume", K, -60, 0);
     add("rx2_volume", "RX2 volume", K, -60, 0);
     add("monitor_volume", "TX monitor volume", K, -60, 0);
+    add("rx1_louder", "RX1 volume up", B, 0, 0, "dB per press (blank = 3)");
+    add("rx1_quieter", "RX1 volume down", B, 0, 0, "dB per press (blank = 3)");
+    add("rx2_louder", "RX2 volume up", B, 0, 0, "dB per press (blank = 3)");
+    add("rx2_quieter", "RX2 volume down", B, 0, 0, "dB per press (blank = 3)");
+    add("mon_louder", "TX monitor volume up", B, 0, 0, "dB per press (blank = 3)");
+    add("mon_quieter", "TX monitor volume down", B, 0, 0, "dB per press (blank = 3)");
     add("rx_balance", "Balance left / right", K, 40, -40, "", "rx_balance:0,0,");
     add("mute", "Mute RX1", B, 0, 0, "", "mute:");
     add("rx1_mute", "Mute RX1 (same as Mute)", B, 0, 0, "", "rx_mute:0,");
@@ -134,6 +140,8 @@ QVector<Action> buildActions() {
     add("panel_txcombinator", "Panel: TX Combinator", B, 0, 0, "", "lyra_panel:txcombinator;");
     add("panel_txplate", "Panel: TX Plating", B, 0, 0, "", "lyra_panel:txplate;");
     add("panel_rxeq", "Panel: RX EQ", B, 0, 0, "", "lyra_panel:rxeq;");
+    add("panel_swrsweep", "Panel: SWR Sweep", B, 0, 0, "", "lyra_panel:swrsweep;");
+    add("panel_audioscope", "Panel: Audio Scope", B, 0, 0, "", "lyra_panel:audioscope;");
     // Display
     add("zoom", "Panadapter zoom (knob)", K, 1, 16, "", "lyra_zoom:");
     add("zoom_encoder", "Panadapter zoom (wheel)", W, 1, 16,
@@ -457,6 +465,17 @@ void MidiEngine::run(const Mapping &m, int value, bool pressed) {
     if (a == QLatin1String("wf_id") || a == QLatin1String("cw_macro")
         || a == QLatin1String("voice_clip") || a == QLatin1String("message_stop")) {
         runMessage(a, arg);
+        return;
+    }
+    if (a.endsWith(QLatin1String("_louder")) || a.endsWith(QLatin1String("_quieter"))) {
+        const QString which = a.section(QLatin1Char('_'), 0, 0);
+        const double pos = rig_->level(which);
+        if (pos < 0) return;
+        double db = arg.toDouble();
+        if (!(db > 0)) db = 3.0;
+        if (a.endsWith(QLatin1String("_quieter"))) db = -db;
+        // The slider covers -60..0 dB.
+        rig_->setLevel(which, std::clamp(pos + db / 60.0, 0.0, 1.0));
         return;
     }
     if (a == QLatin1String("toggle")) {

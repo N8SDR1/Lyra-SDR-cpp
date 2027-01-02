@@ -3,6 +3,9 @@
 #include "settingsdialog.h"
 
 #include "desk_link.h"
+#include "agcmemory.h"
+#include "phrotlearnbox.h"
+#include "powercurvebox.h"
 #include "eqmodel.h"
 #include "speechmodel.h"
 #include "combinatormodel.h"
@@ -31,8 +34,10 @@
 #include "qrv/QrvClient.h"
 #include "midi/MidiController.h"
 #include "midi/MidiPage.h"
+#include "keys/KeysPage.h"
 
 #include "appsstore.h"
+#include "webreceivers.h"
 #include "backup.h"
 #include "rig/RigScope.h"       // multi-rig Stage 3 — per-rig key routing (cal/)
 #include "rig/RigRegistry.h"    // multi-rig — discovery→rig auto-create/remove
@@ -140,6 +145,9 @@
 #include <QWidget>
 #include <QSettings>
 #include <QMap>
+
+#include "testcopy.h"
+#include "wire/wdspcalls.h"
 
 #include <algorithm>
 #include <utility>
@@ -314,10 +322,11 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
                                DeskLink *desk,
                                lyra::qrv::QrvClient *qrv,
                                lyra::midi::MidiController *midi,
+                               lyra::keys::KeyShortcuts *keys,
                                QWidget *parent)
     : QDialog(parent), prefs_(prefs), stream_(stream),
       discovery_(discovery), p2_(p2), bcd_(bcd), engine_(engine), wx_(wx),
-      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), midi_(midi), spots_(spots),
+      memory_(memory), eibi_(eibi), tci_(tci), desk_(desk), qrv_(qrv), midi_(midi), keys_(keys), spots_(spots),
       spotHole_(spotHole), dxCluster_(dxCluster),
       meter_(meter), tuner_(tuner), voiceKeyer_(voiceKeyer),
       recorder_(recorder), converter_(converter),
@@ -408,6 +417,13 @@ SettingsDialog::SettingsDialog(Prefs *prefs, lyra::ipc::HL2Stream *stream,
     if (midi_) {
         addLazyTab(tr("MIDI"), [this]() -> QWidget * {
             return new lyra::midi::MidiPage(midi_, this);
+        });
+    }
+    if (keys_) {
+        addLazyTab(tr("Keyboard"), [this]() -> QWidget * {
+            return new lyra::keys::KeysPage(keys_, [this] {
+                return prefs_ && prefs_->spaceBarPttEnabled();
+            }, this);
         });
     }
     addLazyTab(tr("Apps"), [this]() { return buildAppsTab(); });
@@ -546,22 +562,26 @@ QWidget *SettingsDialog::buildAudioTab() {
 
     // What the TX monitor listens to.
     auto *monSrc = new QComboBox(page);
-    monSrc->addItem(tr("Transmitted audio (short delay)"), true);
-    monSrc->addItem(tr("Mic after the DSP rack (no delay)"), false);
+    using MonSource = lyra::dsp::WdspEngine::MonSource;
+    monSrc->addItem(tr("Transmitted audio (short delay)"), int(MonSource::Finished));
+    monSrc->addItem(tr("Quick: mic with TX filter (no delay)"), int(MonSource::Quick));
+    monSrc->addItem(tr("Mic after the DSP rack (no delay)"), int(MonSource::Mic));
     monSrc->setToolTip(tr(
         "Transmitted audio is what Lyra sends to the radio: after mic gain, "
         "leveler, TX filter and ALC.  You hear yourself about a tenth of a "
-        "second late.  Mic after the DSP rack has no such delay but leaves "
-        "those stages out, so it is quieter.\n\nTransmitted audio works on "
-        "SSB and digital; other modes use the mic."));
+        "second late.\n\nQuick has no such delay.  It is the mic after the DSP "
+        "rack, with your mic gain and TX filter width added, but no leveler "
+        "or ALC.\n\nMic after the DSP rack leaves all of those out.\n\n"
+        "Transmitted audio works on SSB and digital; other modes use the "
+        "mic."));
     auto loadSrc = [this, monSrc]() {
         if (!engine_) return;
         QSignalBlocker b(monSrc);
-        monSrc->setCurrentIndex(monSrc->findData(engine_->monitorFinished()));
+        monSrc->setCurrentIndex(monSrc->findData(int(engine_->monitorSource())));
     };
     loadSrc();
     connect(monSrc, &QComboBox::activated, engine_, [this, monSrc](int idx) {
-        engine_->setMonitorFinished(monSrc->itemData(idx).toBool());
+        engine_->setMonitorSource(MonSource(monSrc->itemData(idx).toInt()));
     });
     connect(engine_, &lyra::dsp::WdspEngine::audioDeviceChanged, monSrc, loadSrc);
     form->addRow(tr("TX monitor hears"), monSrc);
@@ -2185,6 +2205,17 @@ QWidget *SettingsDialog::buildNetworkTab() {
     form->addRow(tr("Rate limit:"), rate);
     connect(rate, QOverload<int>::of(&QSpinBox::valueChanged), tci_,
             [this](int ms) { tci_->setRateLimitMs(ms); });
+
+    auto *frozen = new QSpinBox(grp);
+    frozen->setRange(lyra::tci::TciKeyWatch::kMinS, lyra::tci::TciKeyWatch::kMaxS);
+    frozen->setSuffix(tr(" s"));
+    frozen->setValue(tci_->frozenLimitS());
+    frozen->setToolTip(tr("If a program puts Lyra in transmit and then freezes, "
+                          "Lyra stops transmitting after this many seconds "
+                          "without an answer from it."));
+    form->addRow(tr("Drop TX if the program freezes:"), frozen);
+    connect(frozen, QOverload<int>::of(&QSpinBox::valueChanged), tci_,
+            [this](int s) { tci_->setFrozenLimitS(s); });
 
     auto *initial = new QCheckBox(tr("Send full state to clients on connect"), grp);
     initial->setChecked(tci_->sendInitialState());
@@ -5525,6 +5556,96 @@ QWidget *SettingsDialog::buildHardwareTab() {
             psCol->addWidget(psFbRow);
             psCol->addWidget(psHoldRow);
             psCol->addWidget(psOver);
+            // Advanced timing. The defaults suit nearly every station.
+            {
+                using lyra::ps::PsFsm;
+                using lyra::ps::PsTuning;
+                auto *adv = new QWidget(psRow);
+                auto *al = new QHBoxLayout(adv);
+                al->setContentsMargins(0, 0, 0, 0);
+                al->addWidget(new QLabel(tr("PureSignal timing:"), adv));
+                auto spin = [adv, al](const QString &name, double lo, double hi,
+                                      const QString &tip) {
+                    auto *l = new QLabel(name, adv);
+                    l->setToolTip(tip);
+                    auto *s = new QDoubleSpinBox(adv);
+                    s->setRange(lo, hi);
+                    s->setDecimals(1);
+                    s->setSingleStep(0.1);
+                    s->setSuffix(QStringLiteral(" s"));
+                    s->setKeyboardTracking(false);
+                    s->setToolTip(tip);
+                    al->addWidget(l);
+                    al->addWidget(s);
+                    return s;
+                };
+                auto *mw = spin(tr("MOX wait"), lyra::ps::kPsMoxWaitMin,
+                                lyra::ps::kPsMoxWaitMax,
+                                tr("How long PureSignal waits after key-down "
+                                   "before it measures. Raise it if your "
+                                   "amplifier is slow to switch. "
+                                   "Default 0.2 s."));
+                auto *cw = spin(tr("CAL wait"), 0.0, lyra::ps::kPsCalWaitMax,
+                                tr("The pause between calibrations. 0 "
+                                   "follows changes fastest. Default 0 s."));
+                const QString dTip = tr(
+                    "Lines up the transmitted signal with the feedback. It "
+                    "depends on the amplifier, the sampler and the cables. "
+                    "Positive delays the transmitted side, negative the "
+                    "feedback. Change it in small steps during a two-tone "
+                    "and keep what gives the cleanest signal. "
+                    "Default 150 ns.");
+                auto *dl = new QLabel(tr("Amp delay"), adv);
+                dl->setToolTip(dTip);
+                auto *ds = new QSpinBox(adv);
+                ds->setRange(-lyra::ps::kPsDelayMaxNs, lyra::ps::kPsDelayMaxNs);
+                ds->setSingleStep(lyra::ps::kPsDelayStepNs);
+                ds->setSuffix(QStringLiteral(" ns"));
+                ds->setKeyboardTracking(false);
+                ds->setToolTip(dTip);
+                auto *used = new QLabel(adv);
+                used->setToolTip(tr("The delay the engine really uses. It "
+                                    "works in steps of 20 ns."));
+                auto *def = new QPushButton(tr("Default"), adv);
+                def->setAutoDefault(false);
+                al->addWidget(dl);
+                al->addWidget(ds);
+                al->addWidget(used);
+                al->addWidget(def);
+                al->addStretch(1);
+                auto show = [mw, cw, ds](const PsTuning &t) {
+                    const QSignalBlocker a(mw), b(cw), c(ds);
+                    mw->setValue(t.moxWaitS);
+                    cw->setValue(t.calWaitS);
+                    ds->setValue(t.ampDelayNs);
+                };
+                show(PsFsm::tuning());
+                auto save = [mw, cw, ds]() {
+                    PsTuning t;
+                    t.moxWaitS = mw->value();
+                    t.calWaitS = cw->value();
+                    t.ampDelayNs = ds->value();
+                    PsFsm::setTuning(t);
+                };
+                connect(mw, qOverload<double>(&QDoubleSpinBox::valueChanged), adv, save);
+                connect(cw, qOverload<double>(&QDoubleSpinBox::valueChanged), adv, save);
+                connect(ds, qOverload<int>(&QSpinBox::valueChanged), adv, save);
+                connect(def, &QPushButton::clicked, adv, [show]() {
+                    PsFsm::setTuning(PsTuning{});
+                    show(PsTuning{});
+                });
+                auto showUsed = [used]() {
+                    const double ns = PsFsm::appliedDelayNs();
+                    used->setText(std::isfinite(ns)
+                                      ? tr("(using %1)").arg(std::lround(ns))
+                                      : QString());
+                };
+                showUsed();
+                auto *tick = new QTimer(adv);
+                connect(tick, &QTimer::timeout, adv, showUsed);
+                tick->start(500);
+                psCol->addWidget(adv);
+            }
             psCol->addWidget(psLog);
             g->addWidget(psRow, 8, 0, 1, 2);
         }
@@ -7848,9 +7969,9 @@ QWidget *SettingsDialog::buildCwTab() {
         auto *st = new QCheckBox(tr("Sidetone  (radio hardware)"), grp);
         st->setChecked(stream_->cwSidetoneOn());
         st->setToolTip(tr(
-            "Enable the HL2's FPGA-generated CW sidetone on the phones "
-            "jack while keying — no host audio path needed; the tone is "
-            "made in the radio at the CW pitch above."));
+            "The radio makes this tone itself, at the CW pitch above, so it "
+            "has no delay.  You hear it in the radio's own headphone jack, "
+            "not on PC speakers."));
         form->addRow(st);
 
         auto *stl = new QSpinBox(grp);
@@ -7863,6 +7984,12 @@ QWidget *SettingsDialog::buildCwTab() {
         connect(stream_, &lyra::ipc::HL2Stream::cwSidetoneLevelChanged, stl,
                 [stl](int v) { if (stl->value()!=v) stl->setValue(v); });
         form->addRow(tr("Sidetone level:"), stl);
+        auto *stNote = new QLabel(tr(
+            "The tone comes out of the radio's own headphone jack. It does "
+            "not play on PC speakers."), grp);
+        stNote->setWordWrap(true);
+        stNote->setStyleSheet("color: palette(mid);");
+        form->addRow(QString(), stNote);
 
         connect(st, &QCheckBox::toggled, grp, [this, stl](bool on) {
             stream_->setCwSidetoneOn(on);
@@ -7881,7 +8008,7 @@ QWidget *SettingsDialog::buildCwTab() {
     {
         auto *note = new QLabel(
             tr("<b>External keyer / Winkeyer (paddle):</b> connect its KEY "
-               "output to the HL2 <b>KEY jack</b> and turn <b>Iambic OFF</b> "
+               "output to the radio's <b>KEY jack</b> and turn <b>Iambic OFF</b> "
                "above — the keyer does its own timing, so the radio passes the "
                "key straight through (Iambic ON would re-key it as a paddle).  "
                "A Winkeyer's USB/COM port is for its own config app (WK3tools, "
@@ -7904,7 +8031,7 @@ QWidget *SettingsDialog::buildCwTab() {
         en->setToolTip(tr(
             "A straight key, bug, or external keyer's KEY output wired to a "
             "COM port's CTS or DSR pin keys Lyra's CW (the host keys via CWX).  "
-            "CW mode only.  For the tightest timing on a paddle, prefer the HL2 "
+            "CW mode only.  For the tightest timing on a paddle, prefer the radio's "
             "KEY jack above — a host-polled serial line adds a little jitter."));
         form->addRow(en);
 
@@ -8438,10 +8565,22 @@ QWidget *SettingsDialog::buildPaGainTab() {
                                      "calibrate."));
                 return;
             }
+            // Guard — pulses read an average, far below the peak.
+            if (stream_->pulsingTune()) {
+                mcResult->setText(tr("Tune is sending pulses, which read low. "
+                                     "Set it to Steady carrier to calibrate."));
+                return;
+            }
             const bool   keyed = stream_->moxActive() || stream_->cwKeyingActive();
             const double raw   = keyed ? stream_->fwdPowerW()
                                        : stream_->capturedRawWForBand(b);
             if (std::isnan(raw) || raw < 0.25) {
+                if (stream_->tunePulse()) {
+                    mcResult->setText(tr("Tune is set to Pulses, which cannot "
+                                         "be used to calibrate.  Set it to "
+                                         "Steady carrier first."));
+                    return;
+                }
                 mcResult->setText(tr("No reading yet — TUN this band at full "
                                      "drive first, then Calibrate."));
                 return;
@@ -8605,6 +8744,23 @@ QWidget *SettingsDialog::buildPaGainTab() {
         connect(mcTimer, &QTimer::timeout, page, mcRefresh);
         mcTimer->start();
         connect(page, &QObject::destroyed, [trimLabels]() { delete trimLabels; });
+    }
+
+    if (stream_) {
+        auto *pcGrp = new QGroupBox(tr("Power curve (per band)"), page);
+        auto *pcBox = new QVBoxLayout(pcGrp);
+        auto *pcText = new QLabel(
+            tr("Measures how many watts each Drive setting makes on the band you "
+               "are on.  It only measures: your Drive and Tune settings stay as "
+               "they are.  Calibrate the PWR meter for the band first.  Use a "
+               "dummy load, with the amplifier out of line."), pcGrp);
+        pcText->setWordWrap(true);
+        pcText->setProperty("paDir", true);
+        pcBox->addWidget(pcText);
+        auto *curve = new PowerCurveBox(pcGrp);
+        if (powerCurveSetup_) powerCurveSetup_(curve);
+        pcBox->addWidget(curve);
+        root->addWidget(pcGrp);
     }
 
     root->addStretch(1);
@@ -8930,6 +9086,81 @@ QWidget *SettingsDialog::buildTxTab() {
                 tuneSpin->setMaximum(cap);
                 fixedSpin->setMaximum(cap);
             });
+        }
+
+        // Steady carrier or pulses.
+        if (stream_) {
+            using lyra::tx::TunePulse;
+            auto *kind = new QComboBox(grp);
+            kind->addItem(tr("Steady carrier"));
+            kind->addItem(tr("Pulses"));
+            kind->setToolTip(tr(
+                "Pulses let you load an amplifier at full peak power while "
+                "its tube and power supply see much less on average.  Use a "
+                "peak-reading wattmeter: Lyra's own meter reads low on "
+                "pulses.  An automatic tuner may need the steady carrier.\n\n"
+                "Changes count from the next press of Tune."));
+            auto *rate = new QSpinBox(grp);
+            rate->setRange(TunePulse::kMinRate, TunePulse::kMaxRate);
+            rate->setSuffix(tr(" per second"));
+            auto *duty = new QSpinBox(grp);
+            duty->setSuffix(tr(" %"));
+            duty->setToolTip(tr("How much of the time the carrier is at full "
+                                "power.  The ramps come on top."));
+            auto *ramp = new QSpinBox(grp);
+            ramp->setSuffix(tr(" ms"));
+            ramp->setToolTip(tr("How long each pulse takes to rise, and to "
+                                "fall.  Longer is softer: fewer clicks beside "
+                                "your frequency."));
+            auto *info = new QLabel(grp);
+            info->setWordWrap(true);
+            form->addRow(tr("Tune button sends:"), kind);
+            form->addRow(tr("Pulses:"), rate);
+            form->addRow(tr("On time:"), duty);
+            form->addRow(tr("Ramp:"), ramp);
+            form->addRow(info);
+
+            auto show = [this, kind, rate, duty, ramp, info] {
+                const TunePulse p = stream_->tunePulseSettings();
+                const QSignalBlocker b1(kind), b2(rate), b3(duty), b4(ramp);
+                kind->setCurrentIndex(p.on ? 1 : 0);
+                ramp->setRange(TunePulse::kMinRamp, TunePulse::maxRamp(p.rate));
+                duty->setRange(TunePulse::kMinDuty,
+                               TunePulse::maxDuty(p.rate, p.rampMs));
+                rate->setValue(p.rate);
+                duty->setValue(p.duty);
+                ramp->setValue(p.rampMs);
+                for (QWidget *w : {static_cast<QWidget *>(rate),
+                                   static_cast<QWidget *>(duty),
+                                   static_cast<QWidget *>(ramp),
+                                   static_cast<QWidget *>(info)})
+                    w->setEnabled(p.on);
+                info->setText(tr("Window: %1 ms\n"
+                                 "On time: %2 ms\n"
+                                 "Total ramp: %3 ms\n"
+                                 "Total pulse: %4 ms\n"
+                                 "Average power: about %5 % of the peak")
+                                  .arg(p.periodMs(), 0, 'f', 2)
+                                  .arg(p.onMs(), 0, 'f', 2)
+                                  .arg(2 * p.rampMs)
+                                  .arg(p.pulseMs(), 0, 'f', 2)
+                                  .arg(p.powerShare() * 100.0, 0, 'f', 0));
+            };
+            auto apply = [this, kind, rate, duty, ramp] {
+                TunePulse p;
+                p.on     = kind->currentIndex() == 1;
+                p.rate   = rate->value();
+                p.duty   = duty->value();
+                p.rampMs = ramp->value();
+                stream_->setTunePulseSettings(p);
+            };
+            show();
+            connect(kind, qOverload<int>(&QComboBox::currentIndexChanged), grp, apply);
+            for (QSpinBox *s : {rate, duty, ramp}) {
+                s->setKeyboardTracking(false);
+                connect(s, qOverload<int>(&QSpinBox::valueChanged), grp, apply);
+            }
+            connect(stream_, &lyra::ipc::HL2Stream::tunePulseChanged, grp, show);
         }
 
         col3->addWidget(grp);      // §15.28 — TUNE + MODES column (Tune)
@@ -9288,6 +9519,22 @@ QWidget *SettingsDialog::buildTxTab() {
                 });
         form->addRow(tr("ALC Decay:"), alcDecaySpin);
 
+        if (lyra::wire::SetTXAALCTruePeak) {
+            auto *tp = new QCheckBox(tr("Catch peaks between samples"), this);
+            tp->setChecked(stream_->alcTruePeak());
+            tp->setToolTip(tr(
+                "The ALC normally looks at the samples only. The real signal "
+                "can go a little higher in between them. With this on, the "
+                "ALC catches those peaks too.\n\n"
+                "The difference is small: under 0.1 dB on normal SSB, up to "
+                "about half a dB on very wide (ESSB) audio. It adds no delay."));
+            connect(tp, &QCheckBox::toggled, this,
+                    [this](bool on) { stream_->setAlcTruePeak(on); });
+            connect(stream_, &lyra::ipc::HL2Stream::alcTruePeakChanged,
+                    tp, &QCheckBox::setChecked);
+            form->addRow(tr("True Peak ALC:"), tp);
+        }
+
         // ── Mic hold after key-down (Protocol 2, voice) ──────────
         // Speakers keep playing for a moment after receive audio is
         // muted (digital speaker inputs can hold 0.2 s or more).  This
@@ -9457,6 +9704,55 @@ QWidget *SettingsDialog::buildTxTab() {
                     if (enBox->isChecked() != on) enBox->setChecked(on);
                 });
         form->addRow(enBox);
+
+        // "My voice": a learned frequency instead of the standard 338 Hz.
+        auto *voice = new QCheckBox(grp);
+        voice->setToolTip(tr(
+            "On: the phase rotator runs at the frequency Lyra learned from "
+            "your voice.  Off: the standard 338 Hz.  What it learned is "
+            "kept either way."));
+        const auto showVoice = [this, voice]() {
+            const QSignalBlocker b(voice);
+            const double hz = stream_->phrotVoiceHz();
+            voice->setEnabled(hz > 0.0);
+            voice->setChecked(stream_->phrotVoiceOn());
+            voice->setText(hz > 0.0
+                ? tr("Use my voice's setting (%1 Hz)").arg(hz, 0, 'f', 0)
+                : tr("Use my voice's setting (not learned yet)"));
+        };
+        showVoice();
+        connect(voice, &QCheckBox::toggled, this, [this](bool on) {
+            stream_->setPhrotVoice(on, stream_->phrotVoiceHz());
+        });
+        connect(stream_, &lyra::ipc::HL2Stream::phrotVoiceChanged, voice, showVoice);
+        form->addRow(voice);
+
+        PhrotLearnBox::Links links;
+        links.nowHz = [this]() {
+            return stream_->phrotEnabled() ? stream_->phrotCornerHz() : 0.0;
+        };
+        links.use = [this](double hz) {
+            stream_->setPhrotVoice(true, hz);
+            stream_->setPhrotEnabled(true);
+        };
+        links.whyNot = [this]() -> QString {
+            if (prefs_ && prefs_->micSource() == QLatin1String("tci"))
+                return tr("The transmit audio comes from a TCI program now. Choose "
+                          "your mic first.");
+            const QString m = prefs_ ? prefs_->mode() : QString();
+            if (m.startsWith(QLatin1String("DIG")) || m.startsWith(QLatin1String("CW")))
+                return tr("Choose a voice mode first (SSB, AM or FM).");
+            return {};
+        };
+        links.band = [this]() {
+            lyra::tx::PhrotBand b;
+            if (prefs_) {
+                b.lowHz  = prefs_->txFilterLow();
+                b.highHz = prefs_->txBandwidth();
+            }
+            return b;
+        };
+        form->addRow(new PhrotLearnBox(std::move(links), grp));
 
         rightCol->addWidget(grp);   // §15.28 — AUDIO + GAIN column
     }
@@ -10046,6 +10342,7 @@ public:
     QSize sizeHint() const override { return QSize(150, 13); }
     void setLevel(double db)     { level_  = db; update(); }
     void setThreshold(double db) { thresh_ = db; update(); }
+    void setLimit(double db)     { limit_  = db; update(); }   // amber; -200 = none
 protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -10074,10 +10371,14 @@ protected:
             p.drawRoundedRect(QRectF(r.left(), r.top(), w * lf, r.height()),
                               3, 3);
         }
-        // threshold marker — bright cyan vertical line
-        const double tx = r.left() + w * frac(thresh_);
-        p.setPen(QPen(QColor("#00e5ff"), 2));
-        p.drawLine(QPointF(tx, r.top() - 0.5), QPointF(tx, r.bottom() + 0.5));
+        const auto mark = [&](double db, const char *color) {
+            if (db <= -199.0) return;
+            const double x = r.left() + w * frac(db);
+            p.setPen(QPen(QColor(color), 2));
+            p.drawLine(QPointF(x, r.top() - 0.5), QPointF(x, r.bottom() + 0.5));
+        };
+        mark(limit_,  "#ffa726");   // anti-VOX, moves with the speakers
+        mark(thresh_, "#00e5ff");   // threshold
         // border
         p.setPen(QPen(QColor("#2a3a4a"), 1));
         p.setBrush(Qt::NoBrush);
@@ -10085,7 +10386,8 @@ protected:
     }
 private:
     double level_  = -200.0;
-    double thresh_ = -35.0;
+    double thresh_ = -200.0;
+    double limit_  = -200.0;
 };
 }  // namespace
 
@@ -10133,9 +10435,14 @@ QWidget *SettingsDialog::buildVoxTab() {
         auto *bar = new VoxLevelBar(grp);
         bar->setLevel(stream_->voxMicDbfs());
         bar->setThreshold(stream_->voxThresholdDbfs());
+        bar->setLimit(stream_->voxLimitDbfs());
+        connect(stream_, &lyra::ipc::HL2Stream::voxLimitDbfsChanged, bar,
+                [bar](double db) { bar->setLimit(db); });
         bar->setToolTip(tr(
             "Live mic level (−60…0 dBFS).  Green→red as you get louder; the "
-            "cyan line is your Threshold.  Speak normally and set Threshold "
+            "cyan line is your Threshold.  The orange line is Anti-VOX: it "
+            "follows your speakers.  VOX keys when your voice passes both.  "
+            "Speak normally and set Threshold "
             "just below where your voice peaks — but above where the bar "
             "sits when you're silent (desk/room noise)."));
         auto *num = new QLabel(grp);
@@ -10211,27 +10518,23 @@ QWidget *SettingsDialog::buildVoxTab() {
             tr("Anti-VOX  (ignore speaker/monitor bleed)"), grp);
         antiBox->setChecked(stream_->voxAntiVoxOn());
         antiBox->setToolTip(tr(
-            "When ON (recommended if you run open studio monitors instead "
-            "of headphones), VOX will NOT key while the received audio is "
-            "above the anti-VOX level below — so a loud RX signal spilling "
-            "into your mic can't false-trigger transmit."));
+            "When ON (recommended with open speakers), your voice must be "
+            "louder than what your speakers may put into the mic, so a "
+            "received station can't key you.  With the speakers turned down "
+            "it does nothing.  On headphones you can leave it off."));
         connect(antiBox, &QCheckBox::toggled, this, [this](bool on) {
             if (stream_) stream_->setVoxAntiVoxOn(on);
         });
         form->addRow(antiBox);
 
-        // Live RX-audio METER — the anti-VOX reference (the "what the
-        // operator hears" RMS the gate compares against).  Same idiom as
-        // the mic meter above: colored bar (−60…0 dBFS) with the anti-VOX
-        // level marked in cyan.  Reuses fmtMic (in scope).
+        // Live speaker METER — what Lyra sends to the speakers, after Vol
+        // and Mute.  Reuses fmtMic (in scope).
         auto *rxBar = new VoxLevelBar(grp);
         rxBar->setLevel(stream_->voxRxDbfs());
-        rxBar->setThreshold(stream_->voxAntiVoxDbfs());
         rxBar->setToolTip(tr(
-            "Live received-audio level (what you hear on the speaker).  The "
-            "cyan line is the Anti-VOX level below — set that just above "
-            "where this bar sits when the radio is receiving voice, so RX "
-            "bleed into the mic can't false-key VOX."));
+            "What Lyra sends to your speakers, after the Vol slider and "
+            "Mute.  The volume knob on the speakers themselves is not "
+            "included."));
         auto *rxNum = new QLabel(grp);
         rxNum->setMinimumWidth(58);
         rxNum->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -10249,29 +10552,27 @@ QWidget *SettingsDialog::buildVoxTab() {
                     rxBar->setLevel(db);
                     rxNum->setText(fmtMic(db));
                 });
-        form->addRow(tr("RX level:"), rxRow);
+        form->addRow(tr("Speaker level:"), rxRow);
 
         auto *antiSpin = new QDoubleSpinBox(grp);
-        antiSpin->setRange(-90.0, 0.0);
+        antiSpin->setRange(-60.0, 20.0);
         antiSpin->setSingleStep(1.0);
         antiSpin->setDecimals(0);
-        antiSpin->setSuffix(tr(" dBFS"));
+        antiSpin->setSuffix(tr(" dB"));
         antiSpin->setMaximumWidth(kSpinW);
-        antiSpin->setValue(stream_->voxAntiVoxDbfs());
+        antiSpin->setValue(stream_->voxAntiVoxDb());
         antiSpin->setToolTip(tr(
-            "RX audio level above which anti-VOX blocks VOX from keying.  "
-            "Lower (toward −90) = more aggressive (even quiet RX blocks "
-            "VOX); higher = only loud RX blocks it.  Default −45 dBFS.  "
-            "The cyan line on the RX meter above tracks this.  Only used "
-            "when Anti-VOX above is ticked."));
+            "How strongly your speakers hold VOX back.  Higher = your voice "
+            "must be louder; lower = easier to key.  With a station on the "
+            "speakers and nobody talking, raise it until the orange line on "
+            "the Mic level bar sits a little above the bar.  Default −15 dB."));
         connect(antiSpin, qOverload<double>(&QDoubleSpinBox::valueChanged),
-                this, [this, rxBar](double v) {
-                    if (stream_) stream_->setVoxAntiVoxDbfs(v);
-                    rxBar->setThreshold(v);   // move the marker live
+                this, [this](double v) {
+                    if (stream_) stream_->setVoxAntiVoxDb(v);
                 });
-        form->addRow(tr("Anti-VOX level:"), antiSpin);
+        form->addRow(tr("Anti-VOX strength:"), antiSpin);
 
-        // The RX meter + anti-VOX level are only in play when anti-VOX is
+        // The speaker meter + strength are only in play when anti-VOX is
         // on — grey them with the toggle so the panel reads clearly.
         const bool antiOn = stream_->voxAntiVoxOn();
         rxRow->setEnabled(antiOn);
@@ -10289,20 +10590,33 @@ QWidget *SettingsDialog::buildVoxTab() {
         auto *how = new QLabel(page);
         how->setWordWrap(true);
         how->setProperty("lyraColSubtitle", true);   // muted §15.28 style
+        how->setTextFormat(Qt::RichText);
         how->setText(tr(
-            "How to set it:\n"
-            "1.  Pick a voice mode (USB/LSB/AM/FM) — VOX ignores CW/digital.\n"
-            "2.  With VOX off, speak normally and watch \"Mic level\" above. "
-            "Note your speech peaks, and the quiet level when you stop.\n"
-            "3.  Set Threshold BETWEEN the two — a few dB below your speech "
-            "peaks, but above the quiet/room-noise level so breathing, the "
-            "desk fan, or a keyboard can't key you.\n"
-            "4.  Arm VOX and talk. If it clips the start of words, lower "
-            "Open delay; if it drops between words, raise Hang time.\n"
-            "5.  On open speakers, keep Anti-VOX on and set its level just "
-            "above your normal RX audio so received signals can't trip TX.\n"
-            "VOX never overrides a manual MOX or foot-switch — those always "
-            "win."));
+            "<p><b>The markers on the Mic level bar</b><br>"
+            "<span style='color:#00e5ff'><b>▌Cyan</b></span> = your "
+            "<b>Threshold</b>. It stays where you set it.<br>"
+            "<span style='color:#ffa726'><b>▌Orange</b></span> = "
+            "<b>Anti-VOX</b>. It moves with your speakers: louder speakers "
+            "push it right, quiet speakers or headphones leave it at the "
+            "left. <b>Anti-VOX strength</b> shifts it.<br>"
+            "VOX keys when your voice passes <b>both</b> markers.</p>"
+            "<p><b>How to set it</b><br>"
+            "1.  Pick a voice mode (USB/LSB/AM/FM). VOX ignores CW and "
+            "digital. Leave VOX off while you set it up.<br>"
+            "2.  <b>Cyan:</b> turn the speakers down and talk normally. Set "
+            "Threshold so the cyan marker sits a little below your voice "
+            "peaks, but above where the bar rests when you are quiet.<br>"
+            "3.  <b>Orange:</b> play a station at your normal volume and stay "
+            "quiet. Raise Anti-VOX strength until the orange marker sits a "
+            "little above the bar.<br>"
+            "4.  Turn VOX on. The station should not key you, and talking "
+            "over it should. If your voice does not key, lower the strength "
+            "a few dB.<br>"
+            "5.  If the start of words is cut, lower Open delay. If it drops "
+            "between words, raise Hang time.</p>"
+            "<p>Lyra cannot see the volume knob on the speakers themselves. "
+            "If you change it, check step 3 again. MOX and the foot switch "
+            "always win over VOX.</p>"));
         root->addWidget(how);
     } else {
         // No stream — VOX writes through HL2Stream; show a hint instead
@@ -10347,6 +10661,7 @@ bool SettingsDialog::selectTopic(const QString &topic) {
         {QStringLiteral("profiles"),   QStringLiteral("Profiles")},
         {QStringLiteral("apps"),       QStringLiteral("Apps")},
         {QStringLiteral("midi"),       QStringLiteral("MIDI")},
+        {QStringLiteral("keyboard"),   QStringLiteral("Keyboard")},
         {QStringLiteral("meter"),      QStringLiteral("Meter")},
         {QStringLiteral("band"),       QStringLiteral("Bands")},
         {QStringLiteral("memory"),     QStringLiteral("Bands")},
@@ -11350,9 +11665,9 @@ QWidget *SettingsDialog::buildVisualsTab() {
     optGrp->setChecked(prefs_->optionsPanelsGrouped());
     optGrp->setToolTip(tr("Off: Tuner / CW / CW Dec / Voice Keyer each float "
                           "from their own chip.  On: one \"Options\" chip opens "
-                          "a single window holding them all.  (CTUN, Freq Cal "
-                          "and WF-ID always stay on their own chips.)  Applies "
-                          "on the next launch."));
+                          "a single window holding them all.  (CTUN, WF-ID and "
+                          "the rest of the Tools menu are not part of it.)  "
+                          "Applies on the next launch."));
     connect(optGrp, &QCheckBox::toggled, prefs_, &Prefs::setOptionsPanelsGrouped);
     connect(prefs_, &Prefs::optionsPanelsGroupedChanged, page, [this, optGrp]() {
         if (optGrp->isChecked() != prefs_->optionsPanelsGrouped())
@@ -11815,6 +12130,25 @@ QWidget *SettingsDialog::buildRecordingTab() {
                 }
             });
 
+    // ── Instant replay ──────────────────────────────────────────────────
+    if (engine_) {
+        QGroupBox *repBox = new QGroupBox(tr("Instant replay"));
+        QVBoxLayout *rv = new QVBoxLayout(repBox);
+        QCheckBox *keep = new QCheckBox(tr("Keep the last 2 minutes for Replay"));
+        keep->setChecked(engine_->replayKept());
+        keep->setToolTip(tr(
+            "Replay and Save 2 min need Lyra to keep the last two minutes of "
+            "receive audio in memory, about 46 MB.  Untick this if you do not "
+            "use them: nothing is kept, the memory is freed and both buttons "
+            "are greyed out.  Normal recording is not affected."));
+        rv->addWidget(keep);
+        connect(keep, &QCheckBox::toggled, engine_,
+                &lyra::dsp::WdspEngine::setReplayKept);
+        connect(engine_, &lyra::dsp::WdspEngine::replayKeptChanged,
+                keep, &QCheckBox::setChecked);
+        outer->addWidget(repBox);
+    }
+
     // ── Auto-split & hard time limit ────────────────────────────────────
     QGroupBox *limitBox = new QGroupBox(tr("Auto-split & time limit"));
     QGridLayout *lg = new QGridLayout(limitBox);
@@ -11854,6 +12188,11 @@ QWidget *SettingsDialog::buildRecordingTab() {
     capMB->setSingleStep(512);
     QCheckBox *autoPrune = new QCheckBox(tr("Auto-delete oldest sessions when over the cap"));
     autoPrune->setChecked(c0.autoPrune);
+    autoPrune->setToolTip(tr(
+        "When you start a recording and the limit is reached, Lyra moves the "
+        "oldest sessions to the Recycle Bin until there is room.  Sessions "
+        "you have renamed are kept.  Empty the Recycle Bin to get the disk "
+        "space back."));
     stg->addWidget(new QLabel(tr("Max total:")), 0, 0); stg->addWidget(capMB, 0, 1);
     stg->addWidget(autoPrune, 1, 0, 1, 2);
     stg->setColumnStretch(2, 1);
@@ -12212,6 +12551,22 @@ QWidget *SettingsDialog::buildDspTab() {
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     outer->addWidget(box);
+
+    if (auto *mem = AgcMemory::instance()) {
+        auto *agcBox = new QGroupBox(tr("AGC"));
+        auto *agcLay = new QVBoxLayout(agcBox);
+        auto *chk = new QCheckBox(tr("Remember AGC for each band and mode"));
+        chk->setChecked(mem->enabled());
+        chk->setToolTip(tr(
+            "Each band keeps its own AGC speed, threshold and Auto setting "
+            "for SSB, CW, digital, AM, SAM, DSB and FM.  TX profiles then "
+            "leave AGC alone.  Off = one AGC setting everywhere."));
+        connect(chk, &QCheckBox::toggled, mem, &AgcMemory::setEnabled);
+        connect(mem, &AgcMemory::enabledChanged, chk,
+                [chk, mem]() { chk->setChecked(mem->enabled()); });
+        agcLay->addWidget(chk);
+        outer->addWidget(agcBox);
+    }
 
     // Why Lyra's DSP page is so much smaller than Thetis's "DSP → Options"
     // (heads off the "where are my buffer / filter-size / latency knobs?"
@@ -12595,6 +12950,76 @@ QWidget *SettingsDialog::buildAppsTab() {
     }
 
     outer->addLayout(grid);
+
+    // Web receivers (KiwiSDR / WebSDR) — same chip, opened in the browser.
+    auto *webGrp = new QGroupBox(tr("Web receivers (KiwiSDR / WebSDR)"), page);
+    auto *webV = new QVBoxLayout(webGrp);
+    auto *webHint = new QLabel(
+        tr("For when your own noise is bad. Pick one on the <b>Apps</b> chip "
+           "and you are on Lyra's frequency and mode. A <b>KiwiSDR</b> plays "
+           "inside Lyra, follows your tuning and mutes when you transmit. A "
+           "<b>WebSDR</b> opens in your browser: pick it again after you "
+           "tune, and mute it before you transmit. Find receivers: "
+           "<a href=\"http://rx.kiwisdr.com/\">KiwiSDR list</a>, "
+           "<a href=\"http://websdr.org/\">WebSDR list</a>."), webGrp);
+    webHint->setWordWrap(true);
+    webHint->setTextFormat(Qt::RichText);
+    webHint->setOpenExternalLinks(true);
+    webV->addWidget(webHint);
+    struct WebRow {
+        QLineEdit *name = nullptr;
+        QLineEdit *address = nullptr;
+        QComboBox *kind = nullptr;
+    };
+    auto webRows = std::make_shared<QVector<WebRow>>();
+    auto webPersist = [webRows]() {
+        QVector<lyra::WebReceiver> list;
+        for (const WebRow &w : *webRows)
+            list.append({w.name->text().trimmed(),
+                         w.address->text().trimmed(),
+                         w.kind->currentIndex()});
+        lyra::WebReceivers::save(list);
+    };
+    auto *webGrid = new QGridLayout();
+    webGrid->setHorizontalSpacing(8);
+    webGrid->setVerticalSpacing(6);
+    webGrid->addWidget(new QLabel(tr("Name")), 0, 0);
+    webGrid->addWidget(new QLabel(tr("Address")), 0, 1);
+    webGrid->addWidget(new QLabel(tr("Type")), 0, 2);
+    webGrid->setColumnStretch(1, 1);
+    const auto webSaved = lyra::WebReceivers::load();
+    for (int i = 0; i < lyra::WebReceivers::kMax; ++i) {
+        const lyra::WebReceiver w = webSaved.value(i);
+        auto *name = new QLineEdit(w.name, webGrp);
+        name->setPlaceholderText(tr("e.g. Kiwi nearby"));
+        name->setMinimumWidth(110);
+        auto *address = new QLineEdit(w.address, webGrp);
+        address->setPlaceholderText(tr("Paste the address from your browser"));
+        auto *kind = new QComboBox(webGrp);
+        kind->addItems({tr("KiwiSDR"), tr("WebSDR"), tr("Other (page only)")});
+        kind->setCurrentIndex(w.kind);
+        kind->setFocusPolicy(Qt::StrongFocus);
+        kind->setToolTip(tr("Decides how Lyra passes the frequency. Other "
+                            "just opens the page."));
+        webGrid->addWidget(name, i + 1, 0);
+        webGrid->addWidget(address, i + 1, 1);
+        webGrid->addWidget(kind, i + 1, 2);
+        webRows->append(WebRow{name, address, kind});
+        connect(name, &QLineEdit::editingFinished, this, webPersist);
+        connect(address, &QLineEdit::editingFinished, this,
+                [address, kind, webPersist]() {
+            if (address->isModified()) {
+                address->setModified(false);
+                const int k = lyra::WebReceivers::guessKind(address->text());
+                if (k >= 0) kind->setCurrentIndex(k);
+            }
+            webPersist();
+        });
+        connect(kind, qOverload<int>(&QComboBox::currentIndexChanged), this,
+                webPersist);
+    }
+    webV->addLayout(webGrid);
+    outer->addWidget(webGrp);
 
     auto *recGrp = new QGroupBox(tr("Tested with and recommended"), page);
     QFont recFont = recGrp->font();
@@ -13598,6 +14023,50 @@ QWidget *SettingsDialog::buildBackupRestoreTab() {
                         lyra::dsp::WdspNative::wisdomFilePath())));
         }
     });
+
+    if (lyra::testcopy::isTestCopy()) {
+        auto *copyDesc = new QLabel(
+            tr("This test version keeps its own settings.  Use this to bring "
+               "over what you have changed in your normal Lyra since: bands, "
+               "profiles, power curves, AGC memory and layout.  Your normal "
+               "Lyra is only read, never changed."), recGrp);
+        copyDesc->setWordWrap(true);
+        bumpFont(copyDesc);
+        recV->addWidget(copyDesc);
+        auto *copyRow = new QHBoxLayout();
+        auto *copyBtn = new QPushButton(
+            tr("Copy settings from normal Lyra…"), recGrp);
+        copyRow->addWidget(copyBtn);
+        copyRow->addStretch(1);
+        recV->addLayout(copyRow);
+        connect(copyBtn, &QPushButton::clicked, this, [this]() {
+            if (QMessageBox::question(this, tr("Copy settings from normal Lyra"),
+                    tr("The settings of your normal Lyra replace the ones in "
+                       "this test version the next time you start it.\n\n"
+                       "PureSignal will be off, and Lyra waits for Start.\n\n"
+                       "A snapshot of this test version is saved first.\n\n"
+                       "Continue?"),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                != QMessageBox::Yes)
+                return;
+            const int keep = QSettings().value(
+                QLatin1String(lyra::backup::kKeepCount),
+                lyra::backup::kKeepCountDefault).toInt();
+            if (lyra::backup::saveSnapshot(tr("Before copy from normal Lyra"),
+                                           /*automatic=*/false, keep).isEmpty()) {
+                QMessageBox::warning(this, tr("Nothing was changed"),
+                    tr("The snapshot could not be saved, so nothing will be "
+                       "copied."));
+                return;
+            }
+            QSettings s;
+            s.setValue(QLatin1String(lyra::testcopy::kAgainKey), true);
+            s.sync();
+            refreshSnapshotList();
+            QMessageBox::information(this, tr("Ready to copy"),
+                tr("Close and reopen Lyra to copy the settings."));
+        });
+    }
 
     auto *resetDesc = new QLabel(
         tr("The panic button: put every Lyra setting back to how a fresh "

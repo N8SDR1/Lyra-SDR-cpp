@@ -131,6 +131,7 @@ void PanelRack::store() const {
     s.setValue(b + QStringLiteral("geometry"), saveGeometry());
     s.setValue(b + QStringLiteral("state"), saveState());
     s.setValue(b + QStringLiteral("open"), isVisible());
+    s.setValue(b + QStringLiteral("members"), QStringList(members_.keys()));
 }
 
 void PanelRack::restore() {
@@ -141,6 +142,18 @@ void PanelRack::restore() {
     const QByteArray st = s.value(b + QStringLiteral("state")).toByteArray();
     if (!st.isEmpty()) {
         restoreState(st);              // members + toolbar already added
+        // A member added by an update is not in the saved arrangement: start
+        // it closed rather than squeeze the panels already tiled.
+        static const QStringList kFirst{
+            QStringLiteral("txspeech"), QStringLiteral("txeq"),
+            QStringLiteral("txcombinator"), QStringLiteral("txplate"),
+            QStringLiteral("rxeq"), QStringLiteral("tuner"),
+            QStringLiteral("cwconsole"), QStringLiteral("cwdecoder"),
+            QStringLiteral("voicekeyer")};
+        const QStringList known =
+            s.value(b + QStringLiteral("members"), kFirst).toStringList();
+        for (auto it = members_.cbegin(); it != members_.cend(); ++it)
+            if (!known.contains(it.key())) it.value()->hide();
         reassertMemberFeatures();      // restoreState resets dock features
     }
     openByDefault_ = s.value(b + QStringLiteral("open"), false).toBool();

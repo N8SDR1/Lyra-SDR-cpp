@@ -71,6 +71,7 @@ public:
     virtual int     stepHz() = 0;
     virtual void    setStepHz(int hz) = 0;
     virtual void    setLevel(const QString &which, double pos) = 0;  // 0..1 slider
+    virtual double  level(const QString &) { return -1.0; }          // < 0 = not known
     virtual void    band(const QString &name) = 0;                 // "40m", "up", "down"
 };
 
@@ -101,7 +102,12 @@ public:
     // The radio went back to receive.  Ignored within a second of a new
     // key-down: that is the end of the PREVIOUS over arriving late.
     void noteMoxOff();
+    // Let the same knob value go out again.  A key that sets a level must
+    // work even when the last thing it sent was that level.
+    void resend() { last_.clear(); }
     void setClock(qint64 (*ms)()) { clock_ = ms; }
+
+    bool wheelsLocked() const { return wheelLock_; }
 
     static int wheelClicks(int value, const QString &mode);
 

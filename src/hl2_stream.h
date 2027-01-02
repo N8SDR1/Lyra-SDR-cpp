@@ -96,7 +96,13 @@
 #include "wire/Router.h"
 #include "oc/OcControl.h"   // #199 — editable per-band OC table + emit choke
 // #91 VOX — pure mic-RMS gate (hardware-free decision core).
+#include "tx/CwKeyerConfig.h"
+#include "tx/PaddleKey.h"
+#include "tx/PttLine.h"
 #include "tx/VoxDetector.h"
+#include "tx/VoxKeyGate.h"
+#include "tx/CwSwrDwell.h"
+#include "tx/TunePulse.h"
 #include <memory>
 
 // #105 CW-3a — host CW keyer (CWX); the full type is pulled in the .cpp.
@@ -163,6 +169,17 @@ class HL2Stream : public QObject {
     Q_PROPERTY(bool   diversityArmed READ diversityArmed WRITE setDiversityArmed NOTIFY diversityArmedChanged)
     Q_PROPERTY(double diversityGainDb READ diversityGainDb WRITE setDiversityGainDb NOTIFY diversityGainDbChanged)
     Q_PROPERTY(double diversityPhaseDeg READ diversityPhaseDeg WRITE setDiversityPhaseDeg NOTIFY diversityPhaseDegChanged)
+    // Automatic diversity.  The bridge runs it and reports back; State is
+    // lyra::dsp::AutoNull::State.
+    Q_PROPERTY(bool   diversityAutoCapable  READ diversityAutoCapable  NOTIFY diversityAutoChanged)
+    Q_PROPERTY(bool   diversityAuto         READ diversityAuto         WRITE setDiversityAuto     NOTIFY diversityAutoChanged)
+    Q_PROPERTY(int    diversityAutoMode     READ diversityAutoMode     WRITE setDiversityAutoMode NOTIFY diversityAutoChanged)
+    Q_PROPERTY(bool   diversityAutoHold     READ diversityAutoHold     WRITE setDiversityAutoHold NOTIFY diversityAutoChanged)
+    Q_PROPERTY(int    diversityAutoState    READ diversityAutoState    NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(double diversityAutoFilterDb READ diversityAutoFilterDb NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(double diversityAutoGainDb   READ diversityAutoGainDb   NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(double diversityAutoPhaseDeg READ diversityAutoPhaseDeg NOTIFY diversityAutoStatusChanged)
+    Q_PROPERTY(bool   diversityAutoUsable   READ diversityAutoUsable   NOTIFY diversityAutoStatusChanged)
     Q_PROPERTY(quint32 rx2FreqHz  READ rx2FreqHz  WRITE setRx2FreqHz  NOTIFY rx2FreqChanged)
     Q_PROPERTY(int     focusedRx  READ focusedRx  WRITE setFocusedRx  NOTIFY focusedRxChanged)
     // RIT (RX incremental tuning) + XIT (TX incremental tuning) — signed
@@ -343,6 +360,8 @@ class HL2Stream : public QObject {
     // explicit operator gesture, not a configured state).
     Q_PROPERTY(bool tuneEnabled READ tuneEnabled WRITE setTuneEnabled
                NOTIFY tuneEnabledChanged)
+    // What the Tune button sends: a steady carrier, or pulses (Settings).
+    Q_PROPERTY(bool tunePulse READ tunePulse NOTIFY tunePulseChanged)
     Q_PROPERTY(bool twoToneEnabled READ twoToneEnabled WRITE setTwoToneEnabled
                NOTIFY twoToneEnabledChanged)
     // PureSignal calibration stimulus: male-voice shaped noise into
@@ -367,6 +386,8 @@ class HL2Stream : public QObject {
     Q_PROPERTY(int psFsmState READ psFsmState NOTIFY psFsmStateChanged)
     Q_PROPERTY(bool psCorrecting READ psCorrecting NOTIFY psCorrectingChanged)
     Q_PROPERTY(bool psOverdriven READ psOverdriven NOTIFY psOverdrivenChanged)
+    Q_PROPERTY(bool psLevelLow READ psLevelLow NOTIFY psOverdrivenChanged)
+    Q_PROPERTY(bool psStoppedOverdrive READ psStoppedOverdrive NOTIFY psOverdrivenChanged)
     Q_PROPERTY(int psCalCount READ psCalCount NOTIFY psCalCountChanged)
     Q_PROPERTY(int psDdc0Dbfs READ psDdc0Dbfs NOTIFY psDdc0DbfsChanged)
     Q_PROPERTY(int psDdc1Dbfs READ psDdc1Dbfs NOTIFY psDdc1DbfsChanged)
@@ -381,6 +402,7 @@ class HL2Stream : public QObject {
     Q_PROPERTY(QVariantList psAmpMagY READ psAmpMagY NOTIFY psAmpPlotChanged)
     Q_PROPERTY(QVariantList psAmpCorrX READ psAmpCorrX NOTIFY psAmpPlotChanged)
     Q_PROPERTY(QVariantList psAmpCorrY READ psAmpCorrY NOTIFY psAmpPlotChanged)
+    Q_PROPERTY(QVariantList psCorrNumbers READ psCorrNumbers NOTIFY psAmpPlotChanged)
     Q_PROPERTY(QVariantList psInfo READ psInfo NOTIFY psInfoChanged)
     // TX-1 component 6 — SSB modulator I/Q injection.  When TRUE
     // *and* the wire MOX bit is high, the EP2 writer pulls 126
@@ -761,6 +783,9 @@ public:
         // to match the verified reference's working profile (typical
         // ON / max_gain=15 LINEAR / decay=100 ms).
         std::function<void(int)>         setAlcDecayMs;
+
+        // ALC also catches peaks between samples (WDSP 2.2).
+        std::function<void(bool)>   setAlcTruePeak;
         std::function<void(bool,double)> setLevelerOn;        // (enabled, topLinear)
         std::function<void(int)>         setLevelerDecayMs;
         // #93/#106 — AM/SAM carrier fraction (0..1) → SetTXAAMCarrierLevel.
@@ -782,7 +807,8 @@ public:
         // Run); on=false stops it.  The Thetis TUN mechanism (console.cs:
         // 30787-30801) — replaces the retired legacy DC-injection that
         // died with the EP2 packer.  Empty = no-op (pre-registration).
-        std::function<void(bool)> setTune;
+        // The TunePulse says steady or pulsed.
+        std::function<void(bool, const lyra::tx::TunePulse &)> setTune;
         // Brick CW-chip carrier. Same postgen tone as Tune (0 Hz in CW,
         // because the TX NCO is already the carrier). 1 = element down,
         // 0 = silence while the message PTT is still held (generator
@@ -802,6 +828,7 @@ public:
         // for the same ALC ceiling).  Operator on/off, mirrors the
         // reference's Setup PHROT-enable checkbox.  Empty = no-op.
         std::function<void(bool)> setPhrotRun;
+        std::function<void(double)> setPhrotCorner;   // Hz
         // #107 — FM operator knobs.  setFmDeviation(Hz) → SetTXAFMDeviation;
         // setCtcssFreq(Hz) → SetTXACTCSSFreq; setCtcssRun(on) →
         // SetTXACTCSSRun.  Run is mode-gated (FM only) by applyCtcssRun().
@@ -852,6 +879,18 @@ public:
     bool    diversityArmed()    const { return diversityArmed_.load(std::memory_order_relaxed); }
     double  diversityGainDb()   const { return diversityGainDb_; }
     double  diversityPhaseDeg() const { return diversityPhaseDeg_; }
+    bool    diversityAutoCapable()  const { return divAutoCapable_; }
+    bool    diversityAuto()         const { return divAuto_; }
+    int     diversityAutoMode()     const { return divAutoMode_; }
+    bool    diversityAutoHold()     const { return divAutoHold_; }
+    int     diversityAutoState()    const { return divAutoState_; }
+    double  diversityAutoFilterDb() const { return divAutoFilterDb_; }
+    double  diversityAutoGainDb()   const { return divAutoGainDb_; }
+    double  diversityAutoPhaseDeg() const { return divAutoPhaseDeg_; }
+    bool    diversityAutoUsable()   const { return divAutoUsable_; }
+    void    setDiversityAutoCapable(bool on);
+    void    setDiversityAutoStatus(int state, double filterDb, double gainDb,
+                                   double phaseDeg, bool usable);
     quint32 rx2FreqHz()         const { return rx2FreqHz_.load(std::memory_order_relaxed); }
     int     focusedRx()         const { return focusedRx_.load(std::memory_order_relaxed); }
     // Effective TX carrier the wire NCO is set to (0x02/0x08/0x0a).  Tracks
@@ -1091,6 +1130,10 @@ public:
     // wire atomic.  True means "emit a 1 kHz complex tone in TX I/Q
     // whenever MOX is active"; auto-clears on the next MOX-off edge.
     bool    tuneEnabled() const { return tuneEnabled_.load(std::memory_order_relaxed); }
+    bool    tunePulse() const { return tunePulse_.on; }
+    lyra::tx::TunePulse tunePulseSettings() const { return tunePulse_; }
+    // Pulses are going out now: the watt meter shows an average.
+    bool    pulsingTune() const { return tunePulseNow_.on && tuneEnabled(); }
     int     txModeWdsp() const { return txMode_.load(std::memory_order_relaxed); }
     bool    twoToneEnabled() const { return twoToneEnabled_.load(std::memory_order_relaxed); }
     bool    noiseEnabled() const { return noiseEnabled_.load(std::memory_order_relaxed); }
@@ -1104,6 +1147,9 @@ public:
     int     psFsmState() const;
     bool    psCorrecting() const;
     bool    psOverdriven() const;
+    bool    psLevelLow() const;
+    // PureSignal was switched off for over-drive; true until it is turned on.
+    bool    psStoppedOverdrive() const { return psStoppedOverdrive_ && !deskPs_; }
     int     psCalCount() const;
     int     psDdc0Dbfs() const;
     int     psDdc1Dbfs() const;
@@ -1116,6 +1162,7 @@ public:
     QVariantList psAmpMagY() const;
     QVariantList psAmpCorrX() const;
     QVariantList psAmpCorrY() const;
+    QVariantList psCorrNumbers() const;
     QVariantList psInfo() const;
     // TX-1 component 6 — SSB modulator I/Q injection gate (Q_PROPERTY
     // getter).  See the Q_PROPERTY decl above for the full contract.
@@ -1135,11 +1182,19 @@ public:
     // unset).  See Q_PROPERTY block above for the safety rationale.
     double  micGainDb()             const { return micGainDb_;             }
     double  alcMaxGainLinear()      const { return alcMaxGainLinear_;      }
+    bool    alcTruePeak()           const { return alcTruePeak_;           }
     int     alcDecayMs()            const { return alcDecayMs_;            }
     bool    levelerOn()             const { return levelerOn_;             }
     double  levelerMaxGainLinear()  const { return levelerMaxGainLinear_;  }
     int     levelerDecayMs()        const { return levelerDecayMs_;        }
     bool    phrotEnabled()          const { return phrotEnabled_;          }
+    // "My voice": the learned rotator frequency (0 = never learned) and
+    // whether it is in use.  Not in use = the engine's standard 338 Hz.
+    double  phrotVoiceHz()          const { return phrotVoiceHz_;          }
+    bool    phrotVoiceOn()          const { return phrotVoiceOn_;          }
+    double  phrotCornerHz()         const {
+        return phrotVoiceOn_ && phrotVoiceHz_ > 0.0 ? phrotVoiceHz_ : kPhrotStandardHz;
+    }
     // §15.31 — ATT-on-TX operator surface getters.
     bool    attOnTxEnabled()        const { return attOnTxEnabled_;        }
     bool    rx2GroundOnTx()         const {
@@ -1155,6 +1210,7 @@ public:
     void    setConvertLockout(bool on);
     // A key-down has been accepted and not yet released (true from the
     // request, before moxActive).
+    bool    moxRequested()          const { return requestedMox_; }
     bool    keyRequested()          const { return requestedMox_ || moxActive_; }
     // The intent alone: false as soon as a release is asked for, even while
     // the key-up tail is still on the air.
@@ -1170,7 +1226,8 @@ public:
     double  voxMicDbfs()            const { return voxMicDbfs_;            }
     double  voxRxDbfs()             const { return voxRxDbfs_;             }
     double  voxThresholdDbfs()      const { return voxThresholdDbfs_;      }
-    double  voxAntiVoxDbfs()        const { return voxAntiVoxDbfs_;        }
+    double  voxAntiVoxDb()          const { return voxAntiVoxDb_;          }
+    double  voxLimitDbfs()          const { return voxLimitDbfs_;          }
     int     voxOpenMs()             const { return voxOpenMs_;             }
     int     voxHangMs()             const { return voxHangMs_;             }
     bool    voxAntiVoxOn()          const { return voxAntiVoxOn_;          }
@@ -1180,7 +1237,7 @@ public:
     // in QML → the front-panel toggle did nothing; only Settings worked.
     Q_INVOKABLE void setVoxEnabled(bool on);
     void    setVoxThresholdDbfs(double dbfs);
-    void    setVoxAntiVoxDbfs(double dbfs);
+    void    setVoxAntiVoxDb(double dbfs);
     void    setVoxOpenMs(int ms);
     void    setVoxHangMs(int ms);
     void    setVoxAntiVoxOn(bool on);
@@ -1380,6 +1437,13 @@ public slots:
     void setDiversityArmed(bool on);
     void setDiversityGainDb(double db);
     void setDiversityPhaseDeg(double deg);
+    void setDiversityAuto(bool on);
+    void setDiversityAutoMode(int mode);
+    void setDiversityAutoHold(bool on);
+    // Passband modes: learn the interference now.
+    void acquireDiversityNull();
+    // Copy what Auto found to the manual pair and go back to manual.
+    void keepDiversityNull();
     void refreshDualAdcFromSettings();
     void setRx2FreqHz(quint32 hz);
     void setFocusedRx(int rx);
@@ -1407,6 +1471,28 @@ public slots:
     // carrier uses this raw 0..255 instead of the Drive slider. -1
     // means Tune follows the Drive slider. Does not move or save Drive.
     void setTuneDriveOverride(int raw);
+    int  tuneDriveOverride() const {
+        return tuneDriveOverrideRaw_.load(std::memory_order_relaxed);
+    }
+    // SWR sweep: puts the tune carrier at `hz` and leaves the dial alone.
+    // Only while the tune carrier is armed; disarming it, however that
+    // happens, gives the dial's frequency back.  0 = back to the dial now.
+    void setSweepTxHz(quint32 hz);
+    // A drive of 0..255 on a band as what the radio is told, 0..1, after
+    // PA Gain.  The measured power curves are kept against this.
+    double drivePart(int raw, int band) const;
+    // The measured curve of a band, per radio, as saved text.
+    QString powerCurve(int band) const;
+    void    setPowerCurve(int band, const QString &json);   // empty = forget
+    // Drive and Tune shown in watts, and where the sliders end (0 = full
+    // power).  Per radio.  Display only: see drivewatts.h.
+    bool   driveInWatts() const;
+    void   setDriveInWatts(bool on);
+    double driveWattsTop() const;
+    void   setDriveWattsTop(double watts);
+    bool sweepingTx() const {
+        return sweepTxHz_.load(std::memory_order_relaxed) != 0;
+    }
     void setTxStepAttnDb(int db);
     // HL2: TX step-att. Brick/Hermes P2: ADC0 coupler pad (0..31, seed 0).
     void bindPsAttnWriter(std::function<void(int)> fn,
@@ -1437,6 +1523,10 @@ public slots:
     // safety so a stray MOX click after a tune session can't re-emit
     // the carrier.  Not persisted — operator must explicitly arm.
     void setTuneEnabled(bool on);
+    // Taken at the next Tune; a carrier that is up keeps what it started with.
+    void setTunePulseSettings(const lyra::tx::TunePulse &p);
+    // A steady carrier whatever the setting says (SWR sweep).
+    void armSteadyTune();
     // Arm/disarm the continuous two-tone generator.
     // Mutually exclusive with Tune and the noise stimulus, and
     // auto-cleared when MOX drops.
@@ -1556,6 +1646,10 @@ public:
         // Forward-compat: Cw lands with its subsystem, same pattern.
     };
     void requestMox(bool on, PttSource source);     // explicit
+    // Who is about to ask for transmit, for the log only ("TX: keyed by ...").
+    // Used by the next request and then forgotten.
+    Q_INVOKABLE void keyedBy(const QString &who) { keyedBy_ = who; }
+    void logPttHeldAtConnect();
 
     // Read the source of the currently-active (or most-recently-active)
     // PTT request.  Stable across the keydown/keyup transitions; gets
@@ -1594,6 +1688,9 @@ public slots:
     // Protocol 2 is the open radio. CW-chip edges then key with MOX
     // plus the postgen carrier. HL2 leaves this false and keeps cwx.
     void setP2CwHost(bool on);
+    // Paddle in a Protocol 2 radio's key jack (main thread).
+    const lyra::tx::CwKeyerConfig &p2CwKeyer() const { return p2Keyer_; }
+    void onP2KeyLines(int bits);   // status: 1 PTT, 2 dot, 4 dash
     void setSuppressLocalTxBadge(bool on);
 
     // #175 bench (increment 2a) — render `callsign` as a waterfall-ID raster
@@ -1645,6 +1742,7 @@ public slots:
     // TxControl callback (no-op if TxControl not yet registered).
     void setMicGainDb(double db);
     void setAlcMaxGainLinear(double linear);
+    void setAlcTruePeak(bool on);
     // §15.27 Commit B — ALC decay + Leveler trio.  Each clamps to its
     // declared range, persists under tx/<key>, emits the changed signal,
     // and forwards to the registered TxControl callback.
@@ -1659,6 +1757,7 @@ public slots:
     void setLevelerMaxGainLinear(double linear);
     void setLevelerDecayMs(int decay_ms);
     void setPhrotEnabled(bool on);   // #109 phase rotator on/off
+    void setPhrotVoice(bool on, double hz);   // hz 0 = nothing learned
     // §15.31 — ATT-on-TX enable + dB value.  Persist under tx/<key>,
     // emit the changed signal, and (if keyed right now) re-apply to the
     // wire live so the operator sees the effect mid-TX.
@@ -1831,6 +1930,10 @@ signals:
     void diversityArmedChanged(bool on);
     void diversityGainDbChanged();
     void diversityPhaseDegChanged();
+    void diversityAutoChanged();
+    void diversityAutoStatusChanged();
+    void diversityAcquireRequested();
+    void diversityBandChanged();
     void rx2FreqChanged();
     void focusedRxChanged();
     void ritChanged();   // RIT enable and/or offset
@@ -1902,6 +2005,8 @@ signals:
     // TX-0c-pa-drive — operator-tunable drive DAC level changed (via
     // Settings SpinBox or persistence reload).  Raw 0..255 wire value.
     void txDriveLevelChanged(int level);
+    // PA Gain, meter trim, a power curve or the watts display changed.
+    void powerCalChanged();
     // TX-0c-tune — tune-tone armed state changed (via TX panel button,
     // operator unarm, or the moxActiveChanged(false) safety auto-clear).
     void tuneEnabledChanged(bool on);
@@ -1949,10 +2054,12 @@ signals:
     void alcMaxGainLinearChanged(double linear);
     // §15.27 Commit B.
     void alcDecayMsChanged(int decay_ms);
+    void alcTruePeakChanged(bool on);
     void levelerOnChanged(bool on);
     void levelerMaxGainLinearChanged(double linear);
     void levelerDecayMsChanged(int decay_ms);
     void phrotEnabledChanged(bool on);   // #109 phase rotator
+    void phrotVoiceChanged();
     // §15.31 — ATT-on-TX operator surface.
     void attOnTxEnabledChanged(bool on);
     void rx2GroundOnTxChanged(bool on);
@@ -1960,6 +2067,11 @@ signals:
     void txInhibitChanged(bool on);   // #94
     void voxEnabledChanged(bool on);  // #91
     void voxKeyingChanged(bool on);   // #91
+    void p2CwKeyerChanged();
+    // Protocol 2 paddle: on = tell the radio to transmit now, ahead of
+    // moxActiveChanged; off = that key-down was cancelled before it settled.
+    void p2EarlyKeyChanged(bool on);
+    void voxLimitDbfsChanged(double dbfs); // anti-VOX: what the mic must beat now
     void voxMicDbfsChanged(double dbfs); // #91 — live mic level for threshold
     void voxRxDbfsChanged(double dbfs);  // #91 — live RX-audio level for anti-VOX
     void attOnTxDbChanged(int db);
@@ -1967,6 +2079,7 @@ signals:
     void swrProtectEnabledChanged(bool on);
     void swrProtectLimitChanged(double ratio);
     void swrProtectDuringTuneChanged(bool on);
+    void tunePulseChanged();
     void swrProtectTrippedChanged(bool tripped);
     void swrProtectReasonChanged(const QString& reason);
     void swrProtectActionChanged(int action);
@@ -2015,7 +2128,7 @@ private slots:
     // callback with FSM-side polling per `console.cs`-class
     // PTT consumer pattern.  Opt-in gated by hwPttEnabled_.
     void onHwPttPoll();
-    void onVoxPoll();       // #91 — VOX gate tick (own slot on the HW-PTT timer)
+    void onVoxPoll();       // #91 — VOX gate tick (own timer, every radio)
     void applyVoxParams();  // #91 — push the 5 member params into vox_
     void onFatalError(QString reason);
 
@@ -2067,6 +2180,8 @@ private:
                               //   (Thetis AudioMOXChanged) + startFn()
                               //   (Thetis SetChannelState(id(1,0),1,0))
                               //   + emit moxActiveChanged(true).
+    void withdrawEarlyKey();  // cancelled before moxActiveChanged(true)
+    bool p2EarlyKey_ = false;
     void fsmKeyupPostSpace(); // after spaceMoxDelayMs — stopFn()
                               //   BLOCKING (Thetis SetChannelState(
                               //   id(1,0),0,1)).  Schedules fsmKeyupTxOff
@@ -2115,6 +2230,7 @@ private:
     // to the WDSP TX channel.  Called from the operator toggle, every TX
     // mode change, and channel open.  Auto-OFF in DIGU/DIGL (mode 7/9).
     void applyPhrotRun();
+    void applyPhrotCorner();
     // Push the EFFECTIVE ALC ceiling and Leveler run.  In DIGU/DIGL (mode
     // 7/9) the ALC max gain is held at 1.0 or below, so it only limits
     // peaks over full scale, and the Leveler is off: both ride the gain of
@@ -2402,6 +2518,17 @@ private:
     std::atomic<bool>    diversityArmed_{false};
     double               diversityGainDb_{0.0};
     double               diversityPhaseDeg_{0.0};
+    bool                 divAutoCapable_{false};
+    bool                 divAuto_{false};
+    int                  divAutoMode_{0};
+    bool                 divAutoHold_{false};
+    int                  divAutoState_{0};
+    double               divAutoFilterDb_{0.0};
+    double               divAutoGainDb_{0.0};
+    double               divAutoPhaseDeg_{0.0};
+    bool                 divAutoUsable_{false};
+    QElapsedTimer        divLogClock_;
+    int                  divLogState_{-1};
     // Band the live pair belongs to.  A null on one band is the wrong
     // phase on the next (spacing versus wavelength), so each band keeps
     // its own pair.  Empty until the ctor names the restored RX1 band.
@@ -2422,6 +2549,7 @@ private:
     std::atomic<int>     ctuneFiltLoHz_{0};   // #174 CTUNE Stage2 — signed RX filter low edge (Hz)
     std::atomic<int>     ctuneFiltHiHz_{3000};// #174 CTUNE Stage2 — signed RX filter high edge (Hz)
     std::atomic<int>     txDriveLevel_{0};      // 0..255 operator setpoint
+    std::atomic<quint32> sweepTxHz_{0};             // 0 = transmit at the dial
     std::atomic<int>     tuneDriveOverrideRaw_{-1}; // -1 = Tune uses Drive
     std::atomic<int>     txEmittedDriveByte_{0}; // applyTxPower_ output (wire)
     std::atomic<bool>    p2DrivePath_{false};   // P2 analog drive vs HL2 P1
@@ -2525,6 +2653,7 @@ private:
     int                  psNoiseLevelDb_{0};
     bool                 psAttestation_{false};
     bool                 psArmed_{false};
+    bool psStoppedOverdrive_ = false;
     bool                 deskPs_{false};
     bool                 deskPsLive_{false};
     int                  deskPsFb_{0};
@@ -2576,19 +2705,23 @@ private:
     // construction).  Replaces the prior `thread_local bool prev`
     // inside the wire-side `hw_ptt_sink` lambda; reference-
     // faithful "FSM polls prn->ptt_in on its own clock" posture.
-    bool                 lastHwPttLevel_ = false;
+    lyra::tx::PttLine    hwPttLine_;
+    QString              keyedBy_;   // see keyedBy()
     QTimer               hwPttTimer_;
 
     // ── #91 VOX ── all Qt-main-thread state (onVoxPoll sole owner)
     // except voxRxRmsLin_ (written by the audio thread → atomic).
     lyra::tx::VoxDetector vox_;
     bool                 voxEnabled_       = false;   // operator opt-in
-    bool                 voxOwnsKey_       = false;   // this gate holds the key
+    lyra::tx::VoxKeyGate voxGate_;                    // may VOX press / release?
+    QTimer               voxTimer_;                   // runs on P1 and P2
+    void                 stopVox();                   // disconnect: let go, meters to zero
     bool                 voxKeying_        = false;   // mirror for the lamp
     double               voxMicDbfs_       = -200.0;  // live mic level readout
     double               voxRxDbfs_        = -200.0;  // live RX-audio (anti-VOX) readout
     double               voxThresholdDbfs_ = -35.0;
-    double               voxAntiVoxDbfs_   = -45.0;
+    double               voxAntiVoxDb_     = -15.0;
+    double               voxLimitDbfs_     = -200.0;  // mic must beat this (speakers)
     int                  voxOpenMs_        = 10;
     int                  voxHangMs_        = 300;
     bool                 voxAntiVoxOn_     = true;
@@ -2874,6 +3007,7 @@ private:
     double micGainDb_              = kDefaultMicGainDb;
     double alcMaxGainLinear_       = kDefaultAlcMaxGainLinear;
     int    alcDecayMs_             = kDefaultAlcDecayMs;
+    bool   alcTruePeak_            = false;
     bool   levelerOn_              = kDefaultLevelerOn;
     // Digital key: panel mic gain held at unity, leveler run held off.
     // The checkbox values above are not rewritten.
@@ -2886,6 +3020,10 @@ private:
     // toggle just hands over control).  Forwarded to TxControl.setPhrotRun.
     static constexpr bool kDefaultPhrotEnabled = true;
     bool   phrotEnabled_          = kDefaultPhrotEnabled;
+    static constexpr double kPhrotStandardHz = 338.0;   // engine create-time value
+    double phrotVoiceHz_          = 0.0;
+    bool   phrotVoiceOn_          = false;
+    double phrotCornerSent_       = kPhrotStandardHz;   // what the engine runs now
     // §15.31 — ATT-on-TX operator surface.  Default ENABLED / 31 dB
     // (kAttOnTxDb) = the reference HL2 working posture.  Touched by the
     // Q_PROPERTY setters on the Qt main thread; the FSM reads them on
@@ -2976,6 +3114,30 @@ private:
     bool   keyingBlocked(const char *what);   // Inhibit / convert / RX-only slot
     void   disarmGenerators();                // tune, two-tone, noise
     void   dropCwNow();                       // stop any CW and release its key
+    // Hermes Lite 2: a key in the radio's own jack keys the transmitter inside
+    // the radio, whatever cw_enable says.  Taking the PA and the drive away is
+    // the only way for Lyra to stop it.
+    bool   radioTxBlocked() const;            // Inhibit / convert / CW cut
+    void   refreshRadioTxBlock();             // push the above to the radio
+    bool   radioKeysCw() const;               // HL2 CW on the air without MOX
+    void   cutCw();                           // timeout / SWR while in CW
+    void   endCwCut(const char *why);
+    void   cutTx();                           // requestMox(false) and/or cutCw()
+    void   onCwAirChanged(bool on);           // arms timeout + SWR for CW
+    void   evalCwSwr();
+    lyra::tx::CwSwrDwell cwSwr_;
+    // Pulsed tune (main thread): the setting, and what is being sent now.
+    lyra::tx::TunePulse tunePulse_, tunePulseNow_;
+    bool                steadyTuneOnce_ = false;
+    lyra::tx::PulseSwr  pulseSwr_;
+    QTimer             *pulseSwrTimer_ = nullptr;
+    QElapsedTimer       pulseSwrClock_;
+    QElapsedTimer cwAirEnded_;                // since CW last left the air
+    bool   cwCut_         = false;            // PA held off until the key is up
+    int    cwCutQuiet_    = 0;                // 50 ms polls with the key up
+    int    keyLinesSeen_  = 0;                // key / PTT lines, last poll
+    int    keyLinesRest_  = 0;                // ... and with nothing pressed
+    int    keyLinesTicks_ = 0;
     // #105 CW-3a — host CW keyer (CWX).  setCwxKey/setCwxPtt write the
     // wire CW bits (guard prn-null; single-int writes tolerate the EP2
     // writer's 1-frame read skew, benign for CW element timing).  The
@@ -2996,6 +3158,9 @@ private:
     std::atomic<bool> p2CwHost_{false};
     int               p2CwTone_ = -1;       // stream thread: -1 off, 0 hold, 1 element
     bool              p2CwRaisedMox_ = false;
+    lyra::tx::CwKeyerConfig p2Keyer_;       // as last sent to the radio
+    lyra::tx::PaddleKey     p2Paddle_;
+    void              updateP2Keyer();
     std::atomic<bool> suppressLocalTxBadge_{false};
     // #105 — set the UI-facing CW keyed state (cwKeyingActive_) + emit the
     // change.  Call on this QObject's thread only (the CwKeyer onState hook

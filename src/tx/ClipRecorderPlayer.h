@@ -49,6 +49,10 @@ public:
                                    // injection adapter to consult (Stage B
                                    // routes it to the TX-DSP bypass); the
                                    // player itself does not process audio.
+        int    leadSamples = 0;    // silence after the radio is keyed, before
+                                   // the clip (the transmitter settles)
+        int    tailSamples = 0;    // silence after the clip, still keyed (the
+                                   // clip's end is still inside the TX DSP)
         double gainLin   = 1.0;    // Linear gain applied to played samples,
                                    // ahead of the modulator (ALC still caps).
     };
@@ -61,7 +65,18 @@ public:
     // must abort.  May be empty (treated as "not blocked").
     using BlockedFn = std::function<bool()>;
 
+    // True while the radio really transmits.  Optional.  With it, a clip
+    // waits for the transmitter, gives up if it never comes, ends when
+    // transmit is dropped by anything else (SWR cut, timeout, MOX off), and
+    // keeps the live mic out until the radio is back in receive.
+    using OnAirFn = std::function<bool()>;
+
     ClipRecorderPlayer() = default;
+
+    void setOnAirFn(OnAirFn f) { std::lock_guard<std::mutex> lk(mtx_); onAirFn_ = std::move(f); }
+    // Blocks asked for so far: if this stands still while playing, nothing
+    // is taking the clip.
+    unsigned pulls() const noexcept { return pulls_.load(std::memory_order_relaxed); }
 
     void setKeyFn(KeyFn fn)        { std::lock_guard<std::mutex> lk(mtx_); keyFn_ = std::move(fn); }
     void setBlockedFn(BlockedFn f) { std::lock_guard<std::mutex> lk(mtx_); blockedFn_ = std::move(f); }
@@ -113,14 +128,23 @@ public:
     static constexpr int kDrainTailSamples = 48000 * 60 / 1000;
 
 private:
-    enum class State { Idle, Playing, Draining };
+    enum class State { Idle, Playing, Tail, Draining };
+    static constexpr int kWaitMaxSamples  = 48000 * 2;   // for the transmitter
+    static constexpr int kDrainMaxSamples = 48000 * 2;   // for receive
 
-    void releaseKey_locked_(bool &wantKeyUp);   // marks keyHeld_ false, sets wantKeyUp if we held it
+    void toIdle_locked_();
 
     mutable std::mutex mtx_;
     State       state_ = State::Idle;
     std::shared_ptr<const std::vector<float>> clip_;
     std::size_t pos_        = 0;    // next clip sample index
+    std::size_t waited_     = 0;    // samples spent waiting to be on the air
+    std::size_t drained_    = 0;    // samples spent in Draining
+    int         leadLeft_   = 0;
+    int         tailLeft_   = 0;
+    bool        onAir_      = false;    // was on the air during this clip
+    std::atomic<unsigned> pulls_{0};
+    OnAirFn     onAirFn_;
     std::size_t drainLeft_  = 0;    // silence samples remaining in the drain
     PlayOptions opt_{};
     bool        keyHeld_ = false;

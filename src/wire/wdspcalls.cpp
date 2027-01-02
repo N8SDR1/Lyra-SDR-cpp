@@ -71,6 +71,12 @@ void (*SetTXAPostGenToneMag)(int, double) = nullptr;
 void (*SetTXAPostGenToneFreq)(int, double) = nullptr;
 void (*SetTXAPostGenTTMag)(int, double, double) = nullptr;
 void (*SetTXAPostGenTTFreq)(int, double, double) = nullptr;
+void (*SetTXAPostGenPulseMag)(int, double) = nullptr;
+void (*SetTXAPostGenPulseFreq)(int, double) = nullptr;
+void (*SetTXAPostGenPulseDutyCycle)(int, double) = nullptr;
+void (*SetTXAPostGenPulseToneFreq)(int, double) = nullptr;
+void (*SetTXAPostGenPulseTransition)(int, double) = nullptr;
+void (*SetTXAPostGenPulseIQout)(int, int) = nullptr;
 void (*SetTXAPreGenRun)(int, int) = nullptr;
 void (*SetTXAPreGenMode)(int, int) = nullptr;
 void (*SetTXAPreGenNoiseMag)(int, double) = nullptr;
@@ -78,11 +84,13 @@ void (*SetTXAMode)(int, int) = nullptr;
 void (*SetTXABandpassFreqs)(int, double, double) = nullptr;
 void (*SetTXAPanelGain1)(int, double) = nullptr;
 void (*SetTXAALCDecay)(int, int) = nullptr;
+void (*SetTXAALCTruePeak)(int, int) = nullptr;
 void (*SetTXAALCMaxGain)(int, double) = nullptr;
 void (*SetTXALevelerSt)(int, int) = nullptr;
 void (*SetTXALevelerDecay)(int, int) = nullptr;
 void (*SetTXALevelerTop)(int, double) = nullptr;
 void (*SetTXAPHROTRun)(int, int) = nullptr;   // #109 phase rotator run
+void (*SetTXAPHROTCorner)(int, double) = nullptr;   // phase rotator frequency
 void (*SetTXACFIRRun)(int, int) = nullptr;    // TXA compensating FIR run (P2 DUC droop pre-correction)
 void (*SetTXACTCSSRun)(int, int) = nullptr;   // FM sub-tone run (off for basic FM)
 void (*SetTXAFMDeviation)(int, double) = nullptr;   // #107 FM peak deviation Hz
@@ -170,6 +178,12 @@ static bool g_psClassic = false;
     X(SetTXAPostGenToneFreq)\
     X(SetTXAPostGenTTMag)   \
     X(SetTXAPostGenTTFreq)  \
+    X(SetTXAPostGenPulseMag)        \
+    X(SetTXAPostGenPulseFreq)       \
+    X(SetTXAPostGenPulseDutyCycle)  \
+    X(SetTXAPostGenPulseToneFreq)   \
+    X(SetTXAPostGenPulseTransition) \
+    X(SetTXAPostGenPulseIQout)      \
     X(SetTXAPreGenRun)      \
     X(SetTXAPreGenMode)     \
     X(SetTXAPreGenNoiseMag) \
@@ -177,11 +191,13 @@ static bool g_psClassic = false;
     X(SetTXABandpassFreqs)  \
     X(SetTXAPanelGain1)     \
     X(SetTXAALCDecay)       \
+    X(SetTXAALCTruePeak)    \
     X(SetTXAALCMaxGain)     \
     X(SetTXALevelerSt)      \
     X(SetTXALevelerDecay)   \
     X(SetTXALevelerTop)     \
     X(SetTXAPHROTRun)       \
+    X(SetTXAPHROTCorner)    \
     X(SetTXACFIRRun)        \
     X(SetTXACTCSSRun)       \
     X(SetTXAFMDeviation)    \

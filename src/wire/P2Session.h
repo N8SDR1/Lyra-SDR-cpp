@@ -155,6 +155,10 @@ struct P2HardwareProfile {
     // prompted it turned out to be blocked by TX Inhibit, and keys with
     // or without this.  Older firmware ignores it in receive.
     bool alex1TxImageInRx = false;
+    // The rear RX2 jack is wired to the second converter and nowhere else
+    // (Brick3SDR, operator bench 2026-12-30).  No relay can bring it to the
+    // first one, so the RX2 choice moves the main receiver to converter 2.
+    bool rx2JackOnAdc2 = false;
 };
 
 // The selected/saved marketed model chooses runtime front-end policy.
@@ -207,6 +211,8 @@ public:
     void setDiversityArmed(bool on);
     bool diversityArmed() const { return diversityArmed_; }
     bool diversityOverlayLive() const;
+    // Main receiver listening on the second converter (RX2 jack).
+    bool rx1OnRx2Jack() const;
     int rx1DdcIndex() const;
     int rx2DdcIndex() const;
     void enablePrimaryRx(quint16 rateKhz);
@@ -240,7 +246,7 @@ public:
         ocOutput_.store(static_cast<quint8>(bits & 0x7F),
                         std::memory_order_relaxed);
     }
-    void setRxInput(P2RxInput input) { rxInput_ = input; }
+    void setRxInput(P2RxInput input);
     void setHpfBypass(bool on) { hpfBypass_ = on; }
     void setAdcAttenuation(int adc, int db);
     // Live-PS coupler pad (0..31). DeskHPSDR: DUC [59] ADC0 and
@@ -257,6 +263,7 @@ public:
     // rear line input instead of the mic jack, and line-in gain
     // (0..31 = -34.5..+12 dB in 1.5 dB steps).
     void setMicInput(bool micBoost, bool lineIn, int lineInGain);
+    void setCwKeyer(const lyra::tx::CwKeyerConfig &k);   // paddle in the radio's jack
     // PureSignal feedback input while keyed (deskHPSDR PS menu):
     // 0 = Internal coupler, 1 = Ext1, 2 = ByPass (RX BYPASS jack).
     void setPsFeedbackInput(int input);
@@ -317,6 +324,12 @@ public:
     // optionally latch transmit intent, without opening a socket or waiting
     // on live telemetry.
     void diagnosticArmHealthyTx(bool transmit, bool pa, int drive);
+
+    // PA off normally means no drive either: drive, relay
+    // and the PA enable bit go together (keep all three).  A transverter slot
+    // that runs with the PA off is the exception: it needs the low-level
+    // drive.  The T/R relay stays open with the PA off in both cases.
+    void setDriveWithoutPa(bool on) { driveWithoutPa_ = on; }
 
     // RX-audio return to the RADIO's speaker (G2 on-board amp):
     // 48 kHz stereo int16 → 260 B packets (4 B incrementing seq +
@@ -386,13 +399,14 @@ private:
     QByteArray buildGeneralPacket() const;
     QByteArray buildHighPriorityPacket(bool run) const;
     int analogDriveByte_(const P2TxEffectiveState &tx) const;
+    bool driveWithoutPa_ = false;   // see setDriveWithoutPa()
     QByteArray buildDdcSpecificPacket() const;
     void sendDdcSpecificToRadio(bool logConfig);
     void finishOpenHandshake();
     QByteArray buildDucSpecificPacket() const;
     void sendDucSpecificIfOpen();
-    quint8 overlayAdcAttByte(int adcIndex, bool keyedWithPa) const;
-    quint8 overlayHpAdcAttByte(int adcIndex, bool keyedWithPa) const;
+    quint8 overlayAdcAttByte(int adcIndex, bool keyed) const;
+    quint8 overlayHpAdcAttByte(int adcIndex, bool keyed) const;
     void parseStatus(const QByteArray &d);
     void parseIqFrame(int ddc, const QByteArray &d);
     void parseMic(const QByteArray &d);
@@ -428,6 +442,8 @@ private:
     quint32      lastStatusSeq_ = 0;
     quint32      statusCount_   = 0;
     QElapsedTimer statusAge_;
+    int           keyLogLast_ = -1;   // issue #30: key jack changes in the log
+    int           keyLogCount_ = 0;
     int          hpTickCount_   = 0;     // paces DDC-specific / general refresh
     quint32      openEpoch_     = 0;     // invalidates delayed open handshake
     std::array<quint32, 10> ddcFreqHz_{};

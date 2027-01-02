@@ -18,8 +18,8 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57
-    DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
+    VERSION 0.26.0
+    DESCRIPTION "Lyra RR Lyrae — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -111,6 +111,8 @@ qt_add_executable(lyra
     src/wdsp_native.cpp
     src/wdsp_engine.h
     src/wdsp_engine.cpp
+    src/dsp/Diversity.h
+    src/dsp/Diversity.cpp
     src/wdsp_engine_rx2.cpp
     src/mic_source.h
     src/mic_source.cpp
@@ -376,6 +378,20 @@ qt_add_executable(lyra
     # delay + hang + anti-VOX); HL2Stream owns the taps + PttSource::Vox.
     src/tx/VoxDetector.h
     src/tx/VoxDetector.cpp
+    src/tx/VoxKeyGate.h
+    src/tx/MicLevelMeter.h
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+    src/phrotlearnbox.h
+    src/phrotlearnbox.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/powercurvebox.h
+    src/powercurvebox.cpp
+    src/drivewatts.h
+    src/drivewatts.cpp
+    src/tx/CwKeyerConfig.h
+    src/tx/PaddleKey.h
     src/tx/ClipRecorderPlayer.h
     src/tx/ClipRecorderPlayer.cpp
     src/tx/WavIo.h
@@ -407,6 +423,7 @@ qt_add_executable(lyra
     src/tci/TciListener.cpp
     src/tci/TciTxSupervisorThread.h
     src/tci/TciTxSupervisorThread.cpp
+    src/tci/TciKeyWatch.h
     src/tci/TciTxBridge.h
     src/tci/TciTxBridge.cpp
     src/tci/TciTxStereoMode.h
@@ -431,6 +448,16 @@ qt_add_executable(lyra
     src/profile/CompanionLauncher.cpp
     src/appsstore.h
     src/appsstore.cpp
+    src/webreceivers.h
+    src/webreceivers.cpp
+    src/kiwidialog.h
+    src/kiwidialog.cpp
+    src/kiwi/KiwiProtocol.h
+    src/kiwi/KiwiProtocol.cpp
+    src/kiwi/KiwiAudio.h
+    src/kiwi/KiwiAudio.cpp
+    src/kiwi/KiwiReceiver.h
+    src/kiwi/KiwiReceiver.cpp
     src/profileui.h
     src/profileui.cpp
     # #158 DL-5 — src/ivac_audio.{h,cpp} (the Qt two-stream device layer)
@@ -442,8 +469,11 @@ qt_add_executable(lyra
     src/ps/CalcCffi.h
     src/ps/PsCalcThread.h
     src/ps/PsCalcThread.cpp
+    src/ps/PsCorrNumbers.h
     src/ps/PsFsm.h
     src/ps/PsFsm.cpp
+    src/testcopy.cpp
+    src/testcopy.h
     src/ps/DdcMap.h
     src/ps/DdcMap.cpp
     src/iqstft.h
@@ -463,6 +493,16 @@ qt_add_executable(lyra
     src/mainwindow.cpp
     src/dockdragcontroller.h
     src/dockdragcontroller.cpp
+    src/swrsweeppanel.h
+    src/swrsweeppanel.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+    src/audioscopepanel.h
+    src/audioscopepanel.cpp
+    src/dsp/AudioScope.h
+    src/dsp/AudioScope.cpp
+    src/chipmenu.h
+    src/chipmenu.cpp
     src/panelrack.h
     src/panelrack.cpp
     src/prefs.h
@@ -486,6 +526,8 @@ qt_add_executable(lyra
     src/timesync.cpp
     src/bandmemory.h
     src/bandmemory.cpp
+    src/agcmemory.h
+    src/agcmemory.cpp
     src/backup.h
     src/backup.cpp
     src/genslots.h
@@ -503,10 +545,17 @@ qt_add_executable(lyra
     src/tci_server.cpp
     src/midi/MidiEngine.h
     src/midi/MidiEngine.cpp
+    src/midi/BackgroundList.h
+    src/midi/MidiLights.h
+    src/midi/MidiLights.cpp
     src/midi/MidiController.h
     src/midi/MidiController.cpp
     src/midi/MidiPage.h
     src/midi/MidiPage.cpp
+    src/keys/KeyShortcuts.h
+    src/keys/KeyShortcuts.cpp
+    src/keys/KeysPage.h
+    src/keys/KeysPage.cpp
     src/desk_link.h
     src/desk_link.cpp
     src/spotstore.h
@@ -699,9 +748,12 @@ target_include_directories(lyra PRIVATE src)
 # -DLYRA_APP_NAME=Lyra-cpp-ASIO so it reads and writes its own registry
 # key and app-data folders and never touches the normal Lyra settings.
 set(LYRA_APP_NAME "Lyra-cpp" CACHE STRING "Settings / app-data name")
+# The DSP engine DLLs to bundle. A test build can point this at another set.
+set(LYRA_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/_native" CACHE PATH
+    "Folder with wdsp.dll and its companions")
 target_compile_definitions(lyra PRIVATE
     LYRA_VERSION="${PROJECT_VERSION}"
-    LYRA_VERSION_NAME="M56"
+    LYRA_VERSION_NAME="RR Lyrae"
     LYRA_REPO_OWNER="N8SDR1"
     LYRA_REPO_NAME="Lyra-SDR-cpp"
     LYRA_APP_NAME="${LYRA_APP_NAME}"
@@ -749,7 +801,7 @@ add_custom_command(TARGET lyra POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_FILE_DIR:lyra>/_native"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/_native"
+        "${LYRA_NATIVE_DIR}"
         "$<TARGET_FILE_DIR:lyra>/_native"
     COMMENT "Bundling WDSP DLLs into _native/"
     VERBATIM)
@@ -880,6 +932,27 @@ add_executable(test_tx_drive_split EXCLUDE_FROM_ALL
 target_include_directories(test_tx_drive_split PRIVATE src)
 if(MSVC)
     target_compile_options(test_tx_drive_split PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# A test copy's backup restored into normal Lyra.
+add_executable(test_backup_restore EXCLUDE_FROM_ALL
+    scratch/test_backup_restore.cpp
+    src/backup.cpp
+)
+target_include_directories(test_backup_restore PRIVATE src)
+target_link_libraries(test_backup_restore PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_backup_restore PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_testcopy EXCLUDE_FROM_ALL
+    scratch/test_testcopy.cpp
+    src/testcopy.cpp
+)
+target_include_directories(test_testcopy PRIVATE src)
+target_link_libraries(test_testcopy PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_testcopy PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 add_executable(test_ps_att_hunt EXCLUDE_FROM_ALL
@@ -1041,10 +1114,72 @@ if(MSVC)
     target_compile_options(test_oc_control PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# SWR sweep — every stop, against a pretend radio.  EXCLUDE_FROM_ALL.
+add_executable(test_swr_sweep EXCLUDE_FROM_ALL
+    scratch/test_swr_sweep.cpp
+    src/swrsweeppanel.h
+    src/swrsweeppanel.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+    src/bands.h
+    src/bands.cpp
+)
+target_include_directories(test_swr_sweep PRIVATE src)
+target_link_libraries(test_swr_sweep PRIVATE Qt6::Widgets)
+set_target_properties(test_swr_sweep PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_swr_sweep PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Audio Scope — maths and panel, no radio.  EXCLUDE_FROM_ALL.
+add_executable(test_audio_scope EXCLUDE_FROM_ALL
+    scratch/test_audio_scope.cpp
+    src/audioscopepanel.h
+    src/audioscopepanel.cpp
+    src/dsp/AudioScope.h
+    src/dsp/AudioScope.cpp
+)
+target_include_directories(test_audio_scope PRIVATE src)
+target_link_libraries(test_audio_scope PRIVATE Qt6::Widgets)
+set_target_properties(test_audio_scope PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_audio_scope PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Top-row chip menus — no radio.  EXCLUDE_FROM_ALL.
+add_executable(test_chipmenu EXCLUDE_FROM_ALL
+    scratch/test_chipmenu.cpp
+    src/chipmenu.h
+    src/chipmenu.cpp
+)
+target_include_directories(test_chipmenu PRIVATE src)
+target_link_libraries(test_chipmenu PRIVATE Qt6::Widgets)
+set_target_properties(test_chipmenu PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_chipmenu PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Keyboard shortcuts — no radio.  EXCLUDE_FROM_ALL.
+add_executable(test_key_shortcuts EXCLUDE_FROM_ALL
+    scratch/test_key_shortcuts.cpp
+    src/keys/KeyShortcuts.h
+    src/keys/KeyShortcuts.cpp
+    src/midi/MidiEngine.h
+    src/midi/MidiEngine.cpp
+)
+target_include_directories(test_key_shortcuts PRIVATE src)
+target_link_libraries(test_key_shortcuts PRIVATE Qt6::Core Qt6::Gui)
+set_target_properties(test_key_shortcuts PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_key_shortcuts PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # MIDI controller engine — no hardware, no radio.  Pass mapping files as
 # arguments to check those too.
 add_executable(test_midi_engine EXCLUDE_FROM_ALL
     scratch/test_midi_engine.cpp
+    src/midi/MidiLights.h
+    src/midi/MidiLights.cpp
     src/midi/MidiEngine.h
     src/midi/MidiEngine.cpp
 )
@@ -1088,6 +1223,33 @@ add_test(NAME hl2_ioboard_publish_paths_static
 add_test(NAME oc_swl_seed_paths_static
          COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/src
                  -P ${CMAKE_SOURCE_DIR}/scratch/oc_swl_seed_paths.cmake)
+
+add_executable(test_kiwi EXCLUDE_FROM_ALL
+    scratch/test_kiwi.cpp
+    src/kiwi/KiwiProtocol.h
+    src/kiwi/KiwiProtocol.cpp
+    src/kiwi/KiwiAudio.h
+    src/kiwi/KiwiAudio.cpp
+    src/kiwi/KiwiReceiver.h
+    src/kiwi/KiwiReceiver.cpp
+)
+target_include_directories(test_kiwi PRIVATE src)
+target_link_libraries(test_kiwi PRIVATE Qt6::Core Qt6::Network
+    Qt6::WebSockets Qt6::Multimedia)
+if(MSVC)
+    target_compile_options(test_kiwi PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_web_receivers EXCLUDE_FROM_ALL
+    scratch/test_web_receivers.cpp
+    src/webreceivers.h
+    src/webreceivers.cpp
+)
+target_include_directories(test_web_receivers PRIVATE src)
+target_link_libraries(test_web_receivers PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_web_receivers PRIVATE /utf-8 /Zc:preprocessor)
+endif()
 
 add_executable(test_band_jump EXCLUDE_FROM_ALL
     scratch/test_band_jump.cpp
@@ -1170,6 +1332,131 @@ add_executable(test_wav_io EXCLUDE_FROM_ALL
 target_include_directories(test_wav_io PRIVATE src)
 if(MSVC)
     target_compile_options(test_wav_io PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# SWR check for radio-keyed CW (CwSwrDwell.h).  Qt-free; EXCLUDE_FROM_ALL.
+add_executable(test_cw_swr EXCLUDE_FROM_ALL
+    scratch/test_cw_swr.cpp
+    src/tx/CwSwrDwell.h
+)
+target_include_directories(test_cw_swr PRIVATE src)
+if(MSVC)
+    target_compile_options(test_cw_swr PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# AGC remembered per band and mode (agcmemory.h).
+add_executable(test_agc_memory EXCLUDE_FROM_ALL
+    scratch/test_agc_memory.cpp
+    src/agcmemory.h
+    src/agcmemory.cpp
+)
+target_include_directories(test_agc_memory PRIVATE src)
+target_link_libraries(test_agc_memory PRIVATE Qt6::Core)
+set_target_properties(test_agc_memory PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_agc_memory PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Phase rotator "Learn my voice" (PhrotLearn.h), checked with the real engine.
+add_executable(test_phrot_learn EXCLUDE_FROM_ALL
+    scratch/test_phrot_learn.cpp
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+)
+target_include_directories(test_phrot_learn PRIVATE src)
+target_link_libraries(test_phrot_learn PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_phrot_learn PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_phrot_box EXCLUDE_FROM_ALL
+    scratch/test_phrot_box.cpp
+    src/phrotlearnbox.h
+    src/phrotlearnbox.cpp
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+)
+target_include_directories(test_phrot_box PRIVATE src)
+target_link_libraries(test_phrot_box PRIVATE Qt6::Widgets)
+set_target_properties(test_phrot_box PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_phrot_box PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Power curve per band (PowerRun.h), against a pretend radio.
+add_executable(test_power_run EXCLUDE_FROM_ALL
+    scratch/test_power_run.cpp
+    src/powercurvebox.h
+    src/powercurvebox.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+    src/bands.h
+    src/bands.cpp
+)
+target_include_directories(test_power_run PRIVATE src)
+target_link_libraries(test_power_run PRIVATE Qt6::Widgets)
+set_target_properties(test_power_run PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_power_run PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Drive and Tune sliders in watts, with the real TxPanel.qml.
+add_executable(test_drive_watts EXCLUDE_FROM_ALL
+    scratch/test_drive_watts.cpp
+    src/drivewatts.h
+    src/drivewatts.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+)
+target_include_directories(test_drive_watts PRIVATE src)
+target_compile_definitions(test_drive_watts PRIVATE LYRA_QML="${CMAKE_SOURCE_DIR}/src/qml")
+target_link_libraries(test_drive_watts PRIVATE Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Qml)
+set_target_properties(test_drive_watts PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_drive_watts PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# True Peak ALC with the real engine: peaks between samples stay under full.
+add_executable(test_true_peak EXCLUDE_FROM_ALL
+    scratch/test_true_peak.cpp
+)
+target_link_libraries(test_true_peak PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_true_peak PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# A slow MIDI service must not hold up the window (BackgroundList.h).
+add_executable(test_background_list EXCLUDE_FROM_ALL
+    scratch/test_background_list.cpp
+)
+target_include_directories(test_background_list PRIVATE src)
+target_link_libraries(test_background_list PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_background_list PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# PureSignal correction numbers for Amp View (PsCorrNumbers.h).
+add_executable(test_ps_corr_numbers EXCLUDE_FROM_ALL
+    scratch/test_ps_corr_numbers.cpp
+)
+target_include_directories(test_ps_corr_numbers PRIVATE src)
+if(MSVC)
+    target_compile_options(test_ps_corr_numbers PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Pulsed tune (TunePulse.h), and the pulses the real engine makes.
+add_executable(test_tune_pulse EXCLUDE_FROM_ALL
+    scratch/test_tune_pulse.cpp
+    src/tx/TunePulse.h
+)
+target_include_directories(test_tune_pulse PRIVATE src)
+target_link_libraries(test_tune_pulse PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_tune_pulse PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Instant replay test (InstantReplay.h).  Qt-free; EXCLUDE_FROM_ALL.
@@ -1275,6 +1562,22 @@ target_link_libraries(test_divext PRIVATE Qt6::Core)
 set_target_properties(test_divext PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 if(MSVC)
     target_compile_options(test_divext PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Automatic diversity: Lyra's DivExt + AutoNull on the shipped wdsp.dll with
+# made-up signals.  No radio.
+add_executable(test_autonull EXCLUDE_FROM_ALL
+    scratch/test_autonull.cpp
+    src/dsp/Diversity.h
+    src/dsp/Diversity.cpp
+    src/wdsp_native.h
+    src/wdsp_native.cpp
+)
+target_include_directories(test_autonull PRIVATE src)
+target_link_libraries(test_autonull PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+set_target_properties(test_autonull PROPERTIES AUTOUIC OFF AUTORCC OFF)
+if(MSVC)
+    target_compile_options(test_autonull PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # #50 / #59 — native parametric EQ engine unit test (Lyra-native RBJ
@@ -1395,6 +1698,33 @@ endif()
 
 # TX monitor copy of the finished transmit signal: input untouched, level,
 # aliasing, stale block.  No Qt.
+add_executable(test_monitor_filter EXCLUDE_FROM_ALL scratch/test_monitor_filter.cpp
+    src/dsp/MonitorFilter.h)
+target_include_directories(test_monitor_filter PRIVATE src)
+if(MSVC)
+    target_compile_options(test_monitor_filter PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+add_executable(test_paddle_key EXCLUDE_FROM_ALL scratch/test_paddle_key.cpp
+    src/tx/PaddleKey.h src/wire/P2TxPackets.cpp src/wire/P2TxPackets.h)
+target_include_directories(test_paddle_key PRIVATE src)
+target_link_libraries(test_paddle_key PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_paddle_key PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+add_executable(test_tci_key_watch EXCLUDE_FROM_ALL scratch/test_tci_key_watch.cpp
+    src/tci/TciKeyWatch.h)
+target_include_directories(test_tci_key_watch PRIVATE src)
+target_link_libraries(test_tci_key_watch PRIVATE Qt6::Core Qt6::Network Qt6::WebSockets)
+if(MSVC)
+    target_compile_options(test_tci_key_watch PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+add_executable(test_vox EXCLUDE_FROM_ALL scratch/test_vox_detector.cpp
+    src/tx/VoxDetector.cpp src/tx/VoxDetector.h src/tx/VoxKeyGate.h
+    src/tx/MicLevelMeter.h)
+target_include_directories(test_vox PRIVATE src)
+if(MSVC)
+    target_compile_options(test_vox PRIVATE /utf-8 /Zc:preprocessor)
+endif()
 add_executable(test_tx_audio_tap EXCLUDE_FROM_ALL scratch/test_tx_audio_tap.cpp
     src/dsp/TxAudioTap.h)
 target_include_directories(test_tx_audio_tap PRIVATE src)

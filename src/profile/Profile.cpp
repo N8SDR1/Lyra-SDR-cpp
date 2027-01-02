@@ -43,6 +43,8 @@ QJsonObject Profile::toJson() const {
     o["levelerMaxGainLinear"] = levelerMaxGainLinear;
     o["levelerDecayMs"]       = levelerDecayMs;
     o["phrotEnabled"]  = phrotEnabled;       // v4 #109
+    o["phrotVoiceOn"]  = phrotVoiceOn;
+    o["phrotVoiceHz"]  = phrotVoiceHz;
     o["fmDeviationHz"] = fmDeviationHz;       // v4 #107
     o["ctcssEnabled"]  = ctcssEnabled;        // v4 #107
     o["ctcssToneHz"]   = ctcssToneHz;         // v4 #107
@@ -104,6 +106,8 @@ Profile Profile::fromJson(const QString &name, const QJsonObject &o) {
     if (o.contains("levelerMaxGainLinear")) p.levelerMaxGainLinear = o["levelerMaxGainLinear"].toDouble(p.levelerMaxGainLinear);
     if (o.contains("levelerDecayMs"))       p.levelerDecayMs       = o["levelerDecayMs"].toInt(p.levelerDecayMs);
     if (o.contains("phrotEnabled"))  p.phrotEnabled  = o["phrotEnabled"].toBool(p.phrotEnabled);
+    if (o.contains("phrotVoiceOn"))  p.phrotVoiceOn  = o["phrotVoiceOn"].toBool(p.phrotVoiceOn);
+    if (o.contains("phrotVoiceHz"))  p.phrotVoiceHz  = o["phrotVoiceHz"].toDouble(p.phrotVoiceHz);
     if (o.contains("fmDeviationHz")) p.fmDeviationHz = o["fmDeviationHz"].toDouble(p.fmDeviationHz);
     if (o.contains("ctcssEnabled"))  p.ctcssEnabled  = o["ctcssEnabled"].toBool(p.ctcssEnabled);
     if (o.contains("ctcssToneHz"))   p.ctcssToneHz   = o["ctcssToneHz"].toDouble(p.ctcssToneHz);
@@ -156,6 +160,8 @@ bool Profile::sameValues(const Profile &b) const {
         && dEq(levelerMaxGainLinear, b.levelerMaxGainLinear)
         && levelerDecayMs == b.levelerDecayMs
         && phrotEnabled == b.phrotEnabled
+        && phrotVoiceOn == b.phrotVoiceOn
+        && (!phrotVoiceOn || dEq(phrotVoiceHz, b.phrotVoiceHz))   // kept, not used, while off
         && dEq(fmDeviationHz, b.fmDeviationHz)
         && ctcssEnabled == b.ctcssEnabled
         && dEq(ctcssToneHz, b.ctcssToneHz)
@@ -273,6 +279,9 @@ QStringList Profile::changesTo(const Profile &live) const {
     real(tr("Leveler max gain"), levelerMaxGainLinear, live.levelerMaxGainLinear, "");
     whole(tr("Leveler decay"), levelerDecayMs, live.levelerDecayMs, " ms");
     onOff(tr("PHROT"), phrotEnabled, live.phrotEnabled);
+    onOff(tr("PHROT my voice"), phrotVoiceOn, live.phrotVoiceOn);
+    if (phrotVoiceOn && live.phrotVoiceOn)
+        real(tr("PHROT voice frequency"), phrotVoiceHz, live.phrotVoiceHz, " Hz");
     real(tr("FM deviation"), fmDeviationHz, live.fmDeviationHz, " Hz");
     onOff(tr("CTCSS tone"), ctcssEnabled, live.ctcssEnabled);
     real(tr("CTCSS frequency"), ctcssToneHz, live.ctcssToneHz, " Hz");

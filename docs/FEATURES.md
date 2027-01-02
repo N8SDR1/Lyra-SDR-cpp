@@ -1,7 +1,7 @@
 # Lyra (C++23 / Qt 6 rebuild) — Feature Catalog
 
-> **Live tree is v0.25.57 M56.** Dual panadapters, Diversity, PureSignal,
-> WDSP 2.11, CW decode, QRV board (opt-in), and ASIO-for-VAC (test) are in the published Windows
+> **Live tree is v0.26.0 RR Lyrae.** Dual panadapters, Diversity, PureSignal,
+> WDSP 2.2, CW decode, QRV board (opt-in), and ASIO-for-VAC (test) are in the published Windows
 > installer. This file is the **2026-05-20 rebuild lock**, not current status.
 > Operator checklist: [Feature Status](https://github.com/N8SDR1/Lyra-SDR-cpp/wiki/Feature-Status)
 > · [Releases](https://github.com/N8SDR1/Lyra-SDR-cpp/releases/latest).

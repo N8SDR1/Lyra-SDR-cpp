@@ -85,7 +85,15 @@
 #include "wire/CMaster.h"
 #include "wire/Router.h"      // create_router/destroy_router (reference: via cmcomm.h)
 #include "wire/wdspcalls.h"   // the operator-approved wdsp.dll linkage seam
+#include "tx/MicLevelMeter.h" // VOX level (read-only)
+#include "tx/PhrotLearn.h"    // "Learn my voice" (read-only)
+#include "wire/P2TxCmaster.h" // p2TxMicHeld
 #include "wire/TxGain.h"      // create_txgain/destroy_txgain/xtxgain (TX power gain block)
+
+#include <atomic>
+
+// Voice keyer clip hook (SendpTxClip).  Not in the pcm struct: it outlives it.
+static std::atomic<int (*)(int, double*)> g_txClip{nullptr};
 
 namespace lyra::wire {
 
@@ -392,7 +400,7 @@ void xcmaster (int stream)
 	switch (stype (stream))
 	{
 #pragma warning(suppress: 4101)  // verbatim text wins: rx/j/k/disp serve the DEFERRED case-0 body below
-	int rx, tx, j, k, disp;
+	int rx, tx, j, k, disp, clip;
 
 	case 0:  // standard receiver
 		// DEFERRED [WdspEngine hybrid — operator-approved]: the RX
@@ -449,6 +457,19 @@ void xcmaster (int stream)
 			else
 				memset (pcm->in[stream], 0, pcm->xcm_insize[stream] * sizeof (complex));
 		}
+		// VOX level (Lyra-native, read-only): the mic the operator chose.
+		// Audio from a TCI program never counts as speech.
+		if (_InterlockedAnd (&pcm->xmtr[tx].use_tci_audio, 1))
+			lyra::tx::voxMicLevel().feedSilence();
+		else if (!_InterlockedAnd (&pcm->xmtr[tx].use_vac_audio, 1) && p2TxMicHeld())
+			lyra::tx::voxMicLevel().hold();
+		else
+			lyra::tx::voxMicLevel().feed(reinterpret_cast<const double *>(pcm->in[stream]), pcm->xcm_insize[stream]);
+		// Voice keyer: records the chosen mic, or replaces it with a clip.
+		// After the VOX level, so a clip never counts as speech.
+		clip = 0;
+		if (auto *txClip = g_txClip.load(std::memory_order_acquire))
+			clip = txClip(pcm->xcm_insize[stream], reinterpret_cast<double *>(pcm->in[stream]));
 		// DEFERRED [pipe unported — diagnostic tap]:
 		//   xpipe (stream, 0, pcm->in);
 		// DEFERRED [dexp/VOX v0.2.3]:
@@ -459,7 +480,7 @@ void xcmaster (int stream)
 		// skipped when tx_rack_bypass is set (digital modes DIGU/DIGL) so the
 		// mic DSP never touches digital audio; each hook is also a no-op when
 		// its stage is unset / bypassed (the registered cb checks).
-		if (!_InterlockedAnd (&pcm->tx_rack_bypass, 1)) {
+		if (clip != 2 && !_InterlockedAnd (&pcm->tx_rack_bypass, 1)) {
 			if (pcm->TxSpeechProcess)
 				(*pcm->TxSpeechProcess)(pcm->xcm_insize[stream], pcm->in[stream]);
 			if (pcm->TxEqProcess)
@@ -469,6 +490,10 @@ void xcmaster (int stream)
 			if (pcm->TxPlateProcess)
 				(*pcm->TxPlateProcess)(pcm->xcm_insize[stream], pcm->in[stream]);
 		}
+		// Phase rotator "Learn my voice" (Lyra-native, read-only): the live
+		// mic as it enters the modulator.  Returns at once unless learning.
+		if (clip == 0 && !_InterlockedAnd (&pcm->xmtr[tx].use_tci_audio, 1) && !p2TxMicHeld())
+			lyra::tx::phrotCapture().feed(reinterpret_cast<const double *>(pcm->in[stream]), pcm->xcm_insize[stream]);
 		if (pcm->TxBurstProcess)
 			(*pcm->TxBurstProcess)(pcm->xcm_insize[stream], pcm->in[stream]);
 		// Speech-shaped cal stimulus.  Last writer before the modulator
@@ -594,6 +619,12 @@ PORT
 void SendpTxOutMonitorTap (void (*Tap)(int nsamples, int rate, const double* buff))
 {
 	pcm->TxOutMonitorTap = Tap;
+}
+
+PORT
+void SendpTxClip (int (*Clip)(int nsamples, double* buff))
+{
+	g_txClip.store(Clip, std::memory_order_release);
 }
 
 PORT

@@ -66,9 +66,10 @@ void VoiceKeyer::setGainDb(double db) {
     gainDb_ = db;
     save();
     // Ride an in-progress OTA transmission live (not just on the next play).
-    if (player_ && player_->playing() && !playingId_.isEmpty()) {
+    if (player_ && player_->playing() && !playingId_.isEmpty()
+        && playingId_ != QLatin1String("@recording")) {
         const double clip = bank_ ? bank_->gainDbOf(playingId_) : 0.0;
-        player_->setGain(std::pow(10.0, (gainDb_ + clip) / 20.0));
+        player_->setGain(std::pow(10.0, (gainDb_ + clip - micComp_) / 20.0));
     }
     emit gainDbChanged();
 }
@@ -109,18 +110,76 @@ void VoiceKeyer::play(const QString &id, bool ota) {
     auto samples = bank_->loadSamples(id);
     if (!samples || samples->empty()) return;
 
-    const double clipGainDb = bank_->gainDbOf(id);
-    ClipRecorderPlayer::PlayOptions opt;
-    opt.ota       = ota;
-    opt.bypassDsp = bypassDsp_;   // the voice keyer's single Bypass-TX-DSP toggle
-    opt.gainLin   = std::pow(10.0, (gainDb_ + clipGainDb) / 20.0);
+    // What you heard goes out as it sounded; your own messages go through
+    // your mic settings like live speech.
+    const bool rx = bank_->kindOf(id) == ClipBank::Rx;
+    startOta(std::move(samples), rx || bypassDsp_,
+             gainDb_ + bank_->gainDbOf(id), id);
+    Q_UNUSED(ota);
+}
 
-    if (!player_->play(std::move(samples), opt)) return;   // busy / key-blocked
+namespace { const QString kRecordingId = QStringLiteral("@recording"); }
+
+bool VoiceKeyer::startOta(std::shared_ptr<const std::vector<float>> mono,
+                          bool bypass, double gainDb, const QString &id,
+                          QString *why) {
+    auto no = [why](const QString &t) { if (why) *why = t; return false; };
+    if (modeOk_ && !modeOk_())
+        return no(tr("Pick a voice mode first (SSB, AM or FM)."));
+    const bool heard = id == kRecordingId
+        || (bank_ && bank_->kindOf(id) == ClipBank::Rx);
+    micComp_ = heard && micGainDb_ ? micGainDb_() : 0.0;
+    ClipRecorderPlayer::PlayOptions opt;
+    opt.ota         = true;
+    opt.bypassDsp   = bypass;
+    opt.leadSamples = 48000 / 10;
+    opt.tailSamples = 48000 * 15 / 100;
+    opt.gainLin     = std::pow(10.0, (gainDb - micComp_) / 20.0);
+    if (!player_->play(std::move(mono), opt))
+        return no(tr("The radio is already transmitting."));
+    if (keyWanted_ && !keyWanted_()) {          // TX Inhibit and the like
+        player_->stop();
+        return no(tr("Transmit is blocked right now. Check TX Inhibit."));
+    }
     playingId_ = id;
-    ota_       = ota;
+    ota_       = true;
+    stalled_   = 0;
+    lastPulls_ = player_->pulls();
     poll_->start();
     emit playingChanged();
     emit progressChanged();
+    return true;
+}
+
+QString VoiceKeyer::sendRecording(std::vector<float> mono) {
+    if (!live_) return tr("Tick Enable TX first.");
+    if (!player_ || mono.empty()) return tr("Nothing to send here.");
+    if (mono.size() > size_t(kSendMaxSec) * 48000)
+        mono.resize(size_t(kSendMaxSec) * 48000);
+    // Bring it to a normal level, at most 20 dB up: recordings are often
+    // quiet, and ALC should not have to do the work.
+    float peak = 0.0f;
+    for (const float v : mono) peak = std::max(peak, std::abs(v));
+    if (peak < 1e-4f) return tr("That part of the recording is silent.");
+    sendAutoDb_ = std::min(20.0, 20.0 * std::log10(0.7 / double(peak)));
+    QString why;
+    startOta(std::make_shared<const std::vector<float>>(std::move(mono)),
+             true, sendAutoDb_ + sendLevelDb_, kRecordingId, &why);
+    return why;
+}
+
+void VoiceKeyer::setSendLevelDb(double db) {
+    db = std::clamp(db, -20.0, 10.0);
+    if (std::abs(db - sendLevelDb_) < 1e-9) return;
+    sendLevelDb_ = db;
+    save();
+    if (sendingRecording())
+        player_->setGain(std::pow(10.0,
+            (sendAutoDb_ + sendLevelDb_ - micComp_) / 20.0));
+}
+
+bool VoiceKeyer::sendingRecording() const {
+    return playingId_ == kRecordingId && player_ && player_->playing();
 }
 
 void VoiceKeyer::stop() {
@@ -142,7 +201,19 @@ void VoiceKeyer::onPollTick() {
     bool active = false;
     if (recording_) { emit recordMsChanged(); active = true; }
     if (reviewSink_ && !reviewingId_.isEmpty()) { emit progressChanged(); active = true; }
-    if (player_ && player_->playing()) { emit progressChanged(); active = true; }
+    if (player_ && player_->playing()) {
+        // Nothing takes the clip (stream stopped or lost): never sit keyed.
+        const unsigned p = player_->pulls();
+        stalled_   = p == lastPulls_ ? stalled_ + 1 : 0;
+        lastPulls_ = p;
+        if (stalled_ * poll_->interval() > 1000) {
+            player_->stop();
+            player_->stop();        // the second one skips the wait
+            stalled_ = 0;
+        }
+        emit progressChanged();
+        active = true;
+    }
     else if (!playingId_.isEmpty()) {   // clip finished / drained on its own
         playingId_.clear();
         emit playingChanged();
@@ -320,6 +391,8 @@ void VoiceKeyer::load() {
     s.beginGroup(QStringLiteral("clips"));
     gainDb_    = std::clamp(s.value(QStringLiteral("playbackGainDb"), 0.0).toDouble(),
                             -40.0, 20.0);
+    sendLevelDb_ = std::clamp(
+        s.value(QStringLiteral("sendLevelDb"), 0.0).toDouble(), -20.0, 10.0);
     bypassDsp_ = s.value(QStringLiteral("bypassDsp"), false).toBool();
     live_      = s.value(QStringLiteral("txEnabled"), false).toBool();   // opt-in, default OFF
     recordMaxSec_ = std::clamp(s.value(QStringLiteral("recordMaxSec"), 300).toInt(), 5, 300);
@@ -332,6 +405,7 @@ void VoiceKeyer::save() const {
     s.beginGroup(QStringLiteral("clips"));
     s.setValue(QStringLiteral("playbackGainDb"), gainDb_);
     s.setValue(QStringLiteral("bypassDsp"), bypassDsp_);
+    s.setValue(QStringLiteral("sendLevelDb"), sendLevelDb_);
     s.setValue(QStringLiteral("txEnabled"), live_);
     s.setValue(QStringLiteral("recordMaxSec"), recordMaxSec_);
     s.setValue(QStringLiteral("recordDelaySec"), recordDelaySec_);

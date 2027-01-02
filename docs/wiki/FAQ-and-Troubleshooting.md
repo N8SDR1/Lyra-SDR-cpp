@@ -149,7 +149,7 @@ at a time. The connected one is shown green/bold in the list.
 
 **NNR vs NR vs NR-C — which one?**
 - **NR** — classic WDSP EMNR (Modes 1–4, AEPF, NPE).
-- **NNR** — WDSP 2.11 neural denoiser. **Standard** is the default (lighter
+- **NNR** — WDSP 2.2 neural denoiser. **Standard** is the default (lighter
   CPU); **Premium** uses more and is comfortable on the Recommended PC tier.
   In **CWU / CWL** Lyra uses the CW-trained version of the model you picked.
   Mask runs **−10…−50 dB**, default **−40**. **NR** and **NNR** cannot run
@@ -164,6 +164,11 @@ at a time. The connected one is shown green/bold in the list.
   **Radio headphones / speaker** = plug into the radio; **PC sound device** = pick the right Windows output + host API.
 - On the HL2 jack, some firmware swaps L/R — there's a swap option if one ear
   is silent.
+
+**Too much hiss in my headphones with Auto AGC.**
+Right-click the **AGC** cell on the DSP + Audio panel. With **Auto** on, set
+the **off** number to about **25**; higher = less hiss, lower = weak signals
+louder. Since **v0.26.0** there is a slider for it beside the AGC cell.
 
 **Pops / clicks / glitches in the audio.**
 - Use a **wired** connection (ideally a dedicated NIC straight to the HL2),
@@ -284,6 +289,13 @@ That is **Path B** — not a virtual cable. **Out** = headset **speakers**.
 **Input** = headset **mic**, **Output** = `(none)`. Watch **MIC**, not
 watts. Windows Sound → Input must move when you speak. Step list:
 **[First Voice Setup → Path B](First-Voice-Setup)**.
+
+**Lyra went into transmit by itself.**
+Something pressed PTT. Common ones: the **space bar** (also from a shortcut
+pad or a Bluetooth remote that sends Space), a **foot switch** that is stuck
+or held, **VOX**, **MIDI**, or a logger or digital program over **TCI / CAT**.
+Unplug or switch them off one at a time. **TX Inhibit** blocks them all while
+you look. Since **v0.26.0**, **Help → Show Log…** says what keyed it.
 
 **I key up but there's no/low power.**
 - Make sure **TX drive** is above 0 and, if your build requires it,

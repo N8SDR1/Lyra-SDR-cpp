@@ -76,6 +76,25 @@ Rectangle {
     function rawToPct(raw) { return Math.round(raw * 100 / 255) }
     function pctToRaw(pct) { return Math.round(pct * 255 / 100) }
 
+    // Drive and Tune in watts (optional).  The slider keeps its 0..100 travel
+    // and only its meaning changes, so switching over can never move a
+    // setting.  `rev` makes the bindings follow a new band or curve.
+    readonly property bool inWatts: DriveWatts.active
+    function wattsText(w) { return w.toFixed(w < 100 ? 1 : 0) + qsTr(" W") }
+    function wattsPos(w)  { return DriveWatts.top > 0 ? Math.min(100, w * 100 / DriveWatts.top) : 0 }
+    function wattsStep(ev) {
+        return (ev.angleDelta.y > 0 ? 1 : -1) * DriveWatts.top
+               / ((ev.modifiers & Qt.ShiftModifier) ? 8 : 40)
+    }
+    function drivePos() {
+        return DriveWatts.rev >= 0 && inWatts ? wattsPos(DriveWatts.ofRaw(Stream.txDriveLevel))
+                                              : rawToPct(Stream.txDriveLevel)
+    }
+    function tunePos() {
+        return DriveWatts.rev >= 0 && inWatts ? wattsPos(DriveWatts.ofPct(Prefs.tuneDrivePct))
+                                              : Prefs.tuneDrivePct
+    }
+
     // Press-intent decay timer (#18 — see pressIntent property above).
     Timer {
         id: pressIntentTimer
@@ -118,15 +137,21 @@ Rectangle {
 
         Rectangle {
             id: p2StateChip
+            // Keyed with Enable PA off: relays click, no real power.
+            readonly property bool paOff: P2Bridge.txTransmitting
+                                          && !P2Bridge.txPaEnabled
+                                          && !P2Bridge.txFaultLatched
             visible: P2Bridge.running
             Layout.preferredWidth: 92
             Layout.preferredHeight: 26
             radius: 4
             color: P2Bridge.txFaultLatched ? root.cMox
+                 : p2StateChip.paOff ? "#e08a1e"
                  : P2Bridge.txTransmitting ? root.cMox
                  : P2Bridge.txBenchArmed ? "#3a2a14"
                  : "#12252e"
             border.color: P2Bridge.txFaultLatched ? root.cMoxEdge
+                        : p2StateChip.paOff ? "#ffc46b"
                         : P2Bridge.txTransmitting ? root.cMoxEdge
                         : P2Bridge.txBenchArmed ? root.cOn
                         : root.cAccent
@@ -139,12 +164,14 @@ Rectangle {
                 elide: Text.ElideRight
                 clip: true
                 text: P2Bridge.txFaultLatched ? qsTr("P2 FAULT")
+                    : p2StateChip.paOff ? qsTr("PA OFF")
                     : P2Bridge.txTransmitting ? qsTr("P2 TX")
                     : !P2Bridge.txHardwareSupported ? qsTr("P2 RX ONLY")
                     : P2Bridge.txBenchArmed ? qsTr("P2 ARMED")
                     : P2Bridge.txTransportReady ? qsTr("P2 SAFE")
                     : qsTr("P2 PRIME")
-                color: (P2Bridge.txFaultLatched || P2Bridge.txTransmitting)
+                color: p2StateChip.paOff ? "#141414"
+                    : (P2Bridge.txFaultLatched || P2Bridge.txTransmitting)
                     ? "#ffffff"
                     : P2Bridge.txBenchArmed ? root.cOn : root.cAccent
                 font.bold: true
@@ -153,7 +180,10 @@ Rectangle {
             HoverHandler { id: p2StateHover }
             LyraHoverHelp {
                 title: qsTr("P2")
-                text: P2Bridge.txStatus
+                text: (p2StateChip.paOff
+                       ? qsTr("Enable PA is off, so there is no real power out. Turn it on in Settings > Hardware > Transmit.\n")
+                       : "")
+                      + P2Bridge.txStatus
                       + qsTr("\nDUC FIFO: %1 samples. Bench drive ceiling: %2%.")
                           .arg(P2Bridge.ducFifoSamples)
                           .arg(P2Bridge.txDriveLimitPercent)
@@ -173,19 +203,29 @@ Rectangle {
         LyraSlider {
             id: driveSlider
             Layout.preferredWidth: 90    // shortened to reclaim panel width for the CAP chip + button cluster
-            from: 0; to: 100; stepSize: 1; snapMode: Slider.SnapAlways
-            value: root.rawToPct(Stream.txDriveLevel)
-            onMoved: Stream.setTxDriveLevel(root.pctToRaw(value))
+            from: 0; to: 100; stepSize: root.inWatts ? 0 : 1; snapMode: Slider.SnapAlways
+            value: root.drivePos()
+            onMoved: Stream.setTxDriveLevel(root.inWatts
+                         ? DriveWatts.rawFor(value * DriveWatts.top / 100)
+                         : root.pctToRaw(value))
             helpTitle: qsTr("Drive")
             helpText: {
                 var t = qsTr("How hard the radio drives its PA. 0 % = no carrier even with PA + MOX. Start LOW (5–10 %) on a dummy load; raise while watching the watt-meter. Wheel ±1 (Shift = 5 %).")
                 if (P2Bridge.running && !P2Bridge.txOnAirValidated)
                     t += qsTr(" P2 bench ceiling is %1% (Settings → TX).")
                          .arg(P2Bridge.txDriveLimitPercent)
+                if (root.inWatts)
+                    t = qsTr("In watts, from the curve measured on this band, for a steady carrier. Now %1 %. Turn watts on or off in Settings → PA Gain.")
+                            .arg(root.rawToPct(Stream.txDriveLevel)) + "\n" + t
                 return t
             }
             WheelHandler {
                 onWheel: (ev) => {
+                    if (root.inWatts) {
+                        Stream.setTxDriveLevel(DriveWatts.rawStep(
+                            Stream.txDriveLevel, root.wattsStep(ev)))
+                        return
+                    }
                     var step = (ev.modifiers & Qt.ShiftModifier) ? 5 : 1
                     var nv = driveSlider.value + (ev.angleDelta.y > 0 ? step : -step)
                     nv = Math.max(0, Math.min(100, nv))
@@ -204,12 +244,13 @@ Rectangle {
             readonly property bool p2Capped: P2Bridge.running
                 && !P2Bridge.txOnAirValidated
                 && P2Bridge.txDriveLimitPercent < sliderPct
-            text: (p2Capped ? P2Bridge.txDriveLimitPercent : sliderPct)
-                  + qsTr(" %")
+            text: root.inWatts && !p2Capped && DriveWatts.rev >= 0
+                  ? root.wattsText(DriveWatts.ofRaw(Stream.txDriveLevel))
+                  : (p2Capped ? P2Bridge.txDriveLimitPercent : sliderPct) + qsTr(" %")
             color: p2Capped ? root.cOn : cText
             font.family: "Consolas"
             font.bold: true
-            Layout.preferredWidth: 44
+            Layout.preferredWidth: root.inWatts ? 54 : 44
             HoverHandler { id: drivePctHov }
             LyraHoverHelp {
                 title: qsTr("Drive")
@@ -470,13 +511,19 @@ Rectangle {
             id: tuneDriveSlider
             visible: Prefs.tuneDriveMode === 1   // TuneDriveTune (live per-band tune slider)
             Layout.preferredWidth: 110
-            from: 0; to: 100; stepSize: 1; snapMode: Slider.SnapAlways
-            value: Prefs.tuneDrivePct
-            onMoved: Prefs.tuneDrivePct = value
+            from: 0; to: 100; stepSize: root.inWatts ? 0 : 1; snapMode: Slider.SnapAlways
+            value: root.tunePos()
+            onMoved: Prefs.tuneDrivePct = root.inWatts
+                         ? DriveWatts.pctFor(value * DriveWatts.top / 100) : value
             helpTitle: qsTr("Tune drive")
             helpText: qsTr("Drive % applied only while TUN is armed. Per-band. Watch drv=/iq= on the status line while you drag.")
             WheelHandler {
                 onWheel: (ev) => {
+                    if (root.inWatts) {
+                        Prefs.tuneDrivePct = DriveWatts.pctStep(
+                            Prefs.tuneDrivePct, root.wattsStep(ev))
+                        return
+                    }
                     var step = (ev.modifiers & Qt.ShiftModifier) ? 5 : 1
                     var nv = tuneDriveSlider.value + (ev.angleDelta.y > 0 ? step : -step)
                     nv = Math.max(0, Math.min(100, nv))
@@ -487,21 +534,28 @@ Rectangle {
             // persistence reload, per-band recall on band crossing).
             Connections {
                 target: Prefs
-                function onTuneDrivePctChanged() {
-                    if (tuneDriveSlider.value !== Prefs.tuneDrivePct)
-                        tuneDriveSlider.value = Prefs.tuneDrivePct
-                }
+                function onTuneDrivePctChanged() { tuneDriveSlider.follow() }
+            }
+            Connections {
+                target: DriveWatts
+                function onChanged() { tuneDriveSlider.follow() }
+            }
+            function follow() {
+                var v = root.tunePos()
+                if (value !== v) value = v
             }
         }
         // Live percent readback next to the slider (matches the
         // Drive/Mic readback idiom).
         Label {
             visible: Prefs.tuneDriveMode === 1   // TuneDriveTune (live per-band tune slider)
-            text: Prefs.tuneDrivePct + qsTr(" %")
+            text: root.inWatts && DriveWatts.rev >= 0
+                  ? root.wattsText(DriveWatts.ofPct(Prefs.tuneDrivePct))
+                  : Prefs.tuneDrivePct + qsTr(" %")
             color: cText
             font.family: "Consolas"
             font.bold: true
-            Layout.preferredWidth: 36
+            Layout.preferredWidth: root.inWatts ? 54 : 36
         }
 
         // ── VOX — voice-operated TX arm/keying lamp (#91) ───────────
@@ -590,7 +644,8 @@ Rectangle {
             checkable: false
             implicitWidth: 64
             implicitHeight: 26
-            text: qsTr("Tune")
+            // Pulses chosen in Settings → TX: say so before it is pressed.
+            text: Stream.tunePulse && !DeskLink.deskSide ? qsTr("Pulse") : qsTr("Tune")
             font.bold: true
             font.pixelSize: 12
             checked: DeskLink.deskSide ? DeskLink.tuneLit : Stream.tuneEnabled
@@ -630,7 +685,9 @@ Rectangle {
             HoverHandler { id: tunHov }
             LyraHoverHelp {
                 title: qsTr("Tune")
-                text: qsTr("Arms a dummy-load carrier at TX frequency and keys MOX. Click again to release. Useful when PA is on and Drive > 0%.")
+                text: Stream.tunePulse && !DeskLink.deskSide
+                      ? qsTr("Sends the tune carrier in short pulses, for loading an amplifier at full peak power with a low average. Click again to release. Lyra's watt meter reads low on pulses. Steady carrier or pulses: Settings → TX → Tune.")
+                      : qsTr("Arms a dummy-load carrier at TX frequency and keys MOX. Click again to release. Useful when PA is on and Drive > 0%. For pulses instead of a steady carrier: Settings → TX → Tune.")
                 hovered: tunHov.hovered
             }
         }

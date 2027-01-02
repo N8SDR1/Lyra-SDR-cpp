@@ -34,6 +34,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "tci/TciKeyWatch.h"
+
 class QWebSocketServer;
 class QWebSocket;
 class QTimer;
@@ -70,6 +72,7 @@ public:
     int     port() const      { return port_; }
     QString bindHost() const  { return bindHost_; }
     int     rateLimitMs() const { return rateLimitMs_; }
+    int     frozenLimitS() const { return frozenLimitS_; }
     bool    sendInitialState() const { return sendInitialState_; }
     bool    emulateExpertSdr3() const { return emulateExpertSdr3_; }
     bool    emulateSunSdr2() const    { return emulateSunSdr2_; }
@@ -78,6 +81,7 @@ public:
     void setPort(int p);
     void setBindHost(const QString &h);
     void setRateLimitMs(int ms);
+    void setFrozenLimitS(int s);   // 15..30, see tci/TciKeyWatch.h
     void setSendInitialState(bool on);
     void setEmulateExpertSdr3(bool on);
     void setEmulateSunSdr2(bool on);
@@ -152,6 +156,7 @@ private slots:
     void onTextMessage(const QString &msg);
     void onClientDisconnected();
     void onSmeterTick();
+    void onKeyWatchTick();      // drop a frozen program that holds TX
     void onMaintenanceTick();   // ping clients + prune dead sockets
     void onRlFlush();           // trailing-edge flush of rate-limited broadcasts
     // Task #33: TCI v2 §3.4 TX_CHRONO outbound pump — periodic when a
@@ -274,6 +279,10 @@ private:
     };
     QHash<QWebSocket *, StreamCfg> streams_;
     QTimer                *smeterTimer_ = nullptr;
+    QTimer                *keyWatchTimer_ = nullptr;
+    lyra::tci::TciKeyWatch keyWatch_;
+    QElapsedTimer          keyWatchClock_;
+    int                    frozenLimitS_ = lyra::tci::TciKeyWatch::kDefaultS;
     QTimer                *maintTimer_  = nullptr;   // ping + prune dead clients
     bool                   sensorsEnabled_ = false;
     bool                   txSensorsEnabled_ = false;

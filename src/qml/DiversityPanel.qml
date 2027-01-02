@@ -10,7 +10,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     implicitWidth: 520
-    implicitHeight: 420
+    implicitHeight: 450
     color: "#101820"
     border.color: "#2a4a5a"
 
@@ -24,13 +24,56 @@ Rectangle {
 
     readonly property bool blocked: Stream.moxActive
     readonly property bool lit: Stream.diversityArmed && !blocked
-    readonly property real gainDb: Stream.diversityGainDb
-    readonly property real phaseDeg: Stream.diversityPhaseDeg
+    // In Auto the dot and the steppers show what Auto is using.
+    readonly property bool autoOn: Stream.diversityAuto && Stream.diversityAutoCapable
+    readonly property bool autoLive: autoOn && lit && Stream.diversityAutoUsable
+    // Auto is on but the second antenna is not in the mix: the saved manual
+    // pair is not in use, so do not show it as if it were.
+    readonly property bool autoIdle: autoOn && !autoLive
+    readonly property bool manualOk: !blocked && !autoOn
+    readonly property real gainDb: autoLive
+        ? Math.max(-27, Math.min(27, Stream.diversityAutoGainDb))
+        : Stream.diversityGainDb
+    readonly property real phaseDeg: autoLive ? Stream.diversityAutoPhaseDeg
+                                              : Stream.diversityPhaseDeg
+    readonly property string autoText: {
+        if (!Stream.diversityAutoCapable) return qsTr("Needs WDSP 2.2")
+        if (!autoOn) return ""
+        if (blocked) return qsTr("Off while transmitting")
+        if (!lit) return qsTr("Press ON to start")
+        var d = Stream.diversityAutoFilterDb
+        var db = qsTr("%1 dB in your filter").arg((d > 0 ? "+" : "") + d.toFixed(1))
+        switch (Stream.diversityAutoState) {
+        case 1: return qsTr("Listening")
+        case 2: return qsTr("Nulling, %1").arg(db)
+        case 3: return qsTr("No common noise, main antenna only")
+        case 4: return Stream.diversityAutoUsable ? qsTr("Held, %1").arg(db)
+                                                  : qsTr("Held, main antenna only")
+        case 5: return qsTr("Press Acquire while the station is quiet")
+        case 6: return qsTr("Nulling, signal over the noise")
+        }
+        return ""
+    }
     readonly property string tip: blocked
         ? qsTr("Diversity is off while transmitting or PureSignal is live. It comes back when you unkey.")
-        : qsTr("Two converters, same frequency. Second RF is the RX2 jack (Ext1), not ANT2. Off while transmitting or PureSignal is live.")
+        : qsTr("Two converters, same frequency. The second antenna goes on the jack marked RX2, not ANT2 or an ANAN's Ext1. Leave the main receiver on its ANT jack. Off while transmitting or PureSignal is live.")
 
-    readonly property color vectorColor: blocked ? cMuted : (lit ? cOn : cCyan)
+    readonly property color vectorColor: blocked || autoIdle ? cMuted : (lit ? cOn : cCyan)
+
+    // Covers a stepper's number while Auto is not using it.
+    component IdleCover: Rectangle {
+        anchors.fill: parent
+        anchors.margins: 2
+        anchors.rightMargin: 20
+        z: 2
+        color: "#161e28"
+        Text {
+            anchors.centerIn: parent
+            text: "--"
+            color: root.cMuted
+            font.pixelSize: 12
+        }
+    }
 
     function radFor(db, radius) {
         var t = (db + 27) / 54
@@ -40,7 +83,7 @@ Rectangle {
     }
 
     function applyPolar(x, y) {
-        if (blocked)
+        if (!manualOk)
             return
         var g = polar.geom()
         var dx = x - g.cx
@@ -63,7 +106,8 @@ Rectangle {
         Stream.setDiversityPhaseDeg(deg)
     }
 
-    // Decoration only. The polar disc covers the middle, so the band and
+    // Decoration only, and a still picture: moving it costs up to a quarter
+    // of a processor core. The polar disc covers the middle, so the band and
     // the two comets live in the corner gutters that stay visible.
     Canvas {
         id: sky
@@ -93,18 +137,6 @@ Rectangle {
             }
             field = s
             requestPaint()
-        }
-
-        Timer {
-            interval: 50
-            repeat: true
-            // The panel's own window is never "visible" here; this follows
-            // the panel being shown or hidden.
-            running: sky.Window.visibility !== Window.Hidden
-            onTriggered: {
-                sky.t = (sky.t + 0.00115) % 1
-                sky.requestPaint()
-            }
         }
 
         // Orbit sits outside the disc so a comet shows in each corner, then
@@ -274,11 +306,12 @@ Rectangle {
                 to: 540
                 stepSize: 1
                 value: Math.round(root.gainDb * 20)
-                enabled: !root.blocked
+                enabled: root.manualOk
                 Layout.preferredWidth: 88
                 textFromValue: function (v) { return (v / 20).toFixed(2) }
                 valueFromText: function (t) { return Math.round(parseFloat(t) * 20) }
                 onValueModified: Stream.setDiversityGainDb(value / 20)
+                IdleCover { visible: root.autoIdle }
             }
             Label {
                 text: qsTr("dB")
@@ -297,11 +330,12 @@ Rectangle {
                 to: 1800
                 stepSize: 1
                 value: Math.round(root.phaseDeg * 10)
-                enabled: !root.blocked
+                enabled: root.manualOk
                 Layout.preferredWidth: 88
                 textFromValue: function (v) { return (v / 10).toFixed(1) }
                 valueFromText: function (t) { return Math.round(parseFloat(t) * 10) }
                 onValueModified: Stream.setDiversityPhaseDeg(value / 10)
+                IdleCover { visible: root.autoIdle }
             }
             Label {
                 text: qsTr("deg")
@@ -312,11 +346,164 @@ Rectangle {
             Item { Layout.fillWidth: true }
         }
 
+        RowLayout {
+            spacing: 8
+            Layout.fillWidth: true
+
+            Button {
+                id: autoBtn
+                focusPolicy: Qt.NoFocus
+                implicitWidth: 56
+                implicitHeight: 24
+                text: qsTr("AUTO")
+                enabled: Stream.diversityAutoCapable && !root.blocked
+                hoverEnabled: true
+                ToolTip.visible: hovered && Prefs.tooltipsEnabled
+                ToolTip.delay: 800
+                ToolTip.text: Stream.diversityAutoCapable
+                    ? qsTr("Lyra finds the gain and phase that cancel noise both antennas hear. The steppers and the dot show what it is using.")
+                    : qsTr("Automatic diversity needs WDSP 2.2.")
+                onClicked: Stream.setDiversityAuto(!Stream.diversityAuto)
+                readonly property bool on: Stream.diversityAuto
+                background: Rectangle {
+                    radius: 4
+                    color: autoBtn.on ? "#0c2418" : "#161e28"
+                    border.color: autoBtn.on ? root.cOn : "#2a3a4a"
+                    border.width: 1
+                }
+                contentItem: Text {
+                    text: autoBtn.text
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: !autoBtn.enabled ? "#4a5866"
+                         : (autoBtn.on ? root.cOn : root.cText)
+                    font.pixelSize: 11
+                }
+            }
+
+            LyraComboBox {
+                id: autoMode
+                Layout.preferredWidth: 118
+                font.pixelSize: 11
+                enabled: root.autoOn && !root.blocked
+                model: [qsTr("Wideband"), qsTr("Passband"), qsTr("Passband Auto")]
+                currentIndex: Stream.diversityAutoMode
+                onActivated: (i) => Stream.setDiversityAutoMode(i)
+                Connections {
+                    target: Stream
+                    function onDiversityAutoChanged() {
+                        autoMode.currentIndex = Stream.diversityAutoMode
+                    }
+                }
+                helpTitle: qsTr("What Auto listens to")
+                helpText: qsTr("Wideband: the noise around your frequency, outside your filter. Start here.\nPassband: what is inside your filter at the moment you press Acquire. Press it while the station you want is quiet.\nPassband Auto: the same, but a voice-trained network tells the station from the noise, so there is nothing to press.")
+            }
+
+            Button {
+                id: acqBtn
+                focusPolicy: Qt.NoFocus
+                implicitWidth: 62
+                implicitHeight: 24
+                text: qsTr("Acquire")
+                visible: Stream.diversityAutoMode > 0
+                enabled: root.autoOn && !root.blocked
+                hoverEnabled: true
+                ToolTip.visible: hovered && Prefs.tooltipsEnabled
+                ToolTip.delay: 800
+                ToolTip.text: qsTr("Learn the noise inside your filter now. Do it while the station you want is not sending.")
+                onClicked: Stream.acquireDiversityNull()
+                readonly property bool on: false
+                background: Rectangle {
+                    radius: 4
+                    color: acqBtn.on ? "#0c2418" : "#161e28"
+                    border.color: acqBtn.on ? root.cOn : "#2a3a4a"
+                    border.width: 1
+                }
+                contentItem: Text {
+                    text: acqBtn.text
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: !acqBtn.enabled ? "#4a5866"
+                         : (acqBtn.on ? root.cOn : root.cText)
+                    font.pixelSize: 11
+                }
+            }
+
+            Button {
+                id: holdBtn
+                focusPolicy: Qt.NoFocus
+                implicitWidth: 48
+                implicitHeight: 24
+                text: qsTr("Hold")
+                enabled: root.autoOn && !root.blocked && (Stream.diversityAutoUsable || Stream.diversityAutoHold)
+                hoverEnabled: true
+                ToolTip.visible: hovered && Prefs.tooltipsEnabled
+                ToolTip.delay: 800
+                ToolTip.text: qsTr("Freeze the gain and phase it has now. Changing band lets go.")
+                onClicked: Stream.setDiversityAutoHold(!Stream.diversityAutoHold)
+                readonly property bool on: Stream.diversityAutoHold
+                background: Rectangle {
+                    radius: 4
+                    color: holdBtn.on ? "#0c2418" : "#161e28"
+                    border.color: holdBtn.on ? root.cOn : "#2a3a4a"
+                    border.width: 1
+                }
+                contentItem: Text {
+                    text: holdBtn.text
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: !holdBtn.enabled ? "#4a5866"
+                         : (holdBtn.on ? root.cOn : root.cText)
+                    font.pixelSize: 11
+                }
+            }
+
+            Button {
+                id: keepBtn
+                focusPolicy: Qt.NoFocus
+                implicitWidth: 100
+                implicitHeight: 24
+                text: qsTr("Copy to manual")
+                enabled: root.autoOn && !root.blocked && Stream.diversityAutoUsable
+                hoverEnabled: true
+                ToolTip.visible: hovered && Prefs.tooltipsEnabled
+                ToolTip.delay: 800
+                ToolTip.text: qsTr("Put these numbers in Gain and Phase for this band and switch Auto off, so you can trim by hand.")
+                onClicked: Stream.keepDiversityNull()
+                readonly property bool on: false
+                background: Rectangle {
+                    radius: 4
+                    color: keepBtn.on ? "#0c2418" : "#161e28"
+                    border.color: keepBtn.on ? root.cOn : "#2a3a4a"
+                    border.width: 1
+                }
+                contentItem: Text {
+                    text: keepBtn.text
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: !keepBtn.enabled ? "#4a5866"
+                         : (keepBtn.on ? root.cOn : root.cText)
+                    font.pixelSize: 11
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            text: root.autoText
+            visible: text.length > 0
+            color: Stream.diversityAutoState === 2 ? root.cOn : root.cMuted
+            font.pixelSize: 11
+        }
+
         Canvas {
             id: polar
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 260
+            Layout.minimumHeight: 240
             renderStrategy: Canvas.Cooperative
 
             function geom() {
@@ -377,7 +564,7 @@ Rectangle {
                 ctx.lineWidth = 2
                 ctx.stroke()
 
-                var pr = root.radFor(root.gainDb, rad)
+                var pr = root.autoIdle ? 0 : root.radFor(root.gainDb, rad)
                 var ph = root.phaseDeg * Math.PI / 180
                 var px = cx + Math.cos(ph) * pr
                 var py = cy - Math.sin(ph) * pr
@@ -427,12 +614,13 @@ Rectangle {
                 function onGainDbChanged() { polar.requestPaint() }
                 function onPhaseDegChanged() { polar.requestPaint() }
                 function onVectorColorChanged() { polar.requestPaint() }
+                function onAutoIdleChanged() { polar.requestPaint() }
                 function onBlockedChanged() { polar.requestPaint() }
             }
 
             MouseArea {
                 anchors.fill: parent
-                enabled: !root.blocked
+                enabled: root.manualOk
                 hoverEnabled: true
                 preventStealing: true
                 onPressed: (mouse) => root.applyPolar(mouse.x, mouse.y)

@@ -1,0 +1,169 @@
+LYRA WDSP 2.2 TEST - READ ME FIRST
+
+This is a test copy of Lyra with the new WDSP 2.2.0 engine and its
+new PureSignal. It installs next to your normal Lyra and does not change it.
+
+
+BEFORE YOU START
+
+- Close your normal Lyra first. Only one Lyra can run at a time. If the
+  normal one is open, starting the test copy just brings that one to the front.
+- The first start takes several minutes while it optimizes FFT plans. This
+  happens once.
+- The first start brings over your normal Lyra settings. After that, the two
+  keep separate settings.
+- It does not connect by itself: press Start.
+- PureSignal starts OFF. Check your drive and power settings first.
+- The title bar shows [Lyra-WDSP22-Test], so you can tell them apart.
+
+
+THE TEST
+
+Use a dummy load first. Then use the same band, antenna, amp, drive and mic
+settings in both copies, a few minutes apart.
+
+ 1. Normal Lyra: PureSignal on, a two-tone test, then talk for 2 minutes.
+    Note the FB number and whether it stays steady.
+ 2. Close it, open the test copy, and do exactly the same.
+ 3. Compare:
+    - How fast does PureSignal lock?
+    - Does it stay locked while you talk?
+    - Is the FB number steadier or jumpier?
+    - Does your signal look cleaner? Ask someone with a panadapter.
+ 4. Then listen and transmit as you normally do: NR, notch, NB, AGC, SSB, CW,
+    AM or FM. Does anything sound different?
+ 5. Noise reduction changed too, so please compare:
+    - NNR on an AM station: is the low end of the voice fuller and steadier?
+    - NR2: is the voice clearer? It is about 1 dB quieter than before.
+    - NB and SNB: does clean speech sound untouched?
+    - NR or notch in FM: turning it on should no longer make it louder.
+
+
+NEW MESSAGES ON THE PURESIGNAL PANEL
+
+- RAISE LEVEL: your audio does not quite reach the level PureSignal needs.
+- OVER-DRIVE: the amplifier is over-driven. Reduce drive.
+- PS OFF: OVER-DRIVE: that happened three times in a row, so PureSignal
+  switched itself off. Reduce drive and turn it on again.
+
+
+NEW IN 0.25.57.14
+
+- Opening Settings > MIDI could freeze Lyra for ten seconds the first time
+  after starting the PC, while Windows woke up its MIDI service. Fixed. If
+  you use a controller: please check that it still connects, and that
+  unplugging it while transmitting (dummy load) still drops transmit.
+
+
+NEW IN 0.25.57.13
+
+- LIGHTS IN THE BUTTONS OF A MIDI CONTROLLER: Settings > MIDI > "Light the
+  controller's own buttons while their function is on". Try it in receive
+  first: does the button on your controller light when you switch its function
+  on in Lyra's window, and go dark again?
+- TRUE PEAK ALC: Settings > TX. Catches transmit peaks between the samples.
+  Off until you tick it. The difference is small.
+- Amp View: the correction numbers turn grey after you unkey.
+
+
+NEW IN 0.25.57.12
+
+- MOUSE WHEEL on AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB, APF and BIN.
+- AMP VIEW shows the PureSignal correction in numbers, and the amplifier's
+  compression. The cyan correction curve is drawn right again; only the
+  picture was wrong, not the correction itself.
+
+
+NEW IN 0.25.57.11
+
+Everything that is in test is now in this one Lyra. You no longer need
+0.25.57.10 as well. New here:
+
+- YOUR LATEST SETTINGS: this copy keeps its own settings. To bring over what
+  you changed in your normal Lyra, use Settings > Backup & Restore > "Copy
+  settings from normal Lyra", then close and reopen it. Do this before the
+  tests, and check your drive afterwards.
+- DRIVE AND TUNE IN WATTS, from a power curve you measure for each band.
+  Settings > PA Gain. Measuring transmits: dummy load first.
+- AGC GAIN SLIDER next to the AGC cell, and an Auto that starts with less hiss.
+- AGC REMEMBERED for each band and mode. Right-click the AGC cell.
+- LEARN MY VOICE finds the phase rotator setting for your voice. It does not
+  transmit. Settings > TX > Phase Rotator.
+- A PTT that is already on when Lyra connects no longer transmits.
+- A TCI program that freezes while transmitting no longer leaves you on the
+  air. Settings > Network > "Drop TX if the program freezes".
+- The log says what keyed the radio, for example "keyed by the space bar".
+
+DIV (with AUTO) is under Tools, and shows after the radio has connected.
+
+
+NEW IN 0.25.57.9
+
+- PULSED TUNE, for loading an amplifier with a tetrode or other tube that
+  should not sit at full carrier for long. The amplifier reaches full peak
+  power in each pulse, but the average is much lower (about 38 % with the
+  start settings).
+  Settings > TX > Tune > "Tune button sends": Pulses. It starts at 30 per
+  second, 25 % on time and 6 ms ramp. The button on the TX panel then reads
+  Pulse. Set it back to Steady carrier for a normal tune.
+  Please try it in this order:
+   1. Dummy load, amplifier out of line, low drive, a few seconds. Does it
+      stop at once when you press the button again? Is the signal clean, with
+      nothing spreading to the sides?
+   2. Then with the amplifier and a PEAK-READING wattmeter or a scope. Lyra's
+      own meter reads low on pulses. Watch your screen and plate current.
+  It is new: measured with the engine, but not tried on a radio yet.
+
+
+NEW IN 0.25.57.8
+
+- If you transmit with Enable PA off, the P2 box on the TX panel turns orange
+  and says PA OFF, and a message says where to turn it on.
+- Replay can be switched off: Settings > Recording > "Keep the last 2 minutes
+  for Replay". Nothing is kept then and the memory is freed.
+- Lower CPU use while the Diversity panel is open: its stars no longer move.
+
+
+NEW IN 0.25.57.7
+
+- Brick3SDR: choosing RX2 as the RX input now really puts the main receiver
+  on the RX2 jack. Before, it stayed on ANT.
+- ANAN-10 to 200D: choosing Ext1 or XVTR now also switches the relay for that
+  jack. Not tried on those radios yet, so please say whether it works.
+
+
+NEW IN 0.25.57.4
+
+- AUTO in the DIV panel (Brick3SDR, ANAN-100D / 200D, 7000DLE / 8000DLE and
+  Anvelina-Pro3). It finds the gain and phase that cancel noise both antennas
+  hear. Put a second receive antenna on the jack marked RX2 (not Ext1), leave the
+  RX input on TRX, press DIV, ON, AUTO, and start with Wideband. Receive only. So far tried on one Brick3SDR, so
+  please say whether you hear the station better, not only what the number says.
+- PureSignal timing, in Settings > Hardware > Transmit: MOX wait, CAL wait and
+  Amp delay. Leave them alone unless PureSignal has trouble. Default puts them
+  back.
+- If you had the first test copy, install this one over it. It keeps your
+  settings.
+
+
+KNOWN IN WDSP 2.2.0
+
+- The auto notch (ANF) and LMS noise reduction can misbehave with the
+  Low Latency receive filters. If they do, try the other filter type.
+
+
+PLEASE REPORT
+
+- Your radio, amp, band and drive in percent.
+- Which copy did better, and what you saw.
+- If something went wrong: Help > Show Log... > Save, and send that file.
+
+
+REMOVING IT
+
+Windows Settings > Apps > Lyra WDSP 2.2 Test > Uninstall. Your normal Lyra
+stays as it is.
+
+Lyra and WDSP are free software under the GPL v3. The source code for this
+test copy is in the Lyra-WDSP22-Test-Source zip, in the same shared folder.
+Reports are welcome in the Lyra Discord channel or on GitHub Issues.

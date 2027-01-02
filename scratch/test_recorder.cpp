@@ -333,6 +333,68 @@ int main(int argc, char **argv) {
         CHECK(errors.size() == 2);
     }
 
+    // ── Auto-delete oldest: only our own, un-renamed, finished sessions ──
+    // The folder has accents, as in C:\Users\José.
+    {
+        const QString root = QDir(tmp.path()).filePath(
+            QString::fromUtf8("Jos\xc3\xa9 \xd0\x96"));
+        auto make = [&](const QString &name, bool manifest) {
+            const QString d = QDir(root).filePath(name);
+            QDir().mkpath(d);
+            QFile a(QDir(d).filePath(QStringLiteral("audio_001.wav")));
+            CHECK(a.open(QIODevice::WriteOnly));
+            a.write(QByteArray(400 * 1024, 'x'));
+            if (manifest) {
+                QFile j(QDir(d).filePath(QStringLiteral("session.json")));
+                CHECK(j.open(QIODevice::WriteOnly));
+                j.write("{}");
+            }
+        };
+        const QString oldest  = QStringLiteral("2024-01-01_120000_3630kHz_LSB");
+        const QString busy    = QStringLiteral("2024-01-02_120000_3630kHz_LSB");
+        const QString clip    = QStringLiteral("2024-01-03_120000_3630kHz_LSB_replay2");
+        const QString newer   = QStringLiteral("2024-01-04_120000_3630kHz_LSB");
+        const QString renamed = QStringLiteral("2023-01-01 first QSO with José");
+        const QString noJson  = QStringLiteral("2023-01-01_120000_3630kHz_LSB");
+        for (const QString &n : {oldest, busy, clip, newer, renamed}) make(n, true);
+        make(noJson, false);
+
+        RecorderEngine e;
+        QStringList gone; int told = 0;
+        e.setRemover([&](const QString &d) {
+            gone << QDir(d).dirName();
+            return QDir(d).removeRecursively();
+        });
+        e.setInUseProbe([&](const QString &d) { return QDir(d).dirName() == busy; });
+        QObject::connect(&e, &RecorderEngine::oldSessionsRemoved,
+                         [&](int n) { told += n; });
+        RecorderConfig c = e.config();
+        c.path = root; c.snapshotsOn = false; c.hardLimitMin = 0;
+        c.capMB = 2;                       // 2.34 MB there now
+
+        c.autoPrune = false; e.setConfig(c);
+        CHECK(!e.start(3630000, QStringLiteral("LSB")));     // off: refuse
+        CHECK(gone.isEmpty());
+
+        c.autoPrune = true; e.setConfig(c);
+        CHECK(e.start(3630000, QStringLiteral("LSB")));
+        const QString live = e.sessionDir();
+        feedMono(e, 48000);
+        e.stop();
+        CHECK(gone == QStringList{oldest});                  // just enough
+        CHECK(told == 1);
+        CHECK(readWav(QDir(live).filePath(QStringLiteral("audio_001.wav"))).ok);
+
+        c.capMB = 1; e.setConfig(c);                         // cannot fit
+        CHECK(e.recordingsSizeBytes() > 1024 * 1024);
+        e.start(3630000, QStringLiteral("LSB"));
+        e.stop();
+        CHECK(gone.contains(clip));
+        CHECK(!gone.contains(busy) && !gone.contains(renamed)
+              && !gone.contains(noJson));
+        CHECK(QDir(root).exists(renamed));
+    }
+
     if (g_fail == 0) std::printf("test_recorder: ALL PASS\n");
     else             std::printf("test_recorder: %d FAILURE(S)\n", g_fail);
     return g_fail == 0 ? 0 : 1;

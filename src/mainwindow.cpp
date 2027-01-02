@@ -8,6 +8,7 @@
 #include "statusbus.h"
 #include "timesync.h"
 #include "bandmemory.h"
+#include "agcmemory.h"
 #include "genslots.h"
 #include "xvtrslots.h"
 #include "time_stations.h"
@@ -22,6 +23,7 @@
 #include "tci_server.h"
 #include "tci/TciTxBridge.h"
 #include "midi/MidiController.h"
+#include "keys/KeyShortcuts.h"
 #include "desk_link.h"
 #include "desk_session.h"
 #include "cat/SerialPtt.h"
@@ -30,8 +32,11 @@
 #include "metermodel.h"
 #include "tunermemory.h"
 #include "profile/ProfileManager.h"  // complete type for setContextProperty(QObject*)
+#include "rig/RigScope.h"
 #include "profile/CompanionLauncher.h" // #193 launch digital app on explicit profile pick
 #include "appsstore.h"
+#include "webreceivers.h"
+#include "kiwidialog.h"
 #include "eqmodel.h"                  // complete type for new EqModel + context property
 #include "speechmodel.h"              // complete type for new SpeechModel + context property
 #include "combinatormodel.h"          // complete type for new CombinatorModel + context property
@@ -56,9 +61,10 @@
 #include "recorder/RecorderEngine.h" // #201 — session recorder engine
 #include "playerdialog.h"              // recording player
 #include "recorder/SessionConverter.h" // #201 — offline MP4 converter
+#include <QCheckBox>
 #include <QImage>                    // #201 — panadapter snapshot grab
 #include "tx/VoiceKeyer.h"
-#include "wire/Ep6RecvThread.h"       // #89 B1 — ep6Thread().set_tx_clip_source(...)
+#include "wire/CMaster.h"             // SendpTxClip
 #include "wire/P2RxBridge.h"          // Saturn / ANAN G2 Protocol 2 RX path
 #include "wire/RadioNet.h"            // prn — refuse Start until create_rnet
 #include "hardware/ActiveFrontEndModel.h"
@@ -67,6 +73,11 @@
 #include "qrv/QrvPanel.h"
 #include "qrv/QrvProtocol.h"
 #include "dockdragcontroller.h"
+#include "audioscopepanel.h"
+#include "chipmenu.h"
+#include "swrsweeppanel.h"
+#include "powercurvebox.h"
+#include "drivewatts.h"
 #include "panelrack.h"
 #include "usb_bcd.h"
 
@@ -161,11 +172,16 @@
 #include <QApplication>
 #include <QDialog>
 #include <QSystemTrayIcon>
+#include <QWidgetAction>
 
 #include <memory>
 #include <utility>
 
 namespace lyra::ui {
+
+// The Audio Scope's copy of the audio.  Static: the audio threads may still be
+// calling when the window goes.
+static lyra::dsp::AudioScopeFeed s_scopeFeed;
 
 namespace {
 // Standard feature set for an UNlocked dock: drag, float, close.
@@ -263,6 +279,8 @@ inline bool isChipSummonedPanel(const QString &objectName) {
         || objectName == QLatin1String("txcombinator")
         || objectName == QLatin1String("txplate")
         || objectName == QLatin1String("rxeq")
+        || objectName == QLatin1String("audioscope")
+        || objectName == QLatin1String("swrsweep")
         || objectName == QLatin1String("cwconsole")
         || objectName == QLatin1String("cwdecoder")
         || objectName == QLatin1String("voicekeyer")
@@ -804,6 +822,16 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         converter_->setTxActiveProbe([st] { return st->moxActive(); });
         converter_->setTxLockout([st](bool on) { st->setConvertLockout(on); });
     }
+    recorder_->setInUseProbe([this](const QString &dir) {
+        return converter_->busy()
+               && QDir(converter_->convertingDir()) == QDir(dir);
+    });
+    connect(recorder_, &lyra::recorder::RecorderEngine::oldSessionsRemoved, this,
+            [this](int n) {
+                statusBar()->showMessage(
+                    tr("Storage limit: %n oldest recording(s) moved to the "
+                       "Recycle Bin.", "", n), 8000);
+            });
     connect(converter_, &lyra::recorder::SessionConverter::finished, this,
             [this](const QString &, const QString &out) {
                 statusBar()->showMessage(tr("Saved %1").arg(out), 8000);
@@ -904,6 +932,52 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         });
     }
 
+    // AGC per band and mode (optional).  After bandMemory_, so on a band
+    // change that band's mode is already in place when this looks.
+    if (auto *we = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_)) {
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        AgcMemoryLinks l;
+        l.key = [this, st]() -> QString {
+            if (!st || (desk_ && desk_->attached()) || lyra::deskApplyQuiet())
+                return {};
+            const QString band = st->bandIdFor(st->rx1FreqHz());
+            return lyra::rig::scope::rigKey(QStringLiteral("agc_mem/"))
+                 + (band.isEmpty() ? QStringLiteral("other") : band)
+                 + QLatin1Char('/')
+                 + lyra::profile::ProfileManager::modeFamily(prefs_->mode());
+        };
+        l.speed          = [we]() { return we->agcMode(); };
+        l.setSpeed       = [we](const QString &m) { we->setAgcMode(m); };
+        l.thresholdDb    = [we]() { return we->agcThreshDb(); };
+        l.setThresholdDb = [we](double db) { we->setAgcThreshDb(db); };
+        l.autoOn         = [we]() { return we->autoAgcThresh(); };
+        l.setAutoOn      = [we](bool on) { we->setAutoAgcThresh(on); };
+        l.offsetDb       = [we]() { return we->autoAgcMarginDb(); };
+        l.setOffsetDb    = [we](double db) { we->setAutoAgcMarginDb(db); };
+        l.setManualThresholdDb = [we](double db) { we->setManualAgcThreshDb(db); };
+        // Ahead of the memory, so a recalled offset already sees the hold.
+        if (st)
+            connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, we,
+                    [we, st, last = qint64(st->rx1FreqHz())]() mutable {
+                const qint64 hz = st->rx1FreqHz();
+                if (std::abs(hz - last) >= 100000) we->holdAutoAgc();
+                last = hz;
+            });
+        agcMemory_ = new AgcMemory(std::move(l), this);
+        connect(prefs_, &Prefs::modeChanged, agcMemory_, &AgcMemory::onPlaceChanged);
+        if (st)
+            connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged,
+                    agcMemory_, &AgcMemory::onPlaceChanged);
+        for (auto sig : {&lyra::dsp::WdspEngine::agcModeChanged,
+                         &lyra::dsp::WdspEngine::autoAgcThreshChanged,
+                         &lyra::dsp::WdspEngine::autoAgcMarginDbChanged})
+            connect(we, sig, agcMemory_, &AgcMemory::onAgcChanged);
+        connect(we, &lyra::dsp::WdspEngine::agcThreshDbChanged, agcMemory_,
+                [this, we]() {
+            if (!we->autoAgcThresh()) agcMemory_->onAgcChanged();
+        });
+    }
+
     // Tuner panel — manual-ATU tuning memory (tracks the dial vs stored
     // Input/Output/Inductor points per antenna).  Pure UI + QSettings.
     tuner_ = new TunerMemory(qobject_cast<lyra::ipc::HL2Stream *>(stream_), this);
@@ -958,40 +1032,48 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
     clipBank_   = new lyra::tx::ClipBank(this);
     voiceKeyer_ = new lyra::tx::VoiceKeyer(clipBank_, this);
 
-    // #89 B1 — wire the injector into the live TX path.  Done ONCE here, in the
-    // ctor, which runs before any connect starts the Ep6 reader thread, so
-    // Ep6RecvThread::set_tx_clip_source satisfies its set-once-before-start
-    // contract (the sink persists across reconnects; never cleared).  All three
-    // seams are ALWAYS installed — but nothing keys until the operator opts in
-    // (VoiceKeyer.live, default OFF) AND deliberately triggers OTA / an F-key.
+    // Voice keyer on the air.  Clips join the transmit audio right after the
+    // mic source is chosen, on every radio and mic, so they run the normal
+    // chain with ALC and PureSignal.  Nothing keys until the operator turns
+    // Enable TX on (default off) AND starts a clip.
     if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
         auto *player = voiceKeyer_->player();
         using PttSource = lyra::ipc::HL2Stream::PttSource;
-        // Key via PttSource::Keyer — own-key discipline (same posture as VOX):
-        // OTA asserts/releases only ITS key; a manual key / Stop aborts.
-        player->setKeyFn([st](bool on) { st->requestMox(on, PttSource::Keyer); });
-        // Never key over — and never drop — a higher-priority (Manual / HW-PTT /
-        // TCI / Serial) key: blocked when the radio is already keyed by a
-        // non-Keyer source.
+        // Own-key discipline, same as VOX.  The clip can end on the audio
+        // thread, so the key moves on the stream's own thread, and only while
+        // it is still the keyer's.
+        player->setKeyFn([st](bool on) {
+            QMetaObject::invokeMethod(st, [st, on]() {
+                if (on || st->pttSource() == PttSource::Keyer)
+                    st->requestMox(on, PttSource::Keyer);
+            });
+        });
+        // Never key over, and never drop, somebody else's key.
         player->setBlockedFn([st]() {
             return st->moxActive() && st->pttSource() != PttSource::Keyer;
         });
-        // Mic-funnel injection: while a clip transmits, feed its samples in
-        // place of the live mic at the reference's mic→TX hand-off, so the clip
-        // runs the full TXA chain (PS-safe).  Idle → the lock-free gate returns
-        // false and the live mic flows unchanged (RX byte-identical to pre-#89).
-        st->ep6Thread().set_tx_clip_source(
-            [player](int n, double *buf) -> bool {
-                if (!player->active()) return false;   // no lock on the idle path
-                return player->fillBlock(n, buf);
-            });
-        // #89 Stage C — mic-record tap: HL2 EP6 jack (before VAC/TCI select).
-        // PARKED: follow the live mic source (see VoiceKeyer.h).
-        auto *recorder = voiceKeyer_->recorder();
-        st->ep6Thread().set_mic_record_tap(
-            [recorder](int n, const double *iq) { recorder->feedMicPairs(iq, n); });
-        // #89 C2 — mic-path voice-keyer recorder is HL2-only (EP6 mic).
-        // The RX session-recorder tap is installed below for both P1 and P2.
+        player->setOnAirFn([st]() { return st->moxActive(); });
+        voiceKeyer_->setKeyWantedFn([st]() { return st->keyRequested(); });
+        voiceKeyer_->setMicGainDbFn([st]() { return st->micGainDb(); });
+        voiceKeyer_->setModeOkFn([this]() {
+            const QString m = prefs_ ? prefs_->mode().toUpper() : QString();
+            return m == QLatin1String("USB") || m == QLatin1String("LSB")
+                || m == QLatin1String("AM") || m == QLatin1String("SAM")
+                || m == QLatin1String("DSB") || m == QLatin1String("FM");
+        });
+        // Both live as long as the program; the hook is a plain function.
+        static lyra::tx::ClipRecorderPlayer *s_player;
+        static lyra::tx::ClipRecorder *s_recorder;
+        s_player   = player;
+        s_recorder = voiceKeyer_->recorder();
+        lyra::wire::SendpTxClip([](int n, double *buf) -> int {
+            s_recorder->feedMicPairs(buf, n);       // no-op unless recording
+            if (!s_player->active()) return 0;      // no lock when idle
+            const bool plain = s_player->activeBypassDsp();
+            return s_player->fillBlock(n, buf) ? (plain ? 2 : 1) : 0;
+        });
+        connect(qApp, &QCoreApplication::aboutToQuit, this,
+                [] { lyra::wire::SendpTxClip(nullptr); });
     }
 
     // #201 session recorder + #89 RX-clip tap: post-RX-DSP "what you heard".
@@ -1003,6 +1085,10 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         auto *sessionRec = recorder_;
         we->setRxRecordTap(
             [clipRec, sessionRec, we](const double *audio, int n) {
+                // Audio Scope: a copy with the AF gain taken back out, so its
+                // levels do not follow the volume.
+                if (s_scopeFeed.on())
+                    s_scopeFeed.feedRx(audio, n, std::pow(10.0, -we->afGainDb() / 20.0));
                 if (clipRec) clipRec->feedRxStereoDup(audio, n);
                 // While the operator's own overs are being recorded they take
                 // the place of whatever the receiver hears during transmit.
@@ -1020,11 +1106,13 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
             };
             connect(sessionRec, &RecorderEngine::recordingChanged, we, sync);
             connect(sessionRec, &RecorderEngine::recordTxOnChanged, we, sync);
-            if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
-                we->setTxRecordMicGainDb(st->micGainDb());
-                connect(st, &lyra::ipc::HL2Stream::micGainDbChanged, we,
-                        &lyra::dsp::WdspEngine::setTxRecordMicGainDb);
-            }
+        }
+        we->setTxScopeTap([](const double *mono, int n) { s_scopeFeed.feedTx(mono, n); });
+        // Mic gain for the recorder's AM / FM audio and the quick TX monitor.
+        if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+            we->setTxRecordMicGainDb(st->micGainDb());
+            connect(st, &lyra::ipc::HL2Stream::micGainDbChanged, we,
+                    &lyra::dsp::WdspEngine::setTxRecordMicGainDb);
         }
         // The tap is after the AF gain; the session recorder takes it back
         // out so the recorded level follows its own trim, not the AF slider.
@@ -1710,6 +1798,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         // 0 if that override was cleared without rewriting the slider.
         if (!st->tuneEnabled())
             st->setTuneDriveOverride(-1);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteTune, this, [this, deskTxRefuse](bool on) {
@@ -1731,6 +1820,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         }
         desk_->setKeying(true);
         st->setTuneEnabled(true);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteTwoTone, this, [this, deskTxRefuse](bool on) {
@@ -1752,6 +1842,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         }
         desk_->setKeying(true);
         st->setTwoToneEnabled(true);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteDigital, this, [this, deskTxLimit](bool on) {
@@ -1790,6 +1881,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         if (tci_) tci_->armDeskDigitalInput();
         if (!st->tuneEnabled())
             st->setTuneDriveOverride(-1);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
         if (st->moxActive())
             desk_->sendDigitalState(true);
@@ -2166,6 +2258,16 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         connect(st, &lyra::ipc::HL2Stream::rx2FreqChanged, this, [this, st]() {
             if (desk_ && desk_->attached()) desk_->sendRx2(st->rx2FreqHz());
         });
+        // Keyed with Enable PA off: the radio clicks but makes no real power,
+        // which looks like a dead radio.  Say so; transmit is not touched.
+        connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, this, [this, st](bool on) {
+            if (!on || st->paEnabled()) return;
+            if (!st->isRunning() && !(p2Bridge_ && p2Bridge_->isRunning())) return;
+            statusBar()->showMessage(
+                tr("Enable PA is off: no real power out. Turn it on in "
+                   "Settings > Hardware > Transmit."), 10000);
+            qWarning("[tx] keyed with Enable PA off, no real power out");
+        });
         connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, this, [this, st](bool on) {
             if (!desk_ || !desk_->attached() || !desk_->isHost()) return;
             if (!on) {
@@ -2343,6 +2445,18 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
             midi_ = new lyra::midi::MidiController(t, this);
             connect(midi_, &lyra::midi::MidiController::notice, this,
                     [this](const QString &m) { statusBar()->showMessage(m, 6000); });
+            // Keyboard shortcuts (Settings → Keyboard) press the same buttons.
+            keys_ = new lyra::keys::KeyShortcuts(
+                lyra::midi::MidiController::makeRig(t, [this](QString m) {
+                    m.replace(QStringLiteral("MIDI: "), QStringLiteral("Shortcut: "));
+                    statusBar()->showMessage(m, 6000);
+                }, QStringLiteral("a keyboard shortcut")), this);
+            connect(t.stream, &lyra::ipc::HL2Stream::moxActiveChanged, keys_,
+                    [this](bool on) { if (!on) keys_->noteMoxOff(); });
+            connect(qApp, &QGuiApplication::applicationStateChanged, keys_,
+                    [this](Qt::ApplicationState s) {
+                        if (s != Qt::ApplicationActive) keys_->releaseHeld();
+                    });
         }
     }
 
@@ -2640,7 +2754,30 @@ void MainWindow::dumpDockMinimums() {
     qInfo("[mins] wrote %s", qUtf8Printable(path));
 }
 
+void MainWindow::setUpDriveWatts() {
+    DriveWattsLinks l;
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    l.enabled = [st]() { return st && st->driveInWatts(); };
+    l.top     = [st]() { return st ? st->driveWattsTop() : 0.0; };
+    l.watts   = [this]() { return driveWattsNow(); };
+    driveWatts_ = new DriveWatts(std::move(l), this);
+    using S = lyra::ipc::HL2Stream;
+    if (st)
+        for (auto sig : {&S::powerCalChanged, &S::rx1FreqChanged, &S::rx2FreqChanged,
+                         &S::splitEnabledChanged, &S::runningChanged})
+            connect(st, sig, driveWatts_, &DriveWatts::refreshSoon);
+    if (p2Bridge_)
+        connect(p2Bridge_, &lyra::wire::P2RxBridge::runningChanged, driveWatts_,
+                &DriveWatts::refreshSoon);
+    if (prefs_)
+        for (auto sig : {&Prefs::modeChanged, &Prefs::digitalDriveEnabledChanged,
+                         &Prefs::digitalDrivePctChanged})
+            connect(prefs_, sig, driveWatts_, &DriveWatts::refreshSoon);
+    driveWatts_->refreshSoon();
+}
+
 QQuickWidget *MainWindow::makeQuick(const QString &qmlFile) {
+    if (!driveWatts_) setUpDriveWatts();
     auto *qw = new QQuickWidget(this);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     // Expose all four services to every panel; each binds what it uses.
@@ -2672,6 +2809,10 @@ QQuickWidget *MainWindow::makeQuick(const QString &qmlFile) {
         QStringLiteral("Status"), statusBus_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("BandMemory"), bandMemory_);
+    qw->rootContext()->setContextProperty(
+        QStringLiteral("AgcMemory"), agcMemory_);
+    qw->rootContext()->setContextProperty(
+        QStringLiteral("DriveWatts"), driveWatts_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("Gen"), gen_);
     qw->rootContext()->setContextProperty(
@@ -2879,6 +3020,86 @@ namespace {
 std::atomic<bool> g_snapWriteBusy{false};
 } // namespace
 
+lyra::kiwi::Tune MainWindow::webTune() const
+{
+    // The receiver you are working with: RX1, or RX2 when it has the focus.
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    auto *en = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+    if (!st || !en) return {};
+    const bool rx2 = st->focusedRx() == 2;
+    return rx2
+        ? lyra::kiwi::tuneFor(st->rx2FreqHz(), en->modeRx2(),
+                              en->passbandLowHzRx2(), en->passbandHighHzRx2(),
+                              en->markerOffsetHzRx2())
+        : lyra::kiwi::tuneFor(st->rx1FreqHz(), en->mode(),
+                              en->passbandLowHz(), en->passbandHighHz(),
+                              en->markerOffsetHz());
+}
+
+void MainWindow::openWebPage(const lyra::WebReceiver &r)
+{
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    const bool rx2 = st && st->focusedRx() == 2;
+    const qint64 hz = !st ? 0 : rx2 ? st->rx2FreqHz() : st->rx1FreqHz();
+    const QString mode = !prefs_ ? QString()
+        : rx2 ? prefs_->modeRx2() : prefs_->mode();
+    bool tuned = false;
+    const QUrl u = lyra::WebReceivers::link(r, hz, mode, &tuned);
+    const QString nm = lyra::WebReceivers::displayName(r);
+    if (!QDesktopServices::openUrl(u))
+        statusBar()->showMessage(
+            tr("Couldn't open %1 in your browser.").arg(nm), 8000);
+    else if (tuned)
+        statusBar()->showMessage(
+            tr("Opened %1 on %2 kHz %3. Pick it again after you tune.")
+                .arg(nm).arg(double(hz) / 1000.0, 0, 'f', 2).arg(mode), 8000);
+    else
+        statusBar()->showMessage(
+            tr("Opened %1. Tune it on its own page.").arg(nm), 8000);
+}
+
+void MainWindow::openKiwi(const lyra::WebReceiver &r)
+{
+    if (!kiwiDlg_) {
+        kiwiDlg_ = new KiwiDialog(this);
+        KiwiDialog *k = kiwiDlg_;
+        k->setBrowserOpener(
+            [this](const lyra::WebReceiver &w) { openWebPage(w); });
+        k->setTuneProvider([this] { return webTune(); });
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        auto *en = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+        if (st) {
+            using S = lyra::ipc::HL2Stream;
+            connect(st, &S::rx1FreqChanged, k, &KiwiDialog::tuneChanged);
+            connect(st, &S::rx2FreqChanged, k, &KiwiDialog::tuneChanged);
+            connect(st, &S::focusedRxChanged, k, &KiwiDialog::tuneChanged);
+            // CW can key without MOX on the HL2, so both count.
+            auto tx = [this, st, k] {
+                k->setTransmitting(st->moxActive() || st->cwKeyingActive()
+                                   || (desk_ && desk_->moxLit()));
+            };
+            connect(st, &S::moxActiveChanged, k, tx);
+            connect(st, &S::cwKeyingActiveChanged, k, tx);
+            if (desk_) connect(desk_, &DeskLink::changed, k, tx);
+            tx();
+        }
+        if (en) {
+            using E = lyra::dsp::WdspEngine;
+            connect(en, &E::modeChanged, k, &KiwiDialog::tuneChanged);
+            connect(en, &E::modeRx2Changed, k, &KiwiDialog::tuneChanged);
+            connect(en, &E::passbandChanged, k, &KiwiDialog::tuneChanged);
+            connect(en, &E::passbandRx2Changed, k, &KiwiDialog::tuneChanged);
+            connect(k, &KiwiDialog::radioQuiet, en, &E::setListenAway);
+            connect(k, &KiwiDialog::speakerLevel, en,
+                    &E::setOtherSpeakerLevel);
+        }
+    }
+    kiwiDlg_->show();
+    kiwiDlg_->raise();
+    kiwiDlg_->activateWindow();
+    kiwiDlg_->listenTo(r);
+}
+
 void MainWindow::openPlayer(const QString &dir)
 {
     using lyra::recorder::RecorderEngine;
@@ -2895,6 +3116,26 @@ void MainWindow::openPlayer(const QString &dir)
             });
             connect(st, &lyra::ipc::HL2Stream::moxActiveChanged, p,
                     [p](bool on) { if (on) p->stopForTransmit(); });
+        }
+        if (voiceKeyer_) {
+            lyra::tx::VoiceKeyer *vk = voiceKeyer_;
+            PlayerDialog::OnAir a;
+            a.enabled = [vk] { return vk->live(); };
+            a.enable  = [vk](bool on) { vk->setLive(on); };
+            a.send    = [this, vk](std::vector<float> m) {
+                if (desk_ && desk_->deskSide())
+                    return tr("Not from the remote desk: the radio is at the "
+                              "other end.");
+                return vk->sendRecording(std::move(m));
+            };
+            a.sending = [vk] { return vk->sendingRecording(); };
+            a.stop    = [vk] { vk->stop(); };
+            a.levelDb = [vk] { return vk->sendLevelDb(); };
+            a.setLevelDb = [vk](double db) { vk->setSendLevelDb(db); };
+            a.maxSec  = lyra::tx::VoiceKeyer::kSendMaxSec;
+            p->setOnAir(std::move(a));
+            connect(vk, &lyra::tx::VoiceKeyer::liveChanged, p,
+                    &PlayerDialog::syncOnAir);
         }
         // Remote desk: the radio that transmits is at the other end.
         if (desk_)
@@ -3297,6 +3538,108 @@ void MainWindow::buildDocks() {
                  QStringLiteral("RxEqPanel.qml"),
                  QStringLiteral("rxeq"), Qt::BottomDockWidgetArea,
                  /*resizable=*/true);
+    // SWR Sweep — transmits by itself, so it keys through the same funnel and
+    // the same checks as the Tune button.
+    if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
+        auto *sw = new lyra::ui::SwrSweepPanel(this);
+        lyra::ui::SwrSweepPanel::Host h;
+        h.radio.refuse = [this]() { return whyNoTestCarrier(); };
+        h.radio.carrier = [st](bool on) {
+            if (st->tuneEnabled() == on) return;
+            if (on) st->armSteadyTune();        // never pulses
+            else    st->setTuneEnabled(false);
+        };
+        h.radio.power = [st](int pct) {
+            // Only when it differs: Protocol 2 resends the whole transmit
+            // command on every call, and the sweep asks at every step.
+            const int raw = std::clamp(int(std::lround(pct * 2.55)), 0, 255);
+            if (st->tuneDriveOverride() != raw) st->setTuneDriveOverride(raw);
+        };
+        h.radio.txHz   = [st](quint32 hz) { st->setSweepTxHz(hz); };
+        h.radio.key    = [st](bool on) {
+            st->keyedBy(QStringLiteral("SWR Sweep"));
+            st->requestMox(on);
+        };
+        h.radio.wanted = [st]() { return st->moxRequested(); };
+        h.radio.onAir  = [st]() { return st->moxActive(); };
+        h.radio.fwdW   = [st]() { return st->fwdPowerCalW(); };
+        h.radio.revW   = [st]() {       // same scale as fwdW, so the ratio holds
+            const double raw = st->fwdPowerW();
+            return raw > 0.0 ? st->revPowerW() * st->fwdPowerCalW() / raw : 0.0;
+        };
+        h.radio.protection = [st]() {
+            return st->swrProtectTripped() ? st->swrProtectReason() : QString();
+        };
+        h.inHamBand = [this](double hz) {
+            return prefs_ && lyra::ui::amateurBandContains(
+                prefs_->bandPlanRegion(), prefs_->bandPlanCountry(), hz);
+        };
+        h.dialHz  = [st]() { return st->rx1FreqHz(); };
+        h.tune    = [st](quint32 hz) { st->setRx1FreqHz(hz); };
+        h.antenna = [this]() {
+            return tuner_ ? tuner_->antennaNames().value(tuner_->activeAntenna())
+                          : QString();
+        };
+        h.maxPowerPct = [st]() { return st->maxDrivePct(); };
+        h.protectLimit = [st]() {
+            return st->swrProtectEnabled() && st->swrProtectDuringTune()
+                ? st->swrProtectLimit() : 0.0;
+        };
+        h.confirm = [this](const QString &text) {
+            static bool skip = false;           // until Lyra is restarted
+            if (skip) return true;
+            QMessageBox box(QMessageBox::Warning, tr("SWR Sweep"), text,
+                            QMessageBox::NoButton, this);
+            auto *go = box.addButton(tr("Transmit"), QMessageBox::AcceptRole);
+            box.setDefaultButton(box.addButton(QMessageBox::Cancel));
+            auto *again = new QCheckBox(tr("Don't ask again until I restart Lyra"));
+            box.setCheckBox(again);
+            box.exec();
+            if (box.clickedButton() != go) return false;
+            skip = again->isChecked();
+            return true;
+        };
+        sw->setHost(std::move(h));
+        connect(st, &lyra::ipc::HL2Stream::moxIntentPulse, sw,
+                &lyra::ui::SwrSweepPanel::onKeyIntent);
+        connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, sw,
+                &lyra::ui::SwrSweepPanel::onDialMoved);
+        if (prefs_)
+            connect(prefs_, &Prefs::modeChanged, sw,
+                    &lyra::ui::SwrSweepPanel::onDialMoved);
+        addWidgetDock(QStringLiteral("swrsweep"), tr("SWR Sweep"), sw,
+                      QStringLiteral("swrsweep"), Qt::BottomDockWidgetArea);
+    }
+    // Audio Scope — looks at the receive audio, or your own while keyed.
+    {
+        auto *scope = new lyra::ui::AudioScopePanel(&s_scopeFeed, this);
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        auto *we = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+        scope->setStateSource([this, st, we]() {
+            lyra::ui::AudioScopePanel::State n;
+            if (!st || !we || !prefs_) return n;
+            n.tx  = st->moxActive();
+            n.rx2 = st->subEnabled() && st->focusedRx() == 2;
+            n.txMode = prefs_->mode();
+            n.rxMode = n.rx2 ? we->modeRx2() : we->mode();
+            const double a = n.rx2 ? we->passbandLowHzRx2()  : we->passbandLowHz();
+            const double b = n.rx2 ? we->passbandHighHzRx2() : we->passbandHighHz();
+            const double lo = std::abs(a), hi = std::abs(b);
+            n.rxLoHz = a < 0.0 && b > 0.0 ? 0 : int(std::min(lo, hi));
+            n.rxHiHz = int(std::max(lo, hi));
+            const bool side = n.txMode == QLatin1String("USB")
+                || n.txMode == QLatin1String("LSB")
+                || n.txMode.startsWith(QLatin1String("DIG"));
+            n.txLoHz = side ? prefs_->txFilterLow() : 0;
+            n.txHiHz = side ? prefs_->txBandwidth() : prefs_->txBandwidth() / 2;
+            return n;
+        });
+        if (we)
+            connect(scope, &lyra::ui::AudioScopePanel::runningChanged, we,
+                    [we](bool on) { we->setTxScopeOn(on); });
+        addWidgetDock(QStringLiteral("audioscope"), tr("Audio Scope"), scope,
+                      QStringLiteral("audioscope"), Qt::BottomDockWidgetArea);
+    }
     // TX Combinator (#51) — 5-band multiband comp + SBC.  Own dock (see TX
     // Speech) — after the EQ in the chain (mic → Speech → EQ → Combinator).
     addQuickDock(QStringLiteral("txcombinator"), tr("TX Combinator"),
@@ -3419,7 +3762,7 @@ void MainWindow::buildDocks() {
     // remembers what's open + where.  restoreLayout() below overrides this
     // with the operator's saved arrangement when one exists.
     for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate",
-                           "rxeq", "ps", "ampview", "diversity"}) {
+                           "rxeq", "audioscope", "swrsweep", "ps", "ampview", "diversity"}) {
         if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
             d->setFloating(true);
             d->hide();
@@ -3429,7 +3772,7 @@ void MainWindow::buildDocks() {
     // size-hint next time. Position often survived; size did not
     // (PureSignal is a short strip, Amp View a tall plot). Same helper
     // Diversity already used.
-    for (const char *nm : {"ps", "ampview", "diversity"}) {
+    for (const char *nm : {"ps", "ampview", "diversity", "audioscope", "swrsweep"}) {
         if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
             new FloatingDockMemory(
                 d, QStringLiteral("ui/%1Dock").arg(QLatin1String(nm)),
@@ -3680,6 +4023,149 @@ Full credits and reference notes: see the <i>Credits and References</i> section 
     });
 }
 
+// A carrier Lyra sends by itself goes through the checks the Tune button has.
+QString MainWindow::whyNoTestCarrier() const {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st) return tr("There is no radio.");
+    if (desk_ && desk_->deskSide())
+        return tr("This runs at the shack, not from a remote desk.");
+    if (!radioRunning()) return tr("Start the radio first.");
+    if (p2Bridge_ && p2Bridge_->isRunning()
+        && (!p2Bridge_->txBenchArmed() || p2Bridge_->txFaultLatched()))
+        return tr("Transmit is not enabled for this radio.");
+    if (st->txInhibit()) return tr("TX Inhibit is on.");
+    if (st->keyRequested()) return tr("You are transmitting. Unkey first.");
+    if (st->splitEnabled()) return tr("Turn SPLIT off first.");
+    if (xvtr_ && xvtr_->matchingSlot(qint64(st->rx1FreqHz())) >= 0)
+        return tr("You are on a transverter band. Go to an HF band first.");
+    return {};
+}
+
+// A band's power curve as it was saved; empty when there is none or it is damaged.
+static PowerCurveBox::Curve savedCurve(lyra::ipc::HL2Stream *st, int band) {
+    PowerCurveBox::Curve c;
+    const QJsonObject o = QJsonDocument::fromJson(st->powerCurve(band).toUtf8()).object();
+    c.when = QDateTime::fromString(o[QLatin1String("when")].toString(), Qt::ISODate);
+    for (const QJsonValue &v : o[QLatin1String("points")].toArray()) {
+        const QJsonArray a = v.toArray();
+        const lyra::tx::PowerPoint p{a[0].toInt(-1), a[1].toDouble(-1), a[2].toDouble(-1)};
+        if (a.size() != 3 || p.raw < 0 || p.raw > 255 || p.watts < 0.0 || p.part > 1.0
+            || p.part <= (c.points.empty() ? 0.0 : c.points.back().part))
+            return PowerCurveBox::Curve{};
+        c.points.push_back(p);
+    }
+    return c;
+}
+
+// Watts at every drive 0..255 on the band we transmit on, as things are now;
+// empty where percent is the honest thing to show.
+std::vector<double> MainWindow::driveWattsNow() const {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st || !radioRunning() || (desk_ && desk_->deskSide())) return {};
+    const bool split = st->splitEnabled();
+    const quint32 hz = split ? st->txFreqHz() : st->rx1FreqHz();
+    if (xvtr_ && xvtr_->matchingSlot(qint64(hz)) >= 0) return {};
+    // The HL2 sends CW past the fine power setting, so its CW watts differ.
+    if (!(p2Bridge_ && p2Bridge_->isRunning()) && st->txModeIsCw()) return {};
+    const int band = lyra::paPowerBandIndexForFreq(int(hz));
+    const auto curve = savedCurve(st, band).points;
+    if (curve.empty()) return {};
+    const int cut = prefs_ && prefs_->digitalDriveEnabled()
+                        && prefs_->mode().startsWith(QLatin1String("DIG"))
+                    ? prefs_->digitalDrivePct() : 100;
+    const double trim = st->pwrTrimForBand(band);
+    std::vector<double> w(256);
+    for (int r = 0; r < 256; ++r)
+        w[std::size_t(r)] = trim * lyra::tx::wattsAt(curve, st->drivePart(r * cut / 100, band));
+    return w;
+}
+
+void MainWindow::setUpPowerCurve(PowerCurveBox *box) {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st) return;
+    PowerCurveBox::Host h;
+    h.radio.refuse = [this, st]() -> QString {
+        const QString no = whyNoTestCarrier();
+        if (!no.isEmpty()) return no;
+        if (!st->paEnabled()) return tr("Enable PA is off. Turn it on first.");
+        if (st->txModeIsCw()) return tr("Switch out of CW first.");
+        if (st->capArmed() && st->maxOutputW() > 0.0)
+            return tr("Turn off Enable Max cap first, or it holds the power down. "
+                      "Turn it on again before the amplifier goes back in line.");
+        if (st->psArmed()) return tr("Turn PureSignal off first.");
+        if (prefs_ && prefs_->digitalDriveEnabled()
+            && prefs_->mode().startsWith(QLatin1String("DIG")))
+            return tr("The digital drive reduction is on. Switch to SSB first.");
+        if (p2Bridge_ && p2Bridge_->isRunning() && !p2Bridge_->txOnAirValidated()
+            && p2Bridge_->txDriveLimitPercent() < 100)
+            return tr("The drive is limited to %1 % for this radio.")
+                       .arg(p2Bridge_->txDriveLimitPercent());
+        return {};
+    };
+    h.radio.carrier = [st](bool on) {
+        if (!on) {
+            if (st->tuneEnabled()) st->setTuneEnabled(false);
+            return;
+        }
+        st->armSteadyTune();                    // never pulses
+        // Marks the carrier as a test one, so the meter calibration and the
+        // Max cap do not learn from it.
+        st->setSweepTxHz(st->txFreqHz());
+    };
+    h.radio.drive = [st](int raw) {
+        if (st->tuneDriveOverride() == raw) return false;
+        st->setTuneDriveOverride(raw);          // only while the carrier is armed
+        return true;
+    };
+    h.part = [st](int raw, int band) { return st->drivePart(raw, band); };
+    h.dialBand = [st]() { return lyra::paPowerBandIndexForFreq(int(st->rx1FreqHz())); };
+    h.radio.part = [h](int raw) { return h.part(raw, h.dialBand()); };
+    h.radio.coarse = [this]() { return !(p2Bridge_ && p2Bridge_->isRunning()); };
+    h.radio.key    = [st](bool on) {
+        st->keyedBy(QStringLiteral("the power curve measurement"));
+        st->requestMox(on);
+    };
+    h.radio.wanted = [st]() { return st->moxRequested(); };
+    h.radio.onAir  = [st]() { return st->moxActive(); };
+    h.radio.fwdW   = [st]() { return st->fwdPowerW(); };
+    h.radio.revW   = [st]() { return st->revPowerW(); };
+    h.radio.protection = [st]() {
+        return st->swrProtectTripped() ? st->swrProtectReason() : QString();
+    };
+    h.trim  = [st](int band) { return st->pwrTrimForBand(band); };
+    h.curve = [st](int band) { return savedCurve(st, band); };
+    h.save = [st](int band, const PowerCurveBox::Curve &c) {
+        if (c.points.empty()) { st->setPowerCurve(band, {}); return; }
+        QJsonArray a;
+        for (const auto &p : c.points) a.append(QJsonArray{p.raw, p.part, p.watts});
+        st->setPowerCurve(band, QString::fromUtf8(QJsonDocument(QJsonObject{
+            {QStringLiteral("when"), c.when.toString(Qt::ISODate)},
+            {QStringLiteral("points"), a}}).toJson(QJsonDocument::Compact)));
+    };
+    h.inWatts    = [st]() { return st->driveInWatts(); };
+    h.setInWatts = [st](bool on) { st->setDriveInWatts(on); };
+    h.top        = [st]() { return st->driveWattsTop(); };
+    h.setTop     = [st](double w) { st->setDriveWattsTop(w); };
+    h.driveRaw = [st]() { return st->txDriveLevel(); };
+    h.tuneRaw  = [this, st]() {
+        const int m = prefs_ ? int(prefs_->tuneDriveMode()) : 0;
+        return m == Prefs::TuneDriveTune    ? qRound(prefs_->tuneDrivePct() * 2.55)
+             : m == Prefs::TuneDriveFixed   ? qRound(prefs_->fixedTuneDrivePct() * 2.55)
+                                            : st->txDriveLevel();
+    };
+    h.confirm = [box](const QString &text) {
+        QMessageBox ask(QMessageBox::Warning, tr("Power curve"), text, QMessageBox::NoButton, box);
+        auto *go = ask.addButton(tr("Transmit"), QMessageBox::AcceptRole);
+        ask.setDefaultButton(ask.addButton(QMessageBox::Cancel));
+        ask.exec();
+        return ask.clickedButton() == go;
+    };
+    box->setHost(std::move(h));
+    connect(st, &lyra::ipc::HL2Stream::moxIntentPulse, box, &PowerCurveBox::onKeyIntent);
+    connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, box, &PowerCurveBox::onDialMoved);
+    if (prefs_) connect(prefs_, &Prefs::modeChanged, box, &PowerCurveBox::onDialMoved);
+}
+
 void MainWindow::ensureSettingsDialog() {
     // Constructed once, kept hidden.  The shell is cheap (lazy tabs);
     // each page is built on first visit after the dialog paints.
@@ -3691,7 +4177,8 @@ void MainWindow::ensureSettingsDialog() {
             wx_, memory_, eibi_, tci_, spots_, spotHole_, dxCluster_, meter_, tuner_,
             voiceKeyer_, recorder_, converter_,
             profiles_, companion_, serialPtt_, serialCwKey_, catServers_,
-            p2Bridge_, desk_, qrv_, midi_, this);
+            p2Bridge_, desk_, qrv_, midi_, keys_, this);
+        settingsDlg_->setPowerCurveSetup([this](PowerCurveBox *b) { setUpPowerCurve(b); });
         connect(settingsDlg_, &SettingsDialog::openQrvPanelRequested,
                 this, &MainWindow::showQrvPanel);
         // Opening a radio whose per-rig profile differs from the active rig
@@ -3719,16 +4206,35 @@ void MainWindow::showQrvPanel() {
 void MainWindow::saveReplay() {
     auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
     if (!eng || !recorder_) return;
+    if (!eng->replayKept()) {
+        statusBar()->showMessage(tr("Replay is switched off. Turn it on in "
+                                    "Settings > Recording."), 6000);
+        return;
+    }
     const qint64 f = stream_ ? stream_->property("rx1FreqHz").toLongLong() : 0;
     recorder_->saveClip(eng->replayCopy(), eng->audioOutRate(), f,
                         prefs_ ? prefs_->mode() : QString());
+}
+
+void MainWindow::updateReplayChips() {
+    auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_);
+    const bool kept = eng && eng->replayKept();
+    const QString off = tr("Replay is switched off. Turn it on in Settings > "
+                           "Recording: \"Keep the last 2 minutes for Replay\".");
+    for (QAction *act : {replayAct_, replaySaveAct_}) {
+        auto *wa = qobject_cast<QWidgetAction *>(act);
+        QWidget *w = wa ? wa->defaultWidget() : nullptr;
+        if (!w) continue;
+        act->setEnabled(replayRunning_ && kept);
+        w->setToolTip(kept ? w->property("tipOn").toString() : off);
+    }
 }
 
 void MainWindow::togglePanel(const QString &name) {
     QDockWidget *d = docks_.value(name);
     if (!d) return;
     if (name == QLatin1String("freqcal")) {          // float-only: use its button
-        if (freqCalBtn_ && !freqCalBtn_->isHidden()) freqCalBtn_->click();
+        if (toolsMenu_) toolsMenu_->press(name);
         return;
     }
     if (name == QLatin1String("qrv")) {
@@ -4621,47 +5127,31 @@ void MainWindow::buildToolbar() {
             return { rack, chip };
         };
 
-        // ---- DSP panels: individual chips, OR one "DSP Rack" chip ----
-        if (!dspGrouped) {
-        tb->addSeparator();
-        auto *txDspLabel = new QLabel(tr("TX DSP:"), tb);
-        txDspLabel->setContentsMargins(8, 0, 4, 0);
-        txDspLabel->setToolTip(tr("Mic-rack panels — click to open one as a "
-                                  "movable window; layout is remembered."));
-        tb->addWidget(txDspLabel);
-        for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate"}) {
+        // A chip that IS a dock's toggleViewAction: both stay in step.
+        auto dockChip = [&](const char *nm, const QString &label) {
+            auto *btn = new QToolButton(tb);
+            btn->setObjectName(QStringLiteral("txDspChip"));
+            btn->setFocusPolicy(Qt::NoFocus);
+            btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
             if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
                 QAction *act = d->toggleViewAction();
-                tb->addAction(act);
-                if (auto *btn = qobject_cast<QToolButton *>(
-                        tb->widgetForAction(act))) {
-                    btn->setObjectName(QStringLiteral("txDspChip"));
-                    btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-                }
+                if (!label.isEmpty()) act->setText(label);
+                btn->setDefaultAction(act);
             }
-        }
-        // (CW / CW Dec / Tuner chips live in the Options group below — they
-        // are operating launchers, not part of the mic rack.)
-        // RX DSP launcher (#59) — the RX EQ pops as a floating window, same
-        // chip idiom as the TX DSP strip (the chip IS the dock's
-        // toggleViewAction, so open/close stays in sync + rides Save-layout).
-        // Its own labelled group since it shapes RX audio, not the mic rack.
+            return btn;
+        };
+
+        // ---- DSP panels: individual chips, OR one "DSP Rack" chip ----
+        if (!dspGrouped) {
+        // The Audio menu holds them all; the ticked ones are on the row too.
         tb->addSeparator();
-        auto *rxDspLabel = new QLabel(tr("RX DSP:"), tb);
-        rxDspLabel->setContentsMargins(8, 0, 4, 0);
-        rxDspLabel->setToolTip(tr("Receive-side panels — click to open one as "
-                                  "a movable window; layout is remembered."));
-        tb->addWidget(rxDspLabel);
-        if (QDockWidget *d = docks_.value(QStringLiteral("rxeq"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("RX EQ"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
+        audioMenu_ = new lyra::ui::ChipMenu(QStringLiteral("audio"), tr("Audio"),
+                                            QString::fromLatin1(kTxDspChipQss), tb);
+        for (const char *nm : {"txspeech", "txeq", "txcombinator", "txplate"})
+            audioMenu_->add(QString::fromLatin1(nm), dockChip(nm, QString()));
+        audioMenu_->add(QStringLiteral("rxeq"), dockChip("rxeq", tr("RX EQ")));
+        audioMenu_->add(QStringLiteral("audioscope"),
+                        dockChip("audioscope", QString()), false);
         } else {
             // Grouped: one chip opens the DSP Rack window holding the whole set.
             tb->addSeparator();
@@ -4675,7 +5165,8 @@ void MainWindow::buildToolbar() {
                                                 QStringLiteral("txeq"),
                                                 QStringLiteral("txcombinator"),
                                                 QStringLiteral("txplate"),
-                                                QStringLiteral("rxeq") });
+                                                QStringLiteral("rxeq"),
+                                                QStringLiteral("audioscope") });
             dspRack_ = dr.first; dspRackChip_ = dr.second;
         }
         tb->addSeparator();
@@ -4751,6 +5242,10 @@ void MainWindow::buildToolbar() {
                                 "nothing has to be recording."));
             save->setFocusPolicy(Qt::NoFocus);
             replaySaveAct_ = tb->addWidget(save);
+            play->setProperty("tipOn", play->toolTip());
+            save->setProperty("tipOn", save->toolTip());
+            connect(eng, &lyra::dsp::WdspEngine::replayKeptChanged, this,
+                    [this](bool) { updateReplayChips(); });
             connect(save, &QToolButton::clicked, this, &MainWindow::saveReplay);
             // The file is written: say so on the button itself for a while.
             if (recorder_) {
@@ -4792,13 +5287,8 @@ void MainWindow::buildToolbar() {
         // labelled group with a leading separator so they don't read as
         // "RX DSP" functions sitting under that label.
         tb->addSeparator();
-        auto *optsLabel = new QLabel(tr("Options:"), tb);
-        optsLabel->setContentsMargins(8, 0, 4, 0);
-        optsLabel->setToolTip(tr("Operating tools — center-tune lock (CTUN), the "
-                                 "Tuner memory, the CW console / decoder, "
-                                 "waterfall callsign ID (WF-ID), PureSignal, "
-                                 "and Amp View."));
-        tb->addWidget(optsLabel);
+        toolsMenu_ = new lyra::ui::ChipMenu(QStringLiteral("tools"), tr("Tools"),
+                                            QString::fromLatin1(kTxDspChipQss), tb);
         // CTUN (#174) — Center-tune lock.  NOT a dock; a state toggle on the
         // stream (lock the panadapter/DDC centre, tune the VFO within the
         // captured span — no waterfall scroll).  Same boxed chip as the row
@@ -4843,51 +5333,11 @@ void MainWindow::buildToolbar() {
         // (Tuner / CW / CW Dec / Voice Keyer.  CTUN, Freq Cal and WF-ID always
         // stay individual — they are not part of the grouped set.)
         if (!optGrouped) {
-        // Tuner launcher — manual-ATU memory panel (operating tool, not a DSP
-        // rack), so it sits in Options.  The chip IS the dock's toggleViewAction.
-        if (QDockWidget *d = docks_.value(QStringLiteral("tuner"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("Tuner"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
-        // CW console launcher (#105 CW-3b) — floating CW Console (keyboard send).
-        if (QDockWidget *d = docks_.value(QStringLiteral("cwconsole"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("CW"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
-        // CW Decoder launcher (#173 CW-5b) — floating CW Decoder panel (RX-only).
-        if (QDockWidget *d = docks_.value(QStringLiteral("cwdecoder"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("CW Dec"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
-        // Voice Keyer launcher (#89 Build 1) — floating clip-message panel.
-        if (QDockWidget *d = docks_.value(QStringLiteral("voicekeyer"))) {
-            QAction *act = d->toggleViewAction();
-            act->setText(tr("Voice Keyer"));
-            tb->addAction(act);
-            if (auto *btn = qobject_cast<QToolButton *>(
-                    tb->widgetForAction(act))) {
-                btn->setObjectName(QStringLiteral("txDspChip"));
-                btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-            }
-        }
+            toolsMenu_->add(QStringLiteral("tuner"), dockChip("tuner", tr("Tuner")));
+            toolsMenu_->add(QStringLiteral("cwconsole"), dockChip("cwconsole", tr("CW")));
+            toolsMenu_->add(QStringLiteral("cwdecoder"), dockChip("cwdecoder", tr("CW Dec")));
+            toolsMenu_->add(QStringLiteral("voicekeyer"),
+                            dockChip("voicekeyer", tr("Voice Keyer")));
         } else {
             // Grouped: one chip opens the Options Rack window.
             auto orr = makeRackChip(QStringLiteral("optionsrack"), tr("Options"),
@@ -4904,7 +5354,6 @@ void MainWindow::buildToolbar() {
         // dock's visibility directly.
         if (QDockWidget *d = docks_.value(QStringLiteral("freqcal"))) {
             auto *fc = new QToolButton(tb);
-            freqCalBtn_ = fc;
             fc->setText(tr("Freq Cal"));
             fc->setCheckable(true);
             fc->setChecked(d->isVisible());
@@ -4913,7 +5362,9 @@ void MainWindow::buildToolbar() {
             fc->setToolTip(tr("Frequency calibration — tap a time station "
                               "(WWV / CHU) and measure your radio's ppm error.  "
                               "Right-click for help."));
-            tb->addWidget(fc);
+            toolsMenu_->add(QStringLiteral("freqcal"), fc);
+            toolsMenu_->add(QStringLiteral("swrsweep"),
+                            dockChip("swrsweep", QString()), false);
             connect(fc, &QToolButton::toggled, this, [d](bool on) {
                 if (on) {
                     d->setFloating(true);
@@ -4932,6 +5383,10 @@ void MainWindow::buildToolbar() {
                 const QSignalBlocker block(fc);
                 fc->setChecked(vis);
             });
+            // The chip is set silently above, so tell the menu separately.
+            // Queued: this dock crashed when re-entered here (GitHub #21).
+            connect(d, &QDockWidget::visibilityChanged, toolsMenu_,
+                    &lyra::ui::ChipMenu::refresh, Qt::QueuedConnection);
             attachChipHelp(fc, QStringLiteral("freqcal"));  // right-click → guide
         }
         // Waterfall ID (#175) ARM chip — NOT a dock, NOT a popup; a state
@@ -5042,44 +5497,28 @@ void MainWindow::buildToolbar() {
         // PureSignal + Amp View sit at the end of Options (not TX DSP).
         // Stay individual chips even when Options is grouped — they are
         // not rack members.
-        auto addOptDockChip = [&](const char *nm, const QString &label) {
-            if (QDockWidget *d = docks_.value(QString::fromLatin1(nm))) {
-                QAction *act = d->toggleViewAction();
-                act->setText(label);
-                tb->addAction(act);
-                if (auto *btn = qobject_cast<QToolButton *>(
-                        tb->widgetForAction(act))) {
-                    btn->setObjectName(QStringLiteral("txDspChip"));
-                    btn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
-                }
-            }
-        };
-        addOptDockChip("ps", tr("PureSignal"));
-        addOptDockChip("ampview", tr("Amp View"));
-        addOptDockChip("diversity", tr("DIV"));
+        tb->addWidget(dockChip("ps", tr("PureSignal")));
+        toolsMenu_->add(QStringLiteral("ampview"), dockChip("ampview", tr("Amp View")));
+        auto *divChip = dockChip("diversity", tr("DIV"));
         if (QDockWidget *divDock = docks_.value(QStringLiteral("diversity"))) {
-            if (QAction *act = divDock->toggleViewAction()) {
-                if (auto *btn = qobject_cast<QToolButton *>(
-                        tb->widgetForAction(act))) {
-                    auto *divSt = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
-                    btn->setToolTip(tr(
-                        "Two converters, same frequency. Second RF is the "
-                        "RX2 jack (Ext1), not ANT2. Off while transmitting "
-                        "or PureSignal is live."));
-                    auto syncDivChip = [btn, divDock, divSt]() {
-                        const bool show = divSt && divSt->diversityCapable();
-                        btn->setVisible(show);
-                        if (!show)
-                            divDock->hide();
-                    };
-                    if (divSt) {
-                        connect(divSt,
-                                &lyra::ipc::HL2Stream::diversityCapableChanged,
-                                btn, syncDivChip);
-                    }
-                    syncDivChip();
-                }
+            auto *divSt = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+            divChip->setToolTip(tr(
+                "Two converters, same frequency. Second RF is the "
+                "RX2 jack (Ext1), not ANT2. Off while transmitting "
+                "or PureSignal is live."));
+            toolsMenu_->add(QStringLiteral("diversity"), divChip);
+            auto syncDivChip = [this, divDock, divSt]() {
+                const bool show = divSt && divSt->diversityCapable();
+                toolsMenu_->setAvailable(QStringLiteral("diversity"), show);
+                if (!show)
+                    divDock->hide();
+            };
+            if (divSt) {
+                connect(divSt,
+                        &lyra::ipc::HL2Stream::diversityCapableChanged,
+                        divChip, syncDivChip);
             }
+            syncDivChip();
         }
 
         auto *appsBtn = new QToolButton(tb);
@@ -5089,7 +5528,8 @@ void MainWindow::buildToolbar() {
         appsBtn->setPopupMode(QToolButton::InstantPopup);
         appsBtn->setStyleSheet(QString::fromLatin1(kTxDspChipQss));
         appsBtn->setToolTip(tr(
-            "Launch named programs (FLDigi, SSTV, …).\n"
+            "Launch named programs (FLDigi, SSTV, …), or open a web "
+            "receiver on your frequency and mode.\n"
             "Add them in Settings → Apps. Auto-start is optional and off "
             "unless you tick it."));
         auto *appsMenu = new QMenu(appsBtn);
@@ -5115,6 +5555,24 @@ void MainWindow::buildToolbar() {
                     tr("No apps yet — add them in Settings → Apps"));
                 empty->setEnabled(false);
             }
+            appsMenu->addSection(tr("Web receivers"));
+            int w = 0;
+            for (const auto &r : lyra::WebReceivers::load()) {
+                if (lyra::WebReceivers::link(r, 0, QString()).isEmpty())
+                    continue;
+                QAction *a = appsMenu->addAction(
+                    lyra::WebReceivers::displayName(r));
+                connect(a, &QAction::triggered, this, [this, r]() {
+                    if (r.kind == lyra::WebReceiver::Kiwi) openKiwi(r);
+                    else                                   openWebPage(r);
+                });
+                ++w;
+            }
+            if (w == 0) {
+                QAction *empty = appsMenu->addAction(
+                    tr("None yet — add them in Settings → Apps"));
+                empty->setEnabled(false);
+            }
             appsMenu->addSeparator();
             appsMenu->addAction(tr("Edit in Settings…"), this, [this]() {
                 openSettingsTopic(QStringLiteral("apps"));
@@ -5133,7 +5591,7 @@ void MainWindow::buildToolbar() {
             qrvChip->setToolTip(tr("QRV board — who is on the air. "
                                    "Click to open the roster. Publishing "
                                    "stays opt-in in Settings → Network."));
-            tb->addWidget(qrvChip);
+            toolsMenu_->add(QStringLiteral("qrv"), qrvChip);
             connect(qrvChip, &QToolButton::toggled, this, [this, d](bool on) {
                 if (on)
                     showQrvPanel();
@@ -5145,6 +5603,8 @@ void MainWindow::buildToolbar() {
                 const QSignalBlocker block(qrvChip);
                 qrvChip->setChecked(vis);
             });
+            connect(d, &QDockWidget::visibilityChanged, toolsMenu_,
+                    &lyra::ui::ChipMenu::refresh, Qt::QueuedConnection);
         }
     }
 
@@ -5274,7 +5734,9 @@ void MainWindow::buildToolbar() {
     // Quiet startup check ~5 s after launch (operator opt-out via the
     // update_check/check_on_startup setting), matching old Lyra.
     QSettings st2;
-    if (st2.value(QStringLiteral("update_check/check_on_startup"), true).toBool()) {
+    // A test copy never offers itself the normal Lyra as an update.
+    if (QCoreApplication::applicationName() == QLatin1String("Lyra-cpp")
+        && st2.value(QStringLiteral("update_check/check_on_startup"), true).toBool()) {
         QTimer::singleShot(5000, this, [this]() { checkForUpdates(false); });
     }
 }
@@ -5861,19 +6323,19 @@ void MainWindow::updateConnState() {
                     ? QStringLiteral("QLabel{color:#7ec8e3;font-weight:bold;}")
                     : QStringLiteral("QLabel{color:#e53935;font-weight:bold;}"));
     }
-    if (freqCalBtn_)
-        freqCalBtn_->setVisible(!deskRole);
+    if (toolsMenu_)
+        toolsMenu_->setAvailable(QStringLiteral("freqcal"), !deskRole);
     // A remote desk plays the shack's audio another way, with nothing to replay.
     if (auto *eng = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_))
         eng->setReplayArmed(anyRunning && !deskRole);
     if (replayAct_) {
         replayAct_->setVisible(!deskRole);
-        replayAct_->setEnabled(anyRunning);
     }
     if (replaySaveAct_) {
         replaySaveAct_->setVisible(!deskRole);
-        replaySaveAct_->setEnabled(anyRunning);
     }
+    replayRunning_ = anyRunning;
+    updateReplayChips();
     if (deskRole) {
         if (QDockWidget *d = docks_.value(QStringLiteral("freqcal"))) {
             if (d->isVisible()) d->hide();
@@ -6924,6 +7386,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return;
     }
     if (midi_) midi_->shutdown();   // releases TX if a MIDI button holds it
+    if (keys_) keys_->shutdown();   // and the same for a keyboard shortcut
     if (recorder_) recorder_->stop();   // finishes the WAV and session.json
     if (playerDlg_) playerDlg_->hide(); // stops playback
     if (qrv_)
@@ -7074,6 +7537,30 @@ static bool isEditableFocus(QWidget *fw) {
 // (Pierre HS0ZRT report).  This is the Qt equivalent of Thetis's KeyPreview.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     const QEvent::Type t = event->type();
+    // The operator's own shortcuts come first; Space PTT keeps the space bar.
+    if (keys_ && (t == QEvent::KeyPress || t == QEvent::KeyRelease
+                  || t == QEvent::ShortcutOverride)) {
+        auto *ke = static_cast<QKeyEvent *>(event);
+        if (t == QEvent::KeyRelease) {
+            if (keys_->release(ke)) return true;
+        } else if (!(ke->key() == Qt::Key_Space && prefs_
+                     && prefs_->spaceBarPttEnabled()
+                     && !(ke->modifiers() & ~Qt::KeypadModifier))) {
+            QWidget *fw = QApplication::focusWidget();
+            const bool blocked = (fw && qobject_cast<QDialog *>(fw->window()))
+                || QApplication::activePopupWidget()
+                || QApplication::activeModalWidget();
+            const bool typing = isEditableFocus(fw);
+            if (t == QEvent::ShortcutOverride) {
+                if (keys_->overrides(ke, typing, blocked)) {
+                    ke->accept();       // not a menu shortcut: send the key on
+                    return true;
+                }
+            } else if (keys_->press(ke, typing, blocked)) {
+                return true;
+            }
+        }
+    }
     if ((t == QEvent::KeyPress || t == QEvent::KeyRelease)
         && prefs_ && prefs_->spaceBarPttEnabled()) {
         auto *ke = static_cast<QKeyEvent *>(event);
@@ -7123,6 +7610,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                 const bool inDialog = fw && qobject_cast<QDialog *>(fw->window());
                 if (!isEditableFocus(fw) && !inDialog
                     && !QApplication::activePopupWidget()) {
+                    st->keyedBy(QStringLiteral("the space bar"));
                     st->requestMox(true);        // key ON
                     spaceConsumedPress_ = true;
                     return true;

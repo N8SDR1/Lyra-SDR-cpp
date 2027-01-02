@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Brent Crier (N9BC) - part of Lyra (GPLv3+) per NOTICE.md
 
 #include "dsp/deepfist/ScpLocal.h"
+#include "dsp/deepfist/Utf8File.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -17,7 +18,7 @@ int ScpLocal::load(const std::string& path, int maxAgeDays, int cap) {
     cap_  = cap;
     byCall_.clear();
 
-    FILE* f = std::fopen(path.c_str(), "rb");
+    FILE* f = fopenUtf8(path, "rb");
     if (f) {
         char line[256];
         long long newest = 0;
@@ -75,13 +76,13 @@ void ScpLocal::enforceCap() {
 void ScpLocal::save() const {
     if (path_.empty()) return;
     const std::string tmp = path_ + ".tmp";
-    FILE* f = std::fopen(tmp.c_str(), "wb");
+    FILE* f = fopenUtf8(tmp, "wb");
     if (!f) return;                            // read-only dir: degrade silently
     for (const auto& [c, t] : byCall_)
         std::fprintf(f, "%s\t%lld\n", c.c_str(), t);
     std::fclose(f);
-    std::remove(path_.c_str());                // Windows rename needs the target gone
-    std::rename(tmp.c_str(), path_.c_str());
+    std::error_code ec;
+    std::filesystem::rename(utf8Path(tmp), utf8Path(path_), ec);   // replaces the old file
 }
 
 }  // namespace lyra::dsp

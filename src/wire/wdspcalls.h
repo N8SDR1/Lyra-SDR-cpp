@@ -180,6 +180,16 @@ extern void (*SetTXAPostGenToneMag)(int channel, double mag);
 extern void (*SetTXAPostGenToneFreq)(int channel, double freq);
 extern void (*SetTXAPostGenTTMag)(int channel, double mag1, double mag2);
 extern void (*SetTXAPostGenTTFreq)(int channel, double freq1, double freq2);
+// Mode 6: a tone in pulses with raised-cosine edges (gen.c).  freq = pulses
+// per second, dc = full-power part of the period, transtime = one edge in
+// seconds.  Both edges come on top of dc; if the three do not fit the period
+// the generator sends silence.
+extern void (*SetTXAPostGenPulseMag)(int channel, double mag);
+extern void (*SetTXAPostGenPulseFreq)(int channel, double freq);
+extern void (*SetTXAPostGenPulseDutyCycle)(int channel, double dc);
+extern void (*SetTXAPostGenPulseToneFreq)(int channel, double freq);
+extern void (*SetTXAPostGenPulseTransition)(int channel, double transtime);
+extern void (*SetTXAPostGenPulseIQout)(int channel, int IQout);
 // Input-side generator.  Mode 2 is Gaussian noise; the TX bandpass
 // after it sets the occupied bandwidth.  Names verified in the
 // bundled wdsp.dll export table.
@@ -213,12 +223,16 @@ extern void (*SetTXAMode)(int channel, int mode);
 extern void (*SetTXABandpassFreqs)(int channel, double f_low, double f_high);
 extern void (*SetTXAPanelGain1)(int channel, double gain);
 extern void (*SetTXAALCDecay)(int channel, int decay);
+// WDSP 2.2 and later; null on older engines.
+extern void (*SetTXAALCTruePeak)(int channel, int run);
 extern void (*SetTXAALCMaxGain)(int channel, double maxgain);
 extern void (*SetTXALevelerSt)(int channel, int state);
 extern void (*SetTXALevelerDecay)(int channel, int decay);
 extern void (*SetTXALevelerTop)(int channel, double maxgain);
 //   iir.c:665+       void SetTXAPHROTRun (int channel, int run);   // #109 phase rotator
 extern void (*SetTXAPHROTRun)(int channel, int run);
+//   phrot.c          void SetTXAPHROTCorner (int channel, double frequency);
+extern void (*SetTXAPHROTCorner)(int channel, double frequency);
 //   cfir.c           void SetTXACFIRRun (int channel, int run);
 //   TXA compensating FIR — pre-corrects the CIC interpolation droop of
 //   the 192 kHz P2 DUC across the TX passband.  Run ON only for a P2

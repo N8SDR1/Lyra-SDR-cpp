@@ -2,6 +2,7 @@
 
 #include "VoxDetector.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace lyra::tx {
@@ -20,13 +21,27 @@ void VoxDetector::reset() noexcept {
     hangAcc_ = 0.0;
 }
 
-bool VoxDetector::tick(double micRmsLin, double rxRmsLin, double dtMs) noexcept {
+void VoxDetector::observeSpeaker(double rmsLin, double dtMs) noexcept {
+    const double db = lin2dbfs(rmsLin);
+    if (db >= spkDb_) {
+        spkDb_   = db;
+        spkHold_ = kSpeakerHoldMs;
+    } else if ((spkHold_ -= std::max(0.0, dtMs)) <= 0.0) {
+        spkDb_   = db;
+        spkHold_ = 0.0;
+    }
+}
+
+double VoxDetector::speakerLimitDbfs() const noexcept {
+    return (p_.antiVoxOn && spkDb_ > -199.0) ? spkDb_ + p_.antiVoxDb : -200.0;
+}
+
+bool VoxDetector::tick(double micRmsLin, double dtMs) noexcept {
     if (dtMs < 0.0) dtMs = 0.0;
 
     const double micDb    = lin2dbfs(micRmsLin);
-    const double rxDb      = lin2dbfs(rxRmsLin);
     const bool   micAbove  = micDb >= p_.thresholdDbfs;
-    const bool   antiBlock = p_.antiVoxOn && (rxDb >= p_.antiVoxDbfs);
+    const bool   antiBlock = micDb < speakerLimitDbfs();
 
     if (!keyed_) {
         // Closed: accumulate the open-delay only while the mic is above

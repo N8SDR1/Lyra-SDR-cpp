@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Brent Crier (N9BC) - part of Lyra (GPLv3+) per NOTICE.md
 
 #include "dsp/deepfist/DeepFistModel.h"
+#include "dsp/deepfist/Utf8File.h"
 
 #include <array>
 #include <cmath>
@@ -43,7 +44,7 @@ std::vector<std::string> fallbackTokens() {
 // Minimal parse of the sidecar "tokens": [...] array of quoted strings.
 // Avoids pulling a JSON lib into this DSP path; the format is fixed + simple.
 std::vector<std::string> parseSidecarTokens(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(utf8Path(path), std::ios::binary);
     if (!f) return {};
     std::stringstream ss;
     ss << f.rdbuf();

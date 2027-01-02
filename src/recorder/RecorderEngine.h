@@ -46,7 +46,8 @@ struct RecorderConfig {
     int     splitMB      = 0;     // 0 = off
     int     hardLimitMin = 10;    // 0 = off (auto-stop cap)
     qint64  capMB        = 5120;  // 0 = off (storage cap on the root)
-    bool    autoPrune    = false; // opt-in ring-delete of oldest sessions
+    bool    autoPrune    = false; // opt-in: at the cap, oldest sessions go
+                                  // to the Recycle Bin
     int     audioRateHz  = 48000;
     double  recordTrimDb = -3.0;  // record level trim (dB), applied after the
                                   // AF gain is taken back out
@@ -142,6 +143,17 @@ public:
     // record a silent WAV with the stream stopped.
     void setCanRecordProbe(std::function<bool()> fn) { canRecord_ = std::move(fn); }
 
+    // Extra "leave this folder alone" test for auto-delete (the MP4 converter
+    // may be reading one).
+    void setInUseProbe(std::function<bool(const QString &)> fn) {
+        inUse_ = std::move(fn);
+    }
+    // How auto-delete removes a folder; the Recycle Bin unless a test says
+    // otherwise.
+    void setRemover(std::function<bool(const QString &)> fn) {
+        remover_ = std::move(fn);
+    }
+
     // Total bytes currently under the record root (for the storage-cap UI).
     qint64  recordingsSizeBytes() const;
 
@@ -197,6 +209,7 @@ signals:
     void error(const QString &msg);
     void sessionFinished(const QString &dir);
     void clipSaved(const QString &dir, double seconds);
+    void oldSessionsRemoved(int count);   // auto-delete made room
 
 private:
     struct AudioFileEntry { QString name; int rate; int channels; qint64 frames; };
@@ -207,6 +220,7 @@ private:
     void    finalizeManifest();       // write session.json (GUI thread)
     bool    ensureRootWritable(QString *err) const;
     bool    roomForMore();            // storage cap; emits error()
+    qint64  removeOldest(qint64 total, qint64 capBytes);   // returns new total
     QString sessionName(qint64 freqHz, const QString &mode) const;
     QString audioName(int index) const;   // "audio_001.wav"
     QString audioPath(int index) const;   // <sessionDir>/audio_001.wav
@@ -217,6 +231,8 @@ private:
     std::function<QPair<qint64, QString>()> ctxProvider_;
     // MainWindow-supplied "is the radio streaming right now?" gate.
     std::function<bool()> canRecord_;
+    std::function<bool(const QString &)> inUse_;
+    std::function<bool(const QString &)> remover_;
 
     std::atomic<bool> recording_{false};
     std::atomic<bool> running_{false};      // writer thread run flag
