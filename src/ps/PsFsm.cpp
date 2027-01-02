@@ -224,7 +224,22 @@ void PsFsm::setMox(bool on) {
         lyra::wire::SetPSMox(kTxa, on ? 1 : 0);
 }
 
+void PsFsm::forgetCorrNumbers() {
+    corrValid_ = false;
+    ampCompValid_ = false;
+    ampCompDb_ = 0.0;
+    corrShown_ = {};
+}
+
+QVariantList PsFsm::corrNumbers() const {
+    if (!corrShown_.valid) return {};
+    return {corrShown_.lowDb, corrShown_.midDb,
+            corrShown_.lowDeg, corrShown_.midDeg,
+            ampCompValid_ ? ampCompDb_ : std::nan("")};
+}
+
 void PsFsm::wipeOperatorUi() {
+    forgetCorrNumbers();
     correcting_ = false;
     calCount_ = 0;
     fsmState_ = 0;
@@ -379,6 +394,7 @@ void PsFsm::pushDisarm() {
     overdriveStop_.reset();
     timer_.stop();
     beginClear();   // off means off: also removes the learned correction
+    forgetCorrNumbers();
     correcting_ = false;
     ddc0Dbfs_ = -999;
     ddc1Dbfs_ = -999;
@@ -764,6 +780,7 @@ void PsFsm::pollAmpPlot() {
             corrGainTop_ = gTop;
             corrPhLow_   = phDeg(0.25);
             corrPhMid_   = phDeg(0.5);
+            corrPhTop_   = phDeg(1.0);
             corrValid_   = true;
         }
     }
@@ -778,6 +795,7 @@ void PsFsm::pollAmpPlot() {
         corrGainTop_ = dispYmCor_[static_cast<size_t>(iTop)];
         corrPhLow_   = dispYaCor_[static_cast<size_t>(iLow)];
         corrPhMid_   = dispYaCor_[static_cast<size_t>(iMid)];
+        corrPhTop_   = dispYaCor_[static_cast<size_t>(iTop)];
         corrValid_   = true;
     }
     {
@@ -791,9 +809,16 @@ void PsFsm::pollAmpPlot() {
             if (xin >= 0.9) { sTop += g; ++nTop; }
             else if (xin >= 0.4 && xin <= 0.6) { sMid += g; ++nMid; }
         }
-        if (nTop > 0 && nMid > 0 && sMid > 0.0)
+        if (nTop > 0 && nMid > 0 && sMid > 0.0) {
             ampCompDb_ = 20.0 * std::log10((sTop / nTop) / (sMid / nMid));
+            ampCompValid_ = true;
+        }
     }
+    // Amp View shows a curve only while the engine really uses it; the last
+    // one stays readable after you unkey.
+    if (correcting_ && corrValid_)
+        corrShown_ = psCorrNumbers(corrGainLow_, corrGainMid_, corrGainTop_,
+                                   corrPhLow_, corrPhMid_, corrPhTop_);
 
     int scatterN = kN;
     if (nsamps > 0)
@@ -843,7 +868,7 @@ void PsFsm::pollAmpPlot() {
         for (int i = 0; i < n; ++i) {
             const size_t ii = static_cast<size_t>(i);
             const double qx = dispXmCor_[ii];
-            const double y  = dispYmCor_[ii];
+            const double y  = psCorrectedLevel(qx, dispYmCor_[ii]);
             corrEwma_[ii] = (corrEwma_[ii] <= 0.0)
                 ? y
                 : kSmooth * y + (1.0 - kSmooth) * corrEwma_[ii];
@@ -866,7 +891,7 @@ void PsFsm::pollAmpPlot() {
         const double dx = qx - static_cast<double>(k) / static_cast<double>(kInts);
         const double *c = dispCm_.data() + 4 * k;
         const double qym = c[0] + dx * (c[1] + dx * (c[2] + dx * c[3]));
-        const double y = qym * qx;
+        const double y = psCorrectedLevel(qx, qym);
         const size_t ii = static_cast<size_t>(i);
         corrEwma_[ii] = (corrEwma_[ii] <= 0.0)
             ? y

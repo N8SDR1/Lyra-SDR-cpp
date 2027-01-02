@@ -19,7 +19,7 @@
 ; Keep AppVersion in sync with CMake project(VERSION) / LYRA_VERSION.
 
 #define AppName     "Lyra WDSP 2.2 Test"
-#define AppVersion  "0.25.57.11"
+#define AppVersion  "0.25.57.12"
 #define AppStarName "M56"
 #define AppPublisher "Rick Langford (N8SDR)"
 #define AppURL      "https://github.com/N8SDR1/Lyra-SDR-cpp"

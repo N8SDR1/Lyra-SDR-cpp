@@ -47,6 +47,14 @@ NEW MESSAGES ON THE PURESIGNAL PANEL
   switched itself off. Reduce drive and turn it on again.
 
 
+NEW IN 0.25.57.12
+
+- MOUSE WHEEL on AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB, APF and BIN.
+- AMP VIEW shows the PureSignal correction in numbers, and the amplifier's
+  compression. The cyan correction curve is drawn right again; only the
+  picture was wrong, not the correction itself.
+
+
 NEW IN 0.25.57.11
 
 Everything that is in test is now in this one Lyra. You no longer need

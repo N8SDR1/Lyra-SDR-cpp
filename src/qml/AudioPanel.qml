@@ -260,6 +260,10 @@ Rectangle {
                 from: 0; to: 40; stepSize: 1; snapMode: Slider.SnapAlways
                 value: WdspEngine.afGainDb
                 onMoved: WdspEngine.setAfGainDb(value)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setAfGainDb(Math.max(0, Math.min(40,
+                        Math.round(WdspEngine.afGainDb) + (ev.angleDelta.y > 0 ? 1 : -1))))
+                }
             }
             Label { text: "+" + Math.round(WdspEngine.afGainDb) + qsTr(" dB")
                     color: root.cText; font.family: "Consolas"
@@ -382,6 +386,11 @@ Rectangle {
                 value: WdspEngine.balance
                 // Snap to dead-centre near 0 so it's easy to recentre.
                 onMoved: WdspEngine.setBalance(Math.abs(value) < 0.06 ? 0.0 : value)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setBalance(Math.max(-1, Math.min(1,
+                        (Math.round(WdspEngine.balance * 20)
+                         + (ev.angleDelta.y > 0 ? 1 : -1)) / 20)))
+                }
             }
 
             Item { width: 10 }
@@ -772,6 +781,10 @@ Rectangle {
                 value: Math.round(WdspEngine.squelchThreshold * 100)
                 Layout.preferredWidth: 96
                 onMoved: WdspEngine.setSquelchThreshold(value / 100.0)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setSquelchThreshold(Math.max(0, Math.min(100,
+                        Math.round(WdspEngine.squelchThreshold * 100) + (ev.angleDelta.y > 0 ? 1 : -1))) / 100.0)
+                }
             }
             Label { visible: WdspEngine.squelchEnabled
                     text: Math.round(WdspEngine.squelchThreshold * 100)
@@ -846,6 +859,10 @@ Rectangle {
                 value: WdspEngine.nrMode
                 Layout.preferredWidth: 96
                 onMoved: WdspEngine.setNrMode(Math.round(value))
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setNrMode(Math.max(1, Math.min(4,
+                        WdspEngine.nrMode + (ev.angleDelta.y > 0 ? 1 : -1))))
+                }
             }
             Label { visible: !WdspEngine.nnrEnabled
                     text: WdspEngine.nrMode; color: "#50d0ff"
@@ -893,6 +910,11 @@ Rectangle {
                 value: WdspEngine.nnrMaskFloorDb
                 Layout.preferredWidth: 96
                 onMoved: WdspEngine.setNnrMaskFloorDb(value)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setNnrMaskFloorDb(Math.max(-50, Math.min(-10,
+                        Math.round(WdspEngine.nnrMaskFloorDb)
+                        + (ev.angleDelta.y > 0 ? -1 : 1))))
+                }
             }
             Label { visible: WdspEngine.nnrEnabled
                     text: Math.round(WdspEngine.nnrMaskFloorDb)
@@ -971,6 +993,10 @@ Rectangle {
                 value: Math.round(WdspEngine.lmsStrength * 100)
                 Layout.preferredWidth: 104
                 onMoved: WdspEngine.setLmsStrength(value / 100.0)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setLmsStrength(Math.max(0, Math.min(100,
+                        Math.round(WdspEngine.lmsStrength * 100) + (ev.angleDelta.y > 0 ? 2 : -2))) / 100.0)
+                }
             }
             Label { visible: WdspEngine.lmsEnabled
                     text: Math.round(WdspEngine.lmsStrength * 100) + "%"
@@ -998,6 +1024,10 @@ Rectangle {
                 value: Math.round(WdspEngine.nbStrength * 100)
                 Layout.preferredWidth: 104
                 onMoved: WdspEngine.setNbStrength(value / 100.0)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setNbStrength(Math.max(0, Math.min(100,
+                        Math.round(WdspEngine.nbStrength * 100) + (ev.angleDelta.y > 0 ? 2 : -2))) / 100.0)
+                }
             }
             Label { visible: WdspEngine.nbEnabled
                     text: Math.round(WdspEngine.nbStrength * 100) + "%"
@@ -1026,6 +1056,10 @@ Rectangle {
                 value: WdspEngine.apfGainDb
                 Layout.preferredWidth: 96
                 onMoved: WdspEngine.setApfGainDb(value)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setApfGainDb(Math.max(3, Math.min(18,
+                        WdspEngine.apfGainDb + (ev.angleDelta.y > 0 ? 3 : -3))))
+                }
             }
             Label { visible: WdspEngine.apfEnabled
                     text: Math.round(WdspEngine.apfGainDb) + qsTr(" dB")
@@ -1053,6 +1087,10 @@ Rectangle {
                 value: Math.round(WdspEngine.binDepth * 100)
                 Layout.preferredWidth: 96
                 onMoved: WdspEngine.setBinDepth(value / 100.0)
+                WheelHandler {
+                    onWheel: (ev) => WdspEngine.setBinDepth(Math.max(0, Math.min(100,
+                        Math.round(WdspEngine.binDepth * 100) + (ev.angleDelta.y > 0 ? 5 : -5))) / 100.0)
+                }
             }
             Label { visible: WdspEngine.binEnabled
                     text: Math.round(WdspEngine.binDepth * 100) + "%"

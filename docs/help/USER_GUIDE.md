@@ -38,7 +38,7 @@ Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
 is the previous public build. See
 [What's new in 0.25.57](#whats-new-in-02557).
 
-## What's new in the test version (0.25.57.11)
+## What's new in the test version (0.25.57.12)
 
 This is the separate **Lyra WDSP 2.2 Test** copy, for testers. It now has
 **everything that is in test**, in one Lyra. The public version, **v0.25.57**,
@@ -47,6 +47,15 @@ does not have these yet.
 It keeps its own settings. To bring over what you changed in your normal Lyra,
 use **Settings → Backup & Restore → Copy settings from normal Lyra**, then
 close and reopen it. Your normal Lyra is not changed.
+
+**New since 0.25.57.11**
+
+- **Mouse wheel on more sliders:** AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB,
+  APF and BIN now follow the wheel, like Vol and Drive.
+- **Correction in numbers in Amp View:** how much PureSignal changes gain and
+  phase, and your amplifier's compression. See [Amp View](#amp-view).
+- **The cyan correction curve in Amp View is right again.** With WDSP 2.2 it
+  was drawn too high and too flat. Only the picture was wrong.
 
 **New since 0.25.57.10**
 
@@ -450,7 +459,7 @@ monitor is louder on every radio.
   NNR **Model** control still offers Standard / Premium. In **CWU / CWL**
   Lyra uses the CW version of the model you picked, separately on RX1
   and RX2, and goes back to the voice model when you change mode. See
-  [Row 3 — Noise Reduction](#row-3--noise-reduction-character).
+  [Row 3 — Noise Reduction](#audio-panel).
 - **One-time FFT optimization.** The first start after updating shows
   the **Optimizing FFT plans** splash for a few minutes while the FFT
   cache is rebuilt for the new engine. Later starts are normal.
@@ -583,7 +592,7 @@ monitor is louder on every radio.
   10 / 100-series TX posture is otherwise unchanged.
 - **Docs:** FAQ now says Lyra is not Thetis-CMASIO (a Behringer WING /
   X32 over ASIO will not map the way it does there). Ordinary Windows
-  audio still works. See [Audio devices](#audio-devices) and the wiki
+  audio still works. See [Audio devices](#setting-up-audio-output) and the wiki
   FAQ.
 - **v0.25.36 Sheliak** is the previous public build. **v0.25.22**
   remains the long return point. Settings stay. If this build
@@ -870,7 +879,7 @@ monitor is louder on every radio.
   the LED **but not on a digit**, and a USB tuning knob, use that VFO's
   Tuning **Step** (Snap applies there). Panadapter wheel uses Display
   **Panafall**; panadapter click uses **Exact / 100 Hz**. See
-  [Tuning](#tuning) and [Mouse wheel and USB tuning knob](#mouse-wheel-and-usb-tuning-knob).
+  [Tuning](#tuning-panel) and [Mouse wheel and USB tuning knob](#mouse-wheel-and-usb-tuning-knob).
 - **Laptop Tuning row.** The Lyra logo matches the VFO boxes so SPLIT /
   RIT sit fully on a short dock.
 - **v0.25.25 Sheliak** remains the previous public build. If this cut
@@ -929,7 +938,7 @@ monitor is louder on every radio.
   **Helios** is the sun-and-planets look (S9 = Jupiter; TX watts, then
   SWR, then the planet name, plus MIC / ALC / GAIN chips). **Sonar** is the PPI with a compass ring (replaces
   Radar). **Cluster** is the cockpit arc plus segmented bars. Same
-  calibration as Arc. See [The meter](#the-meter).
+  calibration as Arc. See [The meter](#meter-panel).
 - **Band change while transmitting.** A jump that would leave the
   amateur band is ignored. You stay keyed. Status bar:
   *Frequency change ignored while transmitting.*
@@ -1135,7 +1144,7 @@ Dummy load first.
 - **HL2 analog band-follow is independent of N2ADR OC.** Protocol 1
   always writes TX frequency to the IO board so analog filters follow
   the band. **Enable N2ADR / IO board** only drives OC / LPF relays.
-  See [Settings → Filters](#settings--filters).
+  See [Settings → Filters](#settings--filters--bcd).
 - **NR-C keeps the panadapter rectangular.** The reducer still cleans RX
   audio. The spectrum stays on uncleaned IQ, so a strong station does not
   paint a 70–90 kHz slope. The audio mask is full Wiener again (no
@@ -1152,7 +1161,7 @@ Dummy load first.
   **Standard** model (the 0.25.8 installer picked **Premium**). A model
   you already saved is kept. NNR is still **off** until you turn it on.
   The **Mask** tooltip suggests trying **−25 to −40**. See
-  [Row 3 — Noise Reduction](#row-3--noise-reduction-character).
+  [Row 3 — Noise Reduction](#audio-panel).
 - **PWR needle tracks voice peaks.** Between ticks the power meter keeps
   the loudest forward-power sample, so a syllable shows instead of a
   quiet average. Factory peak-hold for that needle is **700 ms** if you
@@ -1178,7 +1187,7 @@ Dummy load first.
   to try once you are listening. NNR and classic **NR** (EMNR Modes 1–4)
   cannot run together; **NR-C** still can. Hover the NR row for a short
   cheat sheet. See
-  [Row 3 — Noise Reduction](#row-3--noise-reduction-character).
+  [Row 3 — Noise Reduction](#audio-panel).
 - **PureSignal Amp View** — still live on HL2 (Protocol 1) and Brick
   (Protocol 2). Display ABI is version-gated so the plot stays correct on
   2.10.
@@ -1270,7 +1279,7 @@ Dummy load first.
 
 ## Contents
 
-- [What's new in the test version](#whats-new-in-the-test-version-0255711)
+- [What's new in the test version](#whats-new-in-the-test-version-0255712)
 - [What's new in 0.25.49](#whats-new-in-02549)
 - [What's new in 0.25.48](#whats-new-in-02548)
 - [What's new in 0.25.47](#whats-new-in-02547)
@@ -1387,7 +1396,7 @@ Dummy load first.
   - [HL2 IO board (HL2IOBoard Pico, I2C 0x1D)](#hl2-io-board-hl2ioboard-pico-i2c-0x1d)
   - [Filter board — OC Control (J16 pins)](#filter-board--oc-control-j16-pins)
   - [Transmit pin action + external-PA gating](#transmit-pin-action--external-pa-gating)
-  - [USB-BCD (linear-amp band switching)](#usb-bcd-linear-amp-band-switching)
+  - [USB-BCD (PC FTDI cable)](#usb-bcd-pc-ftdi-cable--same-as-thetis)
 - [Settings → Audio](#settings--audio)
   - [Virtual Audio Cable (VAC1)](#virtual-audio-cable-vac1)
   - [Virtual Audio Cable (VAC2)](#virtual-audio-cable-vac2)
@@ -3703,7 +3712,7 @@ no matter where you changed it — front panel or Settings.)
   auto-disarms on the next MOX-off edge for any reason (your click,
   the safety timeout, the FSM unwinding). When armed the button
   border glows amber. Carrier power follows the **Tune drive mode** you
-  pick in [Settings → TX](#settings--tx-mic--alc-tr-sequencing--cos-fade)
+  pick in [Settings → TX](#settings--tx-mic--alc--leveler-tr-sequencing--cos-fade)
   (your TX Drive slider, a separate tune slider, or a fixed value — see
   there), and is always held to your **Max TX drive** ceiling. The button
   reads **Pulse** when you chose
@@ -3733,7 +3742,7 @@ external watt-meter / bias-tune an external amp.
 
 > **Both buttons honour the safety knobs.** They route through the
 > same FSM that respects the **TR-sequencing delays** (see
-> [Settings → TX](#settings--tx-mic--alc-tr-sequencing--cos-fade)) and the
+> [Settings → TX](#settings--tx-mic--alc--leveler-tr-sequencing--cos-fade)) and the
 > **PA Enable** safety gate (see
 > [Settings → Hardware → Transmit](#transmit-pa-enable--safety-timeout--hardware-ptt)).
 > Carrier amplitude follows the **cos² fade envelope** on every
@@ -3989,6 +3998,13 @@ and place** you last used after a chip-close or a restart.
   Amp View can still nudge it. Use Snap to mark
   where the peaks sat; the plot still runs.
 - **Hold** — **freezes the plot only**. Telemetry chips still update.
+- **Correction** shows the cyan curve in numbers: how many dB and degrees
+  PureSignal changes your signal at **25 %** and **50 %** drive, compared
+  with full drive. All close to zero means the amplifier needs little
+  correction. The last numbers stay after you unkey, in grey.
+- **Amp compression** is how many dB more drive the amplifier needs at the
+  top than in the middle. A higher number means it is running out of
+  headroom: try less drive. Below zero means its gain rises at the top.
 - Extra chips (same GetPSInfo words as the compact dock, plus more):
   **txrx, mag, phc, phs, sln.chk, rxs, dg.cnt**, plus **FB** (same
   colour rules) and **ATT**. **sln.chk** / **dg.cnt** go **amber**
@@ -5228,7 +5244,7 @@ load-bearing, not cosmetic, and the defaults are chosen for typical
 | 1. **Scheduling** | RF Delay (default 50 ms) | After the wire-MOX bit goes hot, Lyra waits 50 ms before allowing any RF onto the antenna. Gives the external amp's T/R relay time to fully close. |
 | 2. **Amplitude shape** | Fade-In Duration (default 50 ms) | Even WITHIN the RF Delay window, the host-side I/Q amplitude rises smoothly from zero via a cos² envelope. Redundant protection against any residual MOX-bit / relay timing skew. |
 
-Both knobs live on **[Settings → TX](#settings--tx-mic--alc-tr-sequencing--cos-fade)**.
+Both knobs live on **[Settings → TX](#settings--tx-mic--alc--leveler-tr-sequencing--cos-fade)**.
 
 ### Protocol 2 radios (Brick, ANAN): key-up
 
@@ -5262,7 +5278,7 @@ The discipline that's saved more amps than anyone wants to admit:
 4. **PA Enable ON, Drive low (5–10 %).** Key TUN once. Watch the
    wattmeter trace ramp up smoothly over ~50 ms, hold steady, then
    ramp down smoothly. **No clicks, no spikes** at either edge.
-5. **Verify your [Settings → TX](#settings--tx-mic--alc-tr-sequencing--cos-fade) values match your amp.**
+5. **Verify your [Settings → TX](#settings--tx-mic--alc--leveler-tr-sequencing--cos-fade) values match your amp.**
    The defaults are bench-safe for typical 1 kW SS linears.
    If your amp's documentation specifies a T/R relay settle time
    greater than 30 ms, **leave RF Delay and Fade-In Duration at
@@ -6690,7 +6706,7 @@ want a known-good starting point.
 ### Tune drive (what the TUN button keys at)
 
 A 3-way **Tune drive** picker decides the power the [TUN
-button](#transmit-row-tx) uses when you key it, plus the two values it
+button](#tune-drive-what-the-tun-button-keys-at) uses when you key it, plus the two values it
 can draw from:
 
 | Mode | TUN keys at |
@@ -7948,7 +7964,7 @@ links.
 | FT8 / FT4 | WSJT-X | <https://wsjtx.github.io/wsjtx/index.html> |
 | VARA chat | VarAC | <https://www.varac-hamradio.com/> |
 
-TCI vs VAC audio setup is in [Digital modes](#digital-modes-over-tci). MIDI
+TCI vs VAC audio setup is in [Digital modes](#digital-modes-over-tci-ft8--ft4--msk144--q65--etc). MIDI
 wiring is below.
 
 ### MIDI controllers

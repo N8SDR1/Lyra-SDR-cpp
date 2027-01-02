@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "PsCorrNumbers.h"
 #include "ps/PsAutoAtt.h"
 #include "ps/PsTuning.h"
 
@@ -93,6 +94,10 @@ public:
     const QVariantList &ampMagY() const { return ampMagY_; }
     const QVariantList &ampCorrX() const { return ampCorrX_; }
     const QVariantList &ampCorrY() const { return ampCorrY_; }
+    // Correction in numbers, from the last curve: gain in dB and phase in
+    // degrees at 25 % and 50 % drive against full drive, then the amplifier's
+    // compression in dB (NaN = not measured). Empty until there is a curve.
+    QVariantList corrNumbers() const;
     QVariantList info() const;
 
 signals:
@@ -148,11 +153,15 @@ private:
     int  moxTicks_ = 0;          // ticks since MOX on (key-up junk guard)
     bool liveFbFresh_ = false;   // a new live sample arrived this tick
     int  liveOutCount_ = 0;      // consecutive fresh out-of-window readings
-    // Correction summary from GetPSDisp (diagnostic log only).
+    // Correction summary from GetPSDisp (log and Amp View).
     bool   corrValid_ = false;
     double corrGainLow_ = 0.0, corrGainMid_ = 0.0, corrGainTop_ = 0.0;
     double corrPhLow_ = 0.0, corrPhMid_ = 0.0, corrPhsRef_ = 0.0;
+    double corrPhTop_ = 0.0;
     double ampCompDb_ = 0.0;
+    bool   ampCompValid_ = false;
+    PsCorrNumbers corrShown_;        // what Amp View shows
+    void forgetCorrNumbers();
     int  tickNo_ = 0;
     PsTuning pushedTuning_;
     // Diagnostic-log state.

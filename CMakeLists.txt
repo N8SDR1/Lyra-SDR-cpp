@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57.11
+    VERSION 0.25.57.12
     DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -469,6 +469,7 @@ qt_add_executable(lyra
     src/ps/CalcCffi.h
     src/ps/PsCalcThread.h
     src/ps/PsCalcThread.cpp
+    src/ps/PsCorrNumbers.h
     src/ps/PsFsm.h
     src/ps/PsFsm.cpp
     src/testcopy.cpp
@@ -1401,6 +1402,15 @@ target_link_libraries(test_drive_watts PRIVATE Qt6::Widgets Qt6::Quick Qt6::Quic
 set_target_properties(test_drive_watts PROPERTIES AUTOMOC ON)
 if(MSVC)
     target_compile_options(test_drive_watts PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# PureSignal correction numbers for Amp View (PsCorrNumbers.h).
+add_executable(test_ps_corr_numbers EXCLUDE_FROM_ALL
+    scratch/test_ps_corr_numbers.cpp
+)
+target_include_directories(test_ps_corr_numbers PRIVATE src)
+if(MSVC)
+    target_compile_options(test_ps_corr_numbers PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
 # Pulsed tune (TunePulse.h), and the pulses the real engine makes.

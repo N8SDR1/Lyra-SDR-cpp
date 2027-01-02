@@ -4340,6 +4340,11 @@ QVariantList HL2Stream::psAmpCorrY() const {
     return psFsm_ ? psFsm_->ampCorrY() : QVariantList{};
 }
 
+QVariantList HL2Stream::psCorrNumbers() const {
+    if (deskPs_) return {};   // the laptop link sends the curve only
+    return psFsm_ ? psFsm_->corrNumbers() : QVariantList{};
+}
+
 QVariantList HL2Stream::psInfo() const {
     return psFsm_ ? psFsm_->info() : QVariantList{};
 }

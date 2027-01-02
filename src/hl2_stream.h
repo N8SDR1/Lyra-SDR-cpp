@@ -402,6 +402,7 @@ class HL2Stream : public QObject {
     Q_PROPERTY(QVariantList psAmpMagY READ psAmpMagY NOTIFY psAmpPlotChanged)
     Q_PROPERTY(QVariantList psAmpCorrX READ psAmpCorrX NOTIFY psAmpPlotChanged)
     Q_PROPERTY(QVariantList psAmpCorrY READ psAmpCorrY NOTIFY psAmpPlotChanged)
+    Q_PROPERTY(QVariantList psCorrNumbers READ psCorrNumbers NOTIFY psAmpPlotChanged)
     Q_PROPERTY(QVariantList psInfo READ psInfo NOTIFY psInfoChanged)
     // TX-1 component 6 — SSB modulator I/Q injection.  When TRUE
     // *and* the wire MOX bit is high, the EP2 writer pulls 126
@@ -1158,6 +1159,7 @@ public:
     QVariantList psAmpMagY() const;
     QVariantList psAmpCorrX() const;
     QVariantList psAmpCorrY() const;
+    QVariantList psCorrNumbers() const;
     QVariantList psInfo() const;
     // TX-1 component 6 — SSB modulator I/Q injection gate (Q_PROPERTY
     // getter).  See the Q_PROPERTY decl above for the full contract.
