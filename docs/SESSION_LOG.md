@@ -4,6 +4,15 @@ Running EOD log. Newest entry on top. Short rough-outline format.
 
 ---
 
+## 2027-01-02 — v0.26.0 RR Lyrae RELEASED (WDSP 2.2, PS 3.0 update, Drive in watts)
+
+Public build of everything in test since v0.25.57 (0.25.57.1 to .14, see
+docs/releases/TEST_BUILDS.md), now on WDSP 2.2.0 with Lyra's calcc.c patch.
+Normal Lyra keeps its FFT plans in `fftw-wdsp22`, so the 2.11 files stay for
+going back. Release build: `build-rel`, settings name Lyra-cpp. One line of
+development from here: `feature/wdsp-2.2-test`. Not yet tried on a Hermes
+Lite 2.
+
 ## 2026-12-26 — v0.25.57 M56 RELEASED (instant replay, recorder playback, power meter)
 
 Public build of everything since v0.25.56, incl. test builds 0.25.56.1 and

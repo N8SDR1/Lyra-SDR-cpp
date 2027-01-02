@@ -17,17 +17,17 @@ version number.
 
 **Current**
 
-- Offered to testers: **0.25.57.11**
-- Newest, not offered yet: **0.26.0** (release candidate)
-- Public: **v0.25.57**
+- Offered to testers: none. **0.25.57.11** is replaced by the public v0.26.0
+- Newest: **v0.26.0**
+- Public: **v0.26.0 RR Lyrae**
 
 | Version | Date | Status | New in it | Tried on a radio |
 |---|---|---|---|---|
-| 0.26.0 | 2027-01-02 | **Public release candidate**, not published yet | 0.25.57.14 as normal Lyra: settings name Lyra-cpp, own FFT folder for WDSP 2.2, a test copy backup can be restored | Not yet |
+| 0.26.0 | 2027-01-02 | **Public release** (`v0.26.0`) | 0.25.57.14 as normal Lyra: settings name Lyra-cpp, own FFT folder for WDSP 2.2, a test copy backup can be restored | Brick3SDR: installed over the public version, good so far |
 | 0.25.57.14 | 2027-01-02 | Not offered yet | Settings > MIDI froze Lyra for 11 s while Windows started its MIDI service (since v0.25.55); now in the background. Meant to become the next public release | Brick3SDR: MIDI page opens without a freeze, PureSignal the same with True Peak ALC on. Still to try: MIDI page after a PC restart, a real MIDI controller |
 | 0.25.57.13 | 2027-01-02 | Never offered | MIDI button lights, True Peak ALC, grey correction numbers after unkey | Brick3SDR: True Peak switch; froze on the MIDI page |
 | 0.25.57.12 | 2027-01-02 | Not offered yet | Mouse wheel on AF, Bal, SQ, NR Mode, NNR Mask, LMS, NB, APF, BIN. PureSignal correction in numbers in Amp View. Cyan correction curve drawn right. Guide links | Brick3SDR: wheel, numbers and curve good |
-| 0.25.57.11 | 2027-01-01 | **Testers** (`wdsp22-beta-2`) | Everything in one: 0.25.57.10 + the WDSP 2.2 line. AGC gain slider, better Auto, PTT at connect, what keyed the radio, TCI program that freezes, copy settings from normal Lyra | Brick3SDR |
+| 0.25.57.11 | 2027-01-01 | Replaced (`wdsp22-beta-2`) | Everything in one: 0.25.57.10 + the WDSP 2.2 line. AGC gain slider, better Auto, PTT at connect, what keyed the radio, TCI program that freezes, copy settings from normal Lyra | Brick3SDR |
 | 0.25.57.10 | 2027-01-01 | Replaced (`features-beta-1`) | Power curve, Drive and Tune in watts, pulsed tune, AGC per band and mode, Learn my voice. WDSP 2.11 | Brick3SDR |
 | 0.25.57.9 | 2026-12-31 | Never offered | Pulsed tune in the WDSP 2.2 line | No |
 | 0.25.57.8 | 2026-12-31 | Replaced (`wdsp22-beta-1`) | First offered WDSP 2.2 test: new PureSignal, DIV AUTO | Brick3SDR |
