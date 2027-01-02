@@ -30,7 +30,8 @@ not programmers — if you can click a menu, you can use this.
 
 ## Current build
 
-**v0.26.0 RR Lyrae** — the **WDSP 2.2** engine with a **new PureSignal**,
+**v0.26.0 RR Lyrae** — the **WDSP 2.2** engine with faster,
+steadier **PureSignal (PS 3.0)**,
 **Drive and Tune in watts**, **pulsed tune**, an **AGC gain slider**, **SWR
 Sweep**, a **KiwiSDR** inside Lyra and much more. Star name **RR Lyrae**, a
 star in Lyra that swells and fades every 13½ hours. Full installer over
@@ -44,10 +45,10 @@ while Lyra optimizes its FFT plans for the new engine. That happens once. Then
 use a dummy load first, with any amplifier out of line, and check **Drive**,
 **Tune**, **Enable PA** and PureSignal.
 
-**WDSP 2.2**
+**WDSP 2.2 and PureSignal (PS 3.0)**
 
-- **PureSignal** from WDSP 2.2, with more messages and timing settings. See
-  [PureSignal](#puresignal).
+- **PureSignal** calibrates faster and holds steadier, with more messages and
+  timing settings. See [PureSignal](#puresignal).
 - **AUTO in the DIV panel** (radios with two receivers) finds the gain and
   phase that cancel noise. See
   [Auto](#auto-let-lyra-find-the-gain-and-phase). DIV shows under
