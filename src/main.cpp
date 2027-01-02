@@ -27,6 +27,7 @@
 #include "wire/ILV.h"       // P0.b direct port — reference ilv.h verbatim (pcm->xmtr[].pilv)
 #include "wire/CMaster.h"   // create_cmaster() / destroy_cmaster() / pcm
 #include "tci/TciTxBridge.h"  // TCI TX-audio re-home bridge (sink + InboundTCITxAudio cb)
+#include "agcmemory.h"        // AGC per band and mode
 #include "eqmodel.h"          // #50 native TX parametric EQ — txProcessCb wire hook
 #include "speechmodel.h"      // #88 native TX speech rack — txProcessCb wire hook
 #include "combinatormodel.h"  // #51 native TX combinator — txProcessCb wire hook
@@ -1231,6 +1232,10 @@ int main(int argc, char *argv[])
     auto *profileSettings = new QSettings(&app);  // app org/app name (set at startup)
     lyra::profile::ProfileBindings pb;
     pb.isTxActive = [stream]() { return stream->moxActive(); };
+    pb.agcIsPerBand = []() {
+        auto *m = lyra::ui::AgcMemory::instance();
+        return m && m->enabled();
+    };
     pb.capture = [prefs, stream, wdspEngine]() {
         lyra::profile::Profile p;
         // NOTE: mode is deliberately NOT captured — a profile is a pure
@@ -1277,6 +1282,8 @@ int main(int argc, char *argv[])
         // sounds", so they ride per-profile (PHROT for SSB/ESSB, FM deviation
         // + CTCSS for repeater vs simplex, AM carrier per AM profile).
         p.phrotEnabled    = stream->phrotEnabled();
+        p.phrotVoiceOn    = stream->phrotVoiceOn();
+        p.phrotVoiceHz    = stream->phrotVoiceHz();
         p.fmDeviationHz   = stream->fmDeviationHz();
         p.ctcssEnabled    = stream->ctcssEnabled();
         p.ctcssToneHz     = stream->ctcssToneHz();
@@ -1336,7 +1343,8 @@ int main(int argc, char *argv[])
         // tuneDrivePct / txDriveLevel NOT applied — BandMemory owns per-band
         // TX power + tune drive; a profile load leaves them untouched.
         prefs->setTciRxGainDb(p.tciRxGainDb);
-        wdspEngine->setAgcMode(p.agcMode);
+        if (auto *m = lyra::ui::AgcMemory::instance(); !m || !m->enabled())
+            wdspEngine->setAgcMode(p.agcMode);   // else the band + mode owns AGC
         wdspEngine->setAutoMuteOnTx(p.autoMuteOnTx);
         // #160: ALC ceiling + Leveler trio (these forward to the live TXA
         // chain via the txControl_ seam; safe to push any time).
@@ -1348,6 +1356,10 @@ int main(int argc, char *argv[])
         // txControl_ seam; CTCSS run stays FM-gated via applyCtcssRun, PHROT
         // stays digital-gated via applyPhrotRun — safe to push any time).
         stream->setPhrotEnabled(p.phrotEnabled);
+        // A profile with nothing learned switches it off but keeps what
+        // this station learned.
+        stream->setPhrotVoice(p.phrotVoiceOn, p.phrotVoiceHz > 0.0
+                                                  ? p.phrotVoiceHz : stream->phrotVoiceHz());
         stream->setFmDeviationHz(p.fmDeviationHz);
         stream->setCtcssEnabled(p.ctcssEnabled);
         stream->setCtcssToneHz(p.ctcssToneHz);
@@ -1390,6 +1402,8 @@ int main(int argc, char *argv[])
                      &lyra::ui::Prefs::tciRxGainDbChanged})
         QObject::connect(prefs, sig, profiles,
                          &lyra::profile::ProfileManager::refreshModified);
+    QObject::connect(stream, &lyra::ipc::HL2Stream::phrotVoiceChanged, profiles,
+                     &lyra::profile::ProfileManager::refreshModified);
     QObject::connect(stream, &lyra::ipc::HL2Stream::micGainDbChanged, profiles,
                      &lyra::profile::ProfileManager::refreshModified);
     QObject::connect(stream, &lyra::ipc::HL2Stream::micBoostChanged, profiles,
@@ -1635,6 +1649,9 @@ int main(int argc, char *argv[])
     }
     // Prefs already restored the last operating mode.  Apply a matching
     // chain: mode-family binding → last active profile → Default.
+    if (auto *m = lyra::ui::AgcMemory::instance())
+        QObject::connect(m, &lyra::ui::AgcMemory::enabledChanged, profiles,
+                         &lyra::profile::ProfileManager::refreshModified);
     profiles->applyDefaultAtStartup(prefs->mode());
 
     // Defer the WDSP load / wisdom / channel-open to the FIRST
@@ -2135,6 +2152,10 @@ int main(int argc, char *argv[])
                     .setPhrotRun = [txch](bool on) {   // #109 phase rotator
                         if (lyra::wire::SetTXAPHROTRun)
                             lyra::wire::SetTXAPHROTRun(txch, on ? 1 : 0);
+                    },
+                    .setPhrotCorner = [txch](double hz) {
+                        if (lyra::wire::SetTXAPHROTCorner)
+                            lyra::wire::SetTXAPHROTCorner(txch, hz);
                     },
                     .setFmEmphasis = [txch](int mode) {   // FM pre-emphasis: 0=Off, 1=Comm
                         if (lyra::wire::SetTXAFMEmphPosition)

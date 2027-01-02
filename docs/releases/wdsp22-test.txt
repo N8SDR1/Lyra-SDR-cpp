@@ -47,6 +47,29 @@ NEW MESSAGES ON THE PURESIGNAL PANEL
   switched itself off. Reduce drive and turn it on again.
 
 
+NEW IN 0.25.57.11
+
+Everything that is in test is now in this one Lyra. You no longer need
+0.25.57.10 as well. New here:
+
+- YOUR LATEST SETTINGS: this copy keeps its own settings. To bring over what
+  you changed in your normal Lyra, use Settings > Backup & Restore > "Copy
+  settings from normal Lyra", then close and reopen it. Do this before the
+  tests, and check your drive afterwards.
+- DRIVE AND TUNE IN WATTS, from a power curve you measure for each band.
+  Settings > PA Gain. Measuring transmits: dummy load first.
+- AGC GAIN SLIDER next to the AGC cell, and an Auto that starts with less hiss.
+- AGC REMEMBERED for each band and mode. Right-click the AGC cell.
+- LEARN MY VOICE finds the phase rotator setting for your voice. It does not
+  transmit. Settings > TX > Phase Rotator.
+- A PTT that is already on when Lyra connects no longer transmits.
+- A TCI program that freezes while transmitting no longer leaves you on the
+  air. Settings > Network > "Drop TX if the program freezes".
+- The log says what keyed the radio, for example "keyed by the space bar".
+
+DIV (with AUTO) is under Tools, and shows after the radio has connected.
+
+
 NEW IN 0.25.57.9
 
 - PULSED TUNE, for loading an amplifier with a tetrode or other tube that

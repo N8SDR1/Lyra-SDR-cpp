@@ -38,36 +38,74 @@ Lyra). Full installer over 0.25.56: **Lyra-cpp** settings stay. **v0.25.56**
 is the previous public build. See
 [What's new in 0.25.57](#whats-new-in-02557).
 
-## What's new in the test version (0.25.57.9)
+## What's new in the test version (0.25.57.11)
 
-This is the separate **Lyra WDSP 2.2 Test** copy, for testers. The public
-version, **v0.25.57**, does not have these yet.
+This is the separate **Lyra WDSP 2.2 Test** copy, for testers. It now has
+**everything that is in test**, in one Lyra. The public version, **v0.25.57**,
+does not have these yet.
 
-- **PA OFF warning** if you transmit on a Protocol 2 radio with Enable PA off.
-- **WDSP 2.2** with its new PureSignal, more messages and timing settings. See
-  [PureSignal](#puresignal).
-- **AUTO in the DIV panel** (radios with two receivers) finds the gain and
-  phase that cancel noise. See
-  [Auto](#auto-let-lyra-find-the-gain-and-phase).
-- **Pulsed tune** for loading a tube amplifier at full peak power with a low
-  average. See [Pulsed tune](#pulsed-tune-for-loading-an-amplifier).
+It keeps its own settings. To bring over what you changed in your normal Lyra,
+use **Settings → Backup & Restore → Copy settings from normal Lyra**, then
+close and reopen it. Your normal Lyra is not changed.
+
+**New since 0.25.57.10**
+
+- **AGC gain slider** beside the AGC cell on the DSP + Audio panel, and an
+  **Auto** that starts with less hiss. With Auto on, the slider follows the
+  band noise; drag it for a little more or a little less gain and Auto stays
+  on. Each band and mode can keep its own.
+- **A PTT that is already on when Lyra connects no longer transmits.** Foot
+  on the switch, a stuck switch or a wiring fault: Lyra stays in receive
+  until you let go and press again.
+- **The log says what keyed the radio**, for example *TX: keyed by the space
+  bar*. See **Help → Show Log…**
+- **A TCI program that freezes while it transmits** no longer leaves you on
+  the air. **Settings → Network → Drop TX if the program freezes**.
+
+**Transmit**
+
+- **Power curve** and **Drive and Tune in watts.** Measure how many watts each
+  Drive setting makes on a band, then let the sliders read in watts. See
+  [Settings → PA Gain](#settings--pa-gain).
+- **Pulsed tune** for loading an amplifier. See
+  [Pulsed tune](#pulsed-tune-for-loading-an-amplifier).
 - **SWR Sweep** plots your antenna's SWR across a band. It transmits by
   itself. See [SWR Sweep](#swr-sweep).
-- **Listen on a KiwiSDR** inside Lyra. See
-  [Web receivers](#web-receivers-kiwisdr--websdr).
+- **Learn my voice** finds the phase-rotator setting for your voice, without
+  transmitting. Settings → TX → Phase Rotator.
 - **Send a recording on the air.** See
   [Sending a recording on the air](#sending-a-recording-on-the-air).
-- **Audio Scope** shows your receive and transmit audio. See
-  [Audio Scope](#audio-scope).
 - **VOX** and the **voice keyer** work on every radio, also with a PC mic.
 - **Paddle in the radio's own key jack** on Protocol 2 radios, with the
   radio's own sidetone. See
   [CW operating](#cw-operating-paddle-keyboard-tci).
+- **PA OFF warning** if you transmit on a Protocol 2 radio with Enable PA off.
+
+**WDSP 2.2**
+
+- **PureSignal** from WDSP 2.2, with more messages and timing settings. See
+  [PureSignal](#puresignal).
+- **AUTO in the DIV panel** (radios with two receivers) finds the gain and
+  phase that cancel noise. See
+  [Auto](#auto-let-lyra-find-the-gain-and-phase). DIV shows under
+  **Tools ▾** after the radio has connected.
+
+**Receive and the rest**
+
+- **AGC remembered for each band and mode.** Right-click the AGC cell to switch
+  it on.
+- **Listen on a KiwiSDR** inside Lyra. See
+  [Web receivers](#web-receivers-kiwisdr--websdr).
+- **Audio Scope** shows your receive and transmit audio. See
+  [Audio Scope](#audio-scope).
 - **Quick TX monitor** with no delay, **your own keyboard shortcuts**, and a
   shorter top row with **Audio ▾** and **Tools ▾** menus.
 - **Replay can be switched off** in **Settings → Recording**.
 - **RX input:** RX2 on a Brick3SDR, and Ext1 / XVTR on an ANAN-10 to 200D,
   now switch to that jack. The ANAN part has not been tried yet.
+
+Most of this has been tried on a **Brick3SDR only**. Reports from a Hermes
+Lite 2 and from ANAN radios help the most.
 
 ## What's new in 0.25.57
 
@@ -2894,6 +2932,26 @@ laid out in old Lyra's three-row arrangement:
   recovers in ~50 ms with no hang, Med in ~250 ms, Slow holds ~1 s then
   decays over ~500 ms (industry-standard time constants). The cell shows the AGC
   **threshold** and the **live gain action** (dB) beside the mode.
+  **AGC gain slider** (beside the AGC cell, −20 to 120 dB): the most gain
+  AGC may use. Left = less hiss between signals, right = weak signals come
+  up louder. It is greyed out while AGC is Off.
+  **Auto:** right-click the AGC cell and press **Auto**. Lyra then follows
+  the band noise and sets the gain for you; the cell and the slider's number
+  turn orange. If there is too much hiss in your headphones, drag the slider
+  a little left; if weak signals are too quiet, a little right. Auto stays
+  on and remembers it (it is the **off** number in the right-click box,
+  higher = less gain, and it starts at 25). Turn Auto off and the gain you
+  set by hand comes back. After a band change Auto waits a second for the
+  noise reading to settle before it raises the gain.
+  **AGC for each band and mode:** right-click the AGC cell and tick
+  **Remember for each band and mode** (also in **Settings → DSP**). Each
+  band then keeps its own AGC speed, gain, Auto and Auto offset for SSB,
+  CW, digital, AM, SAM, DSB and FM, so 40 m CW can stay on Fast while 40 m
+  SSB stays on Slow. Set AGC the way you like it on each one, once. The
+  first time you visit a band and mode, it keeps the AGC you had. While
+  this is on, TX profiles don't change AGC. RX2 uses the same AGC as RX1.
+  It pauses while Remote is connected. It starts off, and turning it off
+  gives you one AGC setting everywhere again.
 
 **Row 3 — Noise Reduction character**
 
@@ -4793,7 +4851,8 @@ is the openHPSDR "TX profile" idea, done Lyra-native.
 equal while it is on); mic source, mic gain, 20 dB mic boost; the Tune-drive
 toggle + tune-drive %, and the TX drive level (your power knob); the TCI
 RX and TX gains; the **VAC source** (VAC1 enable, auto-enable-for-digital,
-and the VAC RX/TX gains); AGC mode; auto-mute-on-TX; and the TX
+and the VAC RX/TX gains); AGC mode (not used while AGC is remembered for
+each band and mode); auto-mute-on-TX; and the TX
 safety-timeout (minutes + bypass). Because mic source *and* VAC enable are
 both stored, one profile can flip you from a TCI/voice setup to a
 VAC/digital setup as a unit — see
@@ -5494,6 +5553,11 @@ you touch between QSOs.
   press doesn't key after enabling, the issue is upstream of Lyra
   (HL2 connector / switch / cable / wiring) — Lyra can't paper
   over a dirty level at rest.
+  If the PTT is **already on when Lyra connects** (foot on the switch, a
+  stuck switch, a wiring fault), Lyra stays in receive: let go and press
+  again. This works the same on every radio.
+  **What keyed the radio?** **Help → Show Log…** has a line every time,
+  for example *TX: keyed by the space bar* or *TX: keyed by a TCI program*.
 - **RX resume delay after unkey** (spin box, default **50 ms**, range
   0 – 500 ms) — how long RX audio stays muted *after* you unkey, so the
   transmit tail still working through the receiver's DSP pipeline drains
@@ -6262,6 +6326,31 @@ phase-rotator control.
 | Setting | Default | What it does |
 |---|---|---|
 | **Enabled** | ON | Master phase-rotator on/off. Default ON (the WDSP / reference posture). |
+| **Use my voice's setting** | OFF | On: the frequency Lyra learned from your voice. Off: the standard 338 Hz. |
+
+**Learn my voice.** Voices differ, and so does the best rotator frequency.
+Lyra can find yours:
+
+1. Press **Start**, and choose SSB, AM or FM and your usual mic and TX
+   profile.
+2. Turn the receiver down or use headphones, so the mic hears only you.
+3. Click **Learn my voice** and talk the way you do on the air. **Nothing is
+   transmitted.** The bar counts seconds of speech up to 45; pauses don't
+   count, so it takes about a minute.
+4. Lyra tries the whole range on that recording and shows the best
+   frequency, how much more average power it allows for the same peaks, and
+   a picture of your speech **now** and **new**.
+5. Click **Use ... Hz** to take it. Save your TX profile to keep it with that
+   profile. Learn again if you change the mic or the EQ a lot.
+
+Expect a small gain: the rotator itself does most of the work, and a
+learned frequency usually adds up to about half a dB. Trust your ears and
+the reports you get.
+
+If your setting is already right, Lyra says so and changes nothing. To go
+back, untick **Use my voice's setting**: you have the standard 338 Hz again,
+and what Lyra learned is kept. Turning **Enabled** off switches the phase
+rotator off completely, as always.
 
 > **Auto-off in digital modes.** Phase rotation distorts FT8 / FT4 / RTTY /
 > other digital waveforms — they need a clean, linear TX chain — so Lyra
@@ -6832,6 +6921,45 @@ on the cap would require finer-than-hardware drive control (filling the gaps
 between the coarse steps with the continuous digital gain) — a planned
 future refinement, not something worth rushing into the safety path.
 
+**Power curve (per band).** Measures how many watts each Drive setting makes,
+and draws it. It only measures: your Drive and Tune settings, and your
+transmitted power, stay as they are.
+
+1. Connect a **dummy load** and take the **amplifier out of line**. The run
+   goes up to full power.
+2. Calibrate the PWR meter for the band first (above). The curve is only as
+   good as that reading.
+3. Tune to the band, in SSB, AM or FM. Turn off PureSignal and **Enable Max
+   cap** if they are on.
+4. Click **Measure ...** and then **Transmit**. Lyra sends a steady carrier
+   from low to full drive, for about 15 seconds. Press **Stop**, your foot
+   switch or MOX to end it early; nothing is saved then.
+
+The line shows the watts at every Drive percent; point at it to read a value.
+Dashed lines mark where your **Drive** and **Tune** are now. It stops by
+itself if the SWR goes over 2:1. If you turned Enable Max cap off, turn it on
+again before the amplifier goes back in line.
+
+**Drive and Tune in watts.** Tick **Show the Drive and Tune sliders in watts**
+and the two sliders on the TX panel read in watts on every band you have
+measured. Off by default.
+
+- **Nothing to set again.** Every band keeps its Drive and Tune setting and its
+  power; only the reading changes. Untick it and you are back in percent.
+- **Sliders go up to** sets where they end, for example 20 W. At **Full power**
+  they end at what the band makes. This is only the scale: to protect an
+  amplifier use the Max cap. If the cap holds the power down, the slider can
+  show more than goes out.
+- **Still in percent:** bands that are not measured, transverter bands, a
+  remote desk, CW on a Hermes Lite 2, and while the radio is stopped. TCI
+  programs, MIDI controllers and the other Settings pages always use percent.
+- The watts are for a steady carrier. Voice peaks can come close to it; the
+  average of a voice is much lower. A pulsed tune reads lower on a meter.
+- There is one curve per band. On a wide band such as 10 m the far end can be
+  a little off.
+- Tune moves in whole percent steps, so where the power climbs fast it jumps
+  by about a watt.
+
 > **⚠ The cap won't limit until you arm it.** Ticking **Limit TX output to**
 > only sets the *value* — the cap does nothing until you also tick **Enable
 > Max cap (arm)**, which stays greyed until you've calibrated at least one
@@ -6910,6 +7038,12 @@ Lyra runs a TCI **server**; the other program connects to it as a client.
   **50001** — match whatever is in this box, not a guess.
 - **Rate limit** — minimum gap between repeated broadcasts of the same
   value, to avoid flooding a client during fast tuning.
+- **Drop TX if the program freezes** — 15 to 30 seconds, default 15. If a
+  program puts Lyra in transmit over TCI and then freezes, Lyra stops
+  transmitting after this many seconds without an answer, and disconnects
+  the program. A working program answers by itself, so long overs are not
+  cut. A program that never answers is left alone; the TX timeout still
+  covers it.
 - **Send full state to clients on connect** — push the current
   frequency/mode/filter the moment a client connects, so it starts in
   sync.

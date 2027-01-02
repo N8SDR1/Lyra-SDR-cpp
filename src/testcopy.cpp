@@ -18,7 +18,8 @@ bool skipped(const QString &rel) {
         || top == QLatin1String("recordings") || top == QLatin1String("clips");
 }
 
-void copyTree(const QString &from, const QString &to, bool skipBig) {
+void copyTree(const QString &from, const QString &to, bool skipBig,
+              bool overwrite) {
     if (from.isEmpty() || to.isEmpty() || !QDir(from).exists()) return;
     const QDir src(from);
     QDirIterator it(from, QDir::Files | QDir::Hidden,
@@ -29,15 +30,26 @@ void copyTree(const QString &from, const QString &to, bool skipBig) {
         if (skipBig && skipped(rel)) continue;
         const QString dst = QDir(to).filePath(rel);
         QDir().mkpath(QFileInfo(dst).absolutePath());
-        if (!QFile::exists(dst)) QFile::copy(file, dst);
+        if (QFile::exists(dst)) {
+            if (!overwrite) continue;
+            // Copy beside it first, so a failed copy loses nothing.
+            const QString tmp = dst + QStringLiteral(".new");
+            QFile::remove(tmp);
+            if (!QFile::copy(file, tmp)) continue;
+            QFile::remove(dst);
+            QFile::rename(tmp, dst);
+        } else {
+            QFile::copy(file, dst);
+        }
     }
 }
 }  // namespace
 
-int importSettings(QSettings &normal, QSettings &test, const Paths &p) {
+int importSettings(QSettings &normal, QSettings &test, const Paths &p,
+                   bool again) {
     normal.setFallbacksEnabled(false);
     test.setFallbacksEnabled(false);
-    if (!test.allKeys().isEmpty()) return -1;
+    if (!again && !test.allKeys().isEmpty()) return -1;
     const QStringList keys = normal.allKeys();
     if (keys.isEmpty()) return -1;
     for (const QString &k : keys)
@@ -60,16 +72,20 @@ int importSettings(QSettings &normal, QSettings &test, const Paths &p) {
     test.setValue(QStringLiteral("testCopy/imported"), true);
     test.sync();
 
-    copyTree(p.normalData, p.testData, true);
-    copyTree(clipsFrom, clipsTo, false);
-    copyTree(p.normalProfiles, p.testProfiles, false);
+    copyTree(p.normalData, p.testData, true, again);
+    copyTree(clipsFrom, clipsTo, false, false);
+    copyTree(p.normalProfiles, p.testProfiles, false, again);
     return int(keys.size());
+}
+
+bool isTestCopy() {
+    return QCoreApplication::applicationName() != QLatin1String("Lyra-cpp");
 }
 
 void runOnFirstStart() {
     const QString name = QCoreApplication::applicationName();
     const QString normalName = QStringLiteral("Lyra-cpp");
-    if (name == normalName) return;
+    if (!isTestCopy()) return;
     const QString org = QCoreApplication::organizationName();
     const QString data =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -83,7 +99,10 @@ void runOnFirstStart() {
     p.testProfiles = local + name + QStringLiteral("/profiles");
     QSettings normal(org, normalName);
     QSettings test;
-    const int n = importSettings(normal, test, p);
+    const QString againKey = QLatin1String(kAgainKey);
+    const bool again = test.value(againKey, false).toBool();
+    if (again) test.remove(againKey);   // once, even if the copy fails
+    const int n = importSettings(normal, test, p, again);
     if (n >= 0)
         qInfo("[test-copy] brought over %d settings from the normal Lyra", n);
 }

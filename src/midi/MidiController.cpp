@@ -59,8 +59,9 @@ struct MidiController::CallbackCtx {
 
 class MidiController::Rig : public MidiRig {
 public:
-    Rig(const MidiTargets &t, std::function<void(const QString &)> notify)
-        : t_(t), notify_(std::move(notify)) {}
+    Rig(const MidiTargets &t, std::function<void(const QString &)> notify,
+        const QString &who)
+        : t_(t), notify_(std::move(notify)), who_(who) {}
 
     void command(const QString &cmd) override {
         const QString c = cmd.trimmed();
@@ -116,6 +117,7 @@ public:
     void setMox(bool on) override {
         if (desk()) { t_.desk->requestRemoteMox(on); return; }
         if (on && !txAllowed()) return;
+        t_.stream->keyedBy(who_);
         t_.stream->requestMox(on);
     }
     bool tune() override {
@@ -126,6 +128,7 @@ public:
         if (!on) { t_.stream->requestMox(false); return; }
         if (!txAllowed()) return;
         t_.stream->setTuneEnabled(true);
+        t_.stream->keyedBy(who_);
         t_.stream->requestMox(true);
         // Keying can be refused (TX inhibit, RX-only transverter slot).
         // Do not leave the tune tone armed for the next voice over.
@@ -148,6 +151,7 @@ public:
         }
         if (!txAllowed()) return;
         t_.stream->setTwoToneEnabled(true);
+        t_.stream->keyedBy(who_);
         t_.stream->requestMox(true);
         auto *st = t_.stream;           // refused: same as Tune above
         QTimer::singleShot(1500, st, [st]() {
@@ -484,11 +488,13 @@ private:
 
     MidiTargets t_;
     std::function<void(const QString &)> notify_;
+    QString who_;
 };
 
 std::unique_ptr<MidiRig> MidiController::makeRig(
-    const MidiTargets &t, std::function<void(const QString &)> notify) {
-    return std::make_unique<Rig>(t, std::move(notify));
+    const MidiTargets &t, std::function<void(const QString &)> notify,
+    const QString &who) {
+    return std::make_unique<Rig>(t, std::move(notify), who);
 }
 
 // ── Windows MIDI input ───────────────────────────────────────────────

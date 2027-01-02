@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Lyra
-    VERSION 0.25.57.9
+    VERSION 0.25.57.11
     DESCRIPTION "Lyra M56 — Hermes Lite 2/2+ SDR transceiver (C++23 / Qt6 rebuild)"
     LANGUAGES CXX)
 
@@ -380,6 +380,16 @@ qt_add_executable(lyra
     src/tx/VoxDetector.cpp
     src/tx/VoxKeyGate.h
     src/tx/MicLevelMeter.h
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+    src/phrotlearnbox.h
+    src/phrotlearnbox.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/powercurvebox.h
+    src/powercurvebox.cpp
+    src/drivewatts.h
+    src/drivewatts.cpp
     src/tx/CwKeyerConfig.h
     src/tx/PaddleKey.h
     src/tx/ClipRecorderPlayer.h
@@ -413,6 +423,7 @@ qt_add_executable(lyra
     src/tci/TciListener.cpp
     src/tci/TciTxSupervisorThread.h
     src/tci/TciTxSupervisorThread.cpp
+    src/tci/TciKeyWatch.h
     src/tci/TciTxBridge.h
     src/tci/TciTxBridge.cpp
     src/tci/TciTxStereoMode.h
@@ -514,6 +525,8 @@ qt_add_executable(lyra
     src/timesync.cpp
     src/bandmemory.h
     src/bandmemory.cpp
+    src/agcmemory.h
+    src/agcmemory.cpp
     src/backup.h
     src/backup.cpp
     src/genslots.h
@@ -1314,6 +1327,82 @@ if(MSVC)
     target_compile_options(test_cw_swr PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 
+# AGC remembered per band and mode (agcmemory.h).
+add_executable(test_agc_memory EXCLUDE_FROM_ALL
+    scratch/test_agc_memory.cpp
+    src/agcmemory.h
+    src/agcmemory.cpp
+)
+target_include_directories(test_agc_memory PRIVATE src)
+target_link_libraries(test_agc_memory PRIVATE Qt6::Core)
+set_target_properties(test_agc_memory PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_agc_memory PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Phase rotator "Learn my voice" (PhrotLearn.h), checked with the real engine.
+add_executable(test_phrot_learn EXCLUDE_FROM_ALL
+    scratch/test_phrot_learn.cpp
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+)
+target_include_directories(test_phrot_learn PRIVATE src)
+target_link_libraries(test_phrot_learn PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(test_phrot_learn PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+add_executable(test_phrot_box EXCLUDE_FROM_ALL
+    scratch/test_phrot_box.cpp
+    src/phrotlearnbox.h
+    src/phrotlearnbox.cpp
+    src/tx/PhrotLearn.h
+    src/tx/PhrotLearn.cpp
+)
+target_include_directories(test_phrot_box PRIVATE src)
+target_link_libraries(test_phrot_box PRIVATE Qt6::Widgets)
+set_target_properties(test_phrot_box PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_phrot_box PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Power curve per band (PowerRun.h), against a pretend radio.
+add_executable(test_power_run EXCLUDE_FROM_ALL
+    scratch/test_power_run.cpp
+    src/powercurvebox.h
+    src/powercurvebox.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+    src/bands.h
+    src/bands.cpp
+)
+target_include_directories(test_power_run PRIVATE src)
+target_link_libraries(test_power_run PRIVATE Qt6::Widgets)
+set_target_properties(test_power_run PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_power_run PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
+# Drive and Tune sliders in watts, with the real TxPanel.qml.
+add_executable(test_drive_watts EXCLUDE_FROM_ALL
+    scratch/test_drive_watts.cpp
+    src/drivewatts.h
+    src/drivewatts.cpp
+    src/tx/PowerRun.h
+    src/tx/PowerRun.cpp
+    src/tx/SwrSweep.h
+    src/tx/SwrSweep.cpp
+)
+target_include_directories(test_drive_watts PRIVATE src)
+target_compile_definitions(test_drive_watts PRIVATE LYRA_QML="${CMAKE_SOURCE_DIR}/src/qml")
+target_link_libraries(test_drive_watts PRIVATE Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Qml)
+set_target_properties(test_drive_watts PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(test_drive_watts PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 # Pulsed tune (TunePulse.h), and the pulses the real engine makes.
 add_executable(test_tune_pulse EXCLUDE_FROM_ALL
     scratch/test_tune_pulse.cpp
@@ -1576,6 +1665,13 @@ target_include_directories(test_paddle_key PRIVATE src)
 target_link_libraries(test_paddle_key PRIVATE Qt6::Core)
 if(MSVC)
     target_compile_options(test_paddle_key PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+add_executable(test_tci_key_watch EXCLUDE_FROM_ALL scratch/test_tci_key_watch.cpp
+    src/tci/TciKeyWatch.h)
+target_include_directories(test_tci_key_watch PRIVATE src)
+target_link_libraries(test_tci_key_watch PRIVATE Qt6::Core Qt6::Network Qt6::WebSockets)
+if(MSVC)
+    target_compile_options(test_tci_key_watch PRIVATE /utf-8 /Zc:preprocessor)
 endif()
 add_executable(test_vox EXCLUDE_FROM_ALL scratch/test_vox_detector.cpp
     src/tx/VoxDetector.cpp src/tx/VoxDetector.h src/tx/VoxKeyGate.h

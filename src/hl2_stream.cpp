@@ -14,6 +14,7 @@
 // callers of the new wire layer for the first time; nothing reads
 // the bound state yet (rxWorkerLoop / txWorkerLoop are still the
 // live RX/TX path until later stages).
+#include "tx/PhrotLearn.h"      // phase rotator limits
 #include "tx/MicLevelMeter.h"   // VOX — level of the chosen mic
 #include "tx/CwKeyer.h"         // #105 CW-3a — host CW keyer (CWX) element pump
 #include "dsp/WaterfallId.h"    // #175 — TX waterfall callsign-ID raster generator
@@ -678,6 +679,11 @@ HL2Stream::HL2Stream(QObject *parent) : QObject(parent) {
     // #109 — PHROT enable (default ON = WDSP/reference posture).
     phrotEnabled_ = QSettings().value(QStringLiteral("tx/phrotEnabled"),
                                       kDefaultPhrotEnabled).toBool();
+    phrotVoiceHz_ = QSettings().value(QStringLiteral("tx/phrotVoiceHz"), 0.0).toDouble();
+    if (!(phrotVoiceHz_ >= lyra::tx::kPhrotMinHz && phrotVoiceHz_ <= lyra::tx::kPhrotMaxHz))
+        phrotVoiceHz_ = 0.0;
+    phrotVoiceOn_ = phrotVoiceHz_ > 0.0
+        && QSettings().value(QStringLiteral("tx/phrotVoiceOn"), false).toBool();
     // #107 — FM operator knobs (deviation / CTCSS enable + tone).
     fmDeviationHz_ = std::clamp(
         QSettings().value(QStringLiteral("tx/fmDeviationHz"),
@@ -1550,6 +1556,8 @@ void HL2Stream::open(const QString &ip) {
         publishIoboardState();
     }
 
+    lyra::wire::forgetKeyLines();
+    hwPttLine_.reset();
     ep6Thread_.start(static_cast<int>(socket_));
 
     // (4) — EP2 writer thread (sendProtocol1Samples).  THE wire path
@@ -1619,11 +1627,8 @@ void HL2Stream::open(const QString &ip) {
     autoLnaTimer_.start();
     // Stage 2b2-fix-v2: HW-PTT poll timer starts last too — same
     // "wait until prn is allocated and EP6 producer is up" rule.
-    // Reset lastHwPttLevel_ to the current wire state so the first
-    // tick after open() doesn't fire a spurious edge on whatever
-    // level the radio happens to be sending at session start.
-    lastHwPttLevel_ = (lyra::wire::prn != nullptr
-                    && lyra::wire::prn->ptt_in != 0);
+    // The radio's first report only sets the starting level (PttLine.h);
+    // prn->ptt_in still holds the last session's value here.
     hwPttTimer_.start();
     voxTimer_.start();
 }
@@ -2120,6 +2125,7 @@ void HL2Stream::setPwrTrimForBand(int idx, double scale) {
     QSettings().setValue(
         txCalKey_(QStringLiteral("meter/pwrTrim/%1").arg(idx)),
         scale);
+    emit powerCalChanged();
 }
 
 // ----------------------------------------------------------------
@@ -2875,9 +2881,12 @@ double HL2Stream::radioVolumeFor_(int requestedRaw) const {
     // slider value is raw·100/255.  gbb is the active TX band's PA Gain
     // (default 100 = neutral).  93.75 is the HL2 16-step DAC correction
     // (Thetis comment: "jump in steps of 16 but getting 6").
-    const double pct = requestedRaw * 100.0 / 255.0;
-    const int band = lyra::paPowerBandIndexForFreq(
-        ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed)));
+    return drivePart(requestedRaw, lyra::paPowerBandIndexForFreq(
+        ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed))));
+}
+
+double HL2Stream::drivePart(int raw, int band) const {
+    const double pct = raw * 100.0 / 255.0;
     const double gbb = (band >= 0 && band < kNumPaGainBands)
                            ? paGainByBand_[band].load(std::memory_order_relaxed)
                            : kPaGainDefault;
@@ -2887,6 +2896,39 @@ double HL2Stream::radioVolumeFor_(int requestedRaw) const {
                              ? 100.0 : 93.75;
     const double rv = pct * (gbb / 100.0) / denom;
     return rv < 0.0 ? 0.0 : (rv > 1.0 ? 1.0 : rv);
+}
+
+QString HL2Stream::powerCurve(int band) const {
+    if (band < 0 || band >= kNumPaGainBands) return {};
+    return QSettings().value(txCalKey_(QStringLiteral("pa_gain/%1/curve")
+        .arg(QString::fromUtf8(lyra::paPowerBandName(band))))).toString();
+}
+
+void HL2Stream::setPowerCurve(int band, const QString &json) {
+    if (band < 0 || band >= kNumPaGainBands) return;
+    const QString key = txCalKey_(QStringLiteral("pa_gain/%1/curve")
+        .arg(QString::fromUtf8(lyra::paPowerBandName(band))));
+    if (json.isEmpty()) QSettings().remove(key);
+    else                QSettings().setValue(key, json);
+    emit powerCalChanged();
+}
+
+bool HL2Stream::driveInWatts() const {
+    return QSettings().value(txCalKey_(QStringLiteral("tx/driveInWatts")), false).toBool();
+}
+
+void HL2Stream::setDriveInWatts(bool on) {
+    QSettings().setValue(txCalKey_(QStringLiteral("tx/driveInWatts")), on);
+    emit powerCalChanged();
+}
+
+double HL2Stream::driveWattsTop() const {
+    return QSettings().value(txCalKey_(QStringLiteral("tx/driveWattsTop")), 0.0).toDouble();
+}
+
+void HL2Stream::setDriveWattsTop(double watts) {
+    QSettings().setValue(txCalKey_(QStringLiteral("tx/driveWattsTop")), watts);
+    emit powerCalChanged();
 }
 
 int HL2Stream::wattsFallbackCeilingRaw_(int band, double capW) const {
@@ -3235,6 +3277,7 @@ void HL2Stream::setP2DrivePath(bool on) {
     if (was && !on)
         publishIoboardState();
     updateIoboardStatus();
+    emit powerCalChanged();
 }
 
 QString HL2Stream::txCalKey_(const QString &logical) const {
@@ -3314,6 +3357,7 @@ void HL2Stream::loadTxPowerCal_() {
     if (armed != prevArmed)
         emit capArmedChanged(armed);
     applyTxPower_(txDriveLevel_.load(std::memory_order_relaxed));
+    emit powerCalChanged();
 }
 
 // ---- HL2 IO board (I2C2 0x1D) — plan HL2_IOBOARD_REMEDIATION_PLAN §4 ----
@@ -3560,6 +3604,7 @@ void HL2Stream::setPaGainForBand(int idx, double gain) {
         ddsHzForRf(txFreqHz_.load(std::memory_order_relaxed)));
     if (cur == idx)
         applyTxPower_(txDriveLevel_.load(std::memory_order_relaxed));
+    emit powerCalChanged();
 }
 
 double HL2Stream::fullOutputForBand(int idx) const {
@@ -4446,7 +4491,7 @@ void HL2Stream::requestMoxFromHwPtt(bool on) {
 // the level the EP6 thread wrote at the most-recent status
 // decode (`Ep6RecvThread.cpp:866` unconditional write per the
 // reference `networkproto1.c:496` semantic).  Edge state lives
-// in `lastHwPttLevel_` (plain bool, Qt-main-thread sole writer
+// in `hwPttLine_` (plain state, Qt-main-thread sole writer
 // + reader — no synchronisation needed).  Opt-in gated by
 // `hwPttEnabled_` per §10 Q#1 (N8SDR HL2+/AK4951 non-zero
 // ptt_in at RX rest; default-OFF safety until operator opts
@@ -4510,7 +4555,7 @@ void HL2Stream::onHwPttPoll() {
     // keyed carrier off the marker (operator bench).  Match the reference:
     // do NOT forward host MOX from this line in firmware-keyer CW; the keyed
     // carrier is shown correctly on the marker by the (unchanged) RX path.
-    // Keep lastHwPttLevel_ tracking the wire so a return to SSB doesn't fire a
+    // Keep hwPttLine_ tracking the wire so a return to SSB doesn't fire a
     // stale edge.  (Manual/foot-switch TX in CW is a future break-in-mode
     // option, matching the reference's Semi/Manual paths.)
     const int tm = txMode_.load(std::memory_order_relaxed);
@@ -4533,15 +4578,19 @@ void HL2Stream::onHwPttPoll() {
     const bool cwFwKeyerNoHostMox =
         cwFwKeyer_ && (tm == 3 || tm == 4);   // firmware keyer armed in CW
     if (!hwPttEnabled_.load(std::memory_order_acquire) || cwFwKeyerNoHostMox) {
-        // Gate closed (opt-in off) OR QSK CW — keep lastHwPttLevel_ tracking
+        // Gate closed (opt-in off) OR QSK CW — keep hwPttLine_ tracking
         // the wire so a re-enable / mode change doesn't fire a spurious edge.
-        lastHwPttLevel_ = (lyra::wire::prn->ptt_in != 0);
+        if (lyra::wire::keyLinesReported())
+            hwPttLine_.tick((lyra::wire::keyLines() & 0x01) != 0);
         return;
     }
-    const bool now = (lyra::wire::prn->ptt_in != 0);
-    if (now != lastHwPttLevel_) {
-        lastHwPttLevel_ = now;
-        requestMoxFromHwPtt(now);
+    if (!lyra::wire::keyLinesReported()) return;   // radio not heard yet
+    using Act = lyra::tx::PttLine::Act;
+    switch (hwPttLine_.tick((lyra::wire::keyLines() & 0x01) != 0)) {
+    case Act::Press:         requestMoxFromHwPtt(true);  break;
+    case Act::Release:       requestMoxFromHwPtt(false); break;
+    case Act::HeldAtConnect: logPttHeldAtConnect();      break;
+    case Act::None:          break;
     }
 }
 
@@ -4893,7 +4942,14 @@ void HL2Stream::setConvertLockout(bool on) {
     refreshRadioTxBlock();
 }
 
+void HL2Stream::logPttHeldAtConnect() {
+    safetyLog(QStringLiteral(
+        "TX: the radio's PTT input was already on when Lyra connected - "
+        "not transmitting. Release it and press again."));
+}
+
 void HL2Stream::requestMox(bool on, PttSource source) {
+    const QString who = std::exchange(keyedBy_, QString());
     // #94 External TX Inhibit — hard lockout at the single keying funnel.
     // Block EVERY keydown intent (covers Manual / HW-PTT / TCI / CW / TUN /
     // Auto-ID — they all route through here).  Keyup (on=false) ALWAYS passes
@@ -4908,6 +4964,26 @@ void HL2Stream::requestMox(bool on, PttSource source) {
     }
     // After a CW cut, a deliberate key-down is "I have fixed it, try again".
     if (on && source != PttSource::HwPtt) endCwCut("operator keyed again");
+    if (on && !requestedMox_) {
+        const auto by = [&]() -> QString {
+            if (!who.isEmpty()) return who;
+            switch (source) {
+            case PttSource::HwPtt:  return QStringLiteral("the radio's PTT input (foot switch / mic)");
+            case PttSource::Tci:    return QStringLiteral("a TCI program");
+            case PttSource::Serial: return QStringLiteral("serial PTT (COM port)");
+            case PttSource::Vox:    return QStringLiteral("VOX");
+            case PttSource::Keyer:  return QStringLiteral("voice keyer / recording");
+            case PttSource::Manual: break;
+            }
+            return QStringLiteral("a button in Lyra");
+        };
+        const QString what =
+              tuneEnabled_.load(std::memory_order_relaxed)    ? QStringLiteral(" (Tune)")
+            : twoToneEnabled_.load(std::memory_order_relaxed) ? QStringLiteral(" (two-tone)")
+            : noiseEnabled_.load(std::memory_order_relaxed)   ? QStringLiteral(" (noise test)")
+                                                              : QString();
+        safetyLog(QStringLiteral("TX: keyed by %1%2").arg(by(), what));
+    }
     requestedMox_ = on;
     queueP2CwCarrier();   // Protocol 2 CW: mic silent, keyer on or off
     // Task #33 — Thetis-faithful PTT-source tracking (working
@@ -5585,6 +5661,33 @@ void HL2Stream::setPhrotEnabled(bool on) {
     applyPhrotRun();
 }
 
+// The learned frequency, or the engine's standard one.  Sent only when it
+// differs from what the engine already runs, so nothing changes for anyone
+// who never uses "My voice".
+void HL2Stream::applyPhrotCorner() {
+    const double hz = phrotCornerHz();
+    std::function<void(double)> fwd;
+    {
+        std::lock_guard<std::mutex> lk(txControlMtx_);
+        fwd = txControl_.setPhrotCorner;
+    }
+    if (!fwd || hz == phrotCornerSent_) return;
+    phrotCornerSent_ = hz;
+    fwd(hz);
+}
+
+void HL2Stream::setPhrotVoice(bool on, double hz) {
+    if (!(hz >= lyra::tx::kPhrotMinHz && hz <= lyra::tx::kPhrotMaxHz)) hz = 0.0;
+    if (hz <= 0.0) on = false;
+    if (on == phrotVoiceOn_ && hz == phrotVoiceHz_) return;
+    phrotVoiceOn_ = on;
+    phrotVoiceHz_ = hz;
+    QSettings().setValue(QStringLiteral("tx/phrotVoiceOn"), on);
+    QSettings().setValue(QStringLiteral("tx/phrotVoiceHz"), hz);
+    emit phrotVoiceChanged();
+    applyPhrotCorner();
+}
+
 // #107 — push the EFFECTIVE CTCSS run (operator enable AND FM mode) to the
 // WDSP TX channel.  CTCSS is an FM-only modulator stage (WDSP mode 5); any
 // other mode forces run=0.  Called from the operator toggle, every
@@ -6126,7 +6229,10 @@ void HL2Stream::onP2KeyLines(int bits) {
     // Touching the paddle stops a macro, like on any keyer.
     if (r.touched && cwKeyer_ && cwKeyer_->busy()) abortCw();
     if (r.act == lyra::tx::PaddleKey::Act::Press) {
-        if (!requestedMox_) requestMox(true, PttSource::HwPtt);
+        if (!requestedMox_) {
+            keyedBy(QStringLiteral("the paddle in the radio's key jack"));
+            requestMox(true, PttSource::HwPtt);
+        }
     } else if (r.act == lyra::tx::PaddleKey::Act::Release) {
         // Only a key the paddle raised; MOX or a foot switch stays.
         if (requestedMox_ && pttSource() == PttSource::HwPtt)
@@ -6188,6 +6294,7 @@ void HL2Stream::applyP2CwCarrier() {
     if (hold) {
         if (!p2CwRaisedMox_ && !requestedMox_) {
             p2CwRaisedMox_ = true;
+            keyedBy(QStringLiteral("Lyra's CW (macro, keyboard or TCI)"));
             requestMox(true);
             if (!requestedMox_)
                 p2CwRaisedMox_ = false;
@@ -6673,6 +6780,7 @@ void HL2Stream::registerTxControl(TxControl ctl) {
     if (pushLevelerDecay) pushLevelerDecay(levelerDecayMs_);
     if (pushAmCarrier)    pushAmCarrier(amCarLin);
     if (pushPhrot)        pushPhrot(phrotOn);
+    applyPhrotCorner();
     if (pushFmDev)        pushFmDev(fmDev);
     if (pushCtcssFreq)    pushCtcssFreq(ctcssFreq);
     if (pushCtcssRun)     pushCtcssRun(ctcssOn);

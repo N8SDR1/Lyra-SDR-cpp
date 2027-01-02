@@ -44,6 +44,7 @@
 #pragma once
 
 #include "hardware/PowerCoupler.h"
+#include "tx/PttLine.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -377,7 +378,7 @@ private:
     bool       hasPowerTelemetry_ = false;
     lyra::hardware::PowerCoupler coupler_ = lyra::hardware::kHermesCoupler;
     void       resetPowerCalIfRescaled(const QString &modelKey);
-    bool       lastHardwarePtt_ = false;
+    lyra::tx::PttLine pttLine_;
     QString    currentBand_;
     int        defaultTrxAntenna_ = 1;
     int        rxAttenuationDb_ = 0;

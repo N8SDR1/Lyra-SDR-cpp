@@ -38,6 +38,7 @@ constexpr auto kKeyEnabled  = "tci/enabled";
 constexpr auto kKeyPort     = "tci/port";
 constexpr auto kKeyHost     = "tci/bind_host";
 constexpr auto kKeyRate     = "tci/rate_limit_ms";
+constexpr auto kKeyFrozen   = "tci/frozen_limit_s";
 constexpr auto kKeyInitial  = "tci/send_initial_state";
 constexpr auto kKeyEsdr3    = "tci/emulate_expertsdr3";
 constexpr auto kKeySunSdr   = "tci/emulate_sunsdr2";
@@ -286,6 +287,10 @@ TciServer::TciServer(Prefs *prefs, lyra::ipc::HL2Stream *stream,
     bindHost_          = s.value(QString::fromLatin1(kKeyHost),
                                  QStringLiteral("127.0.0.1")).toString();
     rateLimitMs_       = s.value(QString::fromLatin1(kKeyRate), 20).toInt();
+    frozenLimitS_      = qBound(lyra::tci::TciKeyWatch::kMinS,
+                                s.value(QString::fromLatin1(kKeyFrozen),
+                                        lyra::tci::TciKeyWatch::kDefaultS).toInt(),
+                                lyra::tci::TciKeyWatch::kMaxS);
     sendInitialState_  = s.value(QString::fromLatin1(kKeyInitial), true).toBool();
     // Default ON: JTDX / WSJT-X drop the socket unless protocol: is a
     // name they already know (ExpertSDR3). MSHV / Open SSTV accept any
@@ -308,6 +313,10 @@ TciServer::TciServer(Prefs *prefs, lyra::ipc::HL2Stream *stream,
     maintTimer_ = new QTimer(this);
     maintTimer_->setInterval(8000);
     connect(maintTimer_, &QTimer::timeout, this, &TciServer::onMaintenanceTick);
+    keyWatchTimer_ = new QTimer(this);
+    keyWatchTimer_->setInterval(lyra::tci::TciKeyWatch::kTickMs);
+    connect(keyWatchTimer_, &QTimer::timeout, this, &TciServer::onKeyWatchTick);
+    keyWatchClock_.start();
 
     // Trailing-edge flush for rate-limited broadcasts (A3): single-shot, armed
     // by broadcast() when it drops an update inside the rate-limit window.
@@ -576,6 +585,11 @@ void TciServer::setRateLimitMs(int ms) {
     rateLimitMs_ = qBound(0, ms, 1000);
     QSettings().setValue(QString::fromLatin1(kKeyRate), rateLimitMs_);
 }
+void TciServer::setFrozenLimitS(int s) {
+    frozenLimitS_ = qBound(lyra::tci::TciKeyWatch::kMinS, s,
+                           lyra::tci::TciKeyWatch::kMaxS);
+    QSettings().setValue(QString::fromLatin1(kKeyFrozen), frozenLimitS_);
+}
 void TciServer::setSendInitialState(bool on) {
     sendInitialState_ = on;
     QSettings().setValue(QString::fromLatin1(kKeyInitial), on);
@@ -622,6 +636,7 @@ bool TciServer::start() {
     const bool ok = server_->listen(addr, quint16(port_));
     if (ok) {
         maintTimer_->start();
+        keyWatchTimer_->start();
         bindError_.clear();
     } else {
         // Make the failure LOUD — port collisions were previously a silent
@@ -645,6 +660,8 @@ bool TciServer::start() {
 void TciServer::stop() {
     smeterTimer_->stop();
     maintTimer_->stop();
+    keyWatchTimer_->stop();
+    keyWatch_.clear();
     bindError_.clear();   // clean stop — no stale "port in use" left on screen
     // CODEX-P0 (2026-06-15) — release TX-audio ownership cleanly BEFORE the
     // owner sockets are deleteLater()'d below.  Without this, stop() (TCI
@@ -718,6 +735,18 @@ void TciServer::onNewConnection() {
                 this, &TciServer::onBinaryMessage);
         connect(ws, &QWebSocket::disconnected,
                 this, &TciServer::onClientDisconnected);
+        connect(ws, &QWebSocket::textMessageReceived, this, [this, ws]() {
+            keyWatch_.heard(ws, keyWatchClock_.elapsed());
+        });
+        connect(ws, &QWebSocket::binaryMessageReceived, this, [this, ws]() {
+            keyWatch_.heard(ws, keyWatchClock_.elapsed());
+        });
+        connect(ws, &QWebSocket::pong, this, [this, ws]() {
+            keyWatch_.answered(ws, keyWatchClock_.elapsed());
+        });
+        connect(ws, &QObject::destroyed, this,
+                [this](QObject *gone) { keyWatch_.forget(gone); });
+        ws->ping();
         clients_.append(ws);
         sendInit(ws);
         emit clientCountChanged(clients_.size());
@@ -1448,6 +1477,21 @@ void TciServer::onMaintenanceTick() {
     for (QWebSocket *ws : std::as_const(clients_))
         if (ws && ws->state() == QAbstractSocket::ConnectedState) ws->ping();
     pruneDeadClients();
+}
+
+void TciServer::onKeyWatchTick() {
+    QWebSocket *owner = keyOwner_ ? keyOwner_.data() : txAudioOwner_.data();
+    if (owner && !deskRelay_ && !(stream_ && stream_->moxRequested()))
+        owner = nullptr;                     // receiving: nothing to watch
+    if (keyWatch_.tick(owner, frozenLimitS_, keyWatchClock_.elapsed())) {
+        qWarning("[tci] the program that keyed TX has not answered for %d s - "
+                 "dropping TX and its connection", frozenLimitS_);
+        emit statusMessage(tr("TCI: the program that keyed TX stopped "
+                              "answering. TX dropped."));
+        owner->abort();   // -> onClientDisconnected drops TX
+        return;
+    }
+    if (owner) owner->ping();
 }
 
 QString TciServer::modulationsList() const {
@@ -2947,6 +2991,7 @@ void TciServer::dispatch(QWebSocket *ws, const QString &cmd,
             keyOwner_ = ws;
             keyOwnerMs_ = rateClock_.elapsed();
             stream_->setTuneEnabled(true);
+            stream_->keyedBy(QStringLiteral("a TCI program"));
             stream_->requestMox(true);
         } else {
             keyOwner_ = nullptr;

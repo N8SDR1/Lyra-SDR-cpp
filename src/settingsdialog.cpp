@@ -3,6 +3,9 @@
 #include "settingsdialog.h"
 
 #include "desk_link.h"
+#include "agcmemory.h"
+#include "phrotlearnbox.h"
+#include "powercurvebox.h"
 #include "eqmodel.h"
 #include "speechmodel.h"
 #include "combinatormodel.h"
@@ -142,6 +145,8 @@
 #include <QWidget>
 #include <QSettings>
 #include <QMap>
+
+#include "testcopy.h"
 
 #include <algorithm>
 #include <utility>
@@ -2199,6 +2204,17 @@ QWidget *SettingsDialog::buildNetworkTab() {
     form->addRow(tr("Rate limit:"), rate);
     connect(rate, QOverload<int>::of(&QSpinBox::valueChanged), tci_,
             [this](int ms) { tci_->setRateLimitMs(ms); });
+
+    auto *frozen = new QSpinBox(grp);
+    frozen->setRange(lyra::tci::TciKeyWatch::kMinS, lyra::tci::TciKeyWatch::kMaxS);
+    frozen->setSuffix(tr(" s"));
+    frozen->setValue(tci_->frozenLimitS());
+    frozen->setToolTip(tr("If a program puts Lyra in transmit and then freezes, "
+                          "Lyra stops transmitting after this many seconds "
+                          "without an answer from it."));
+    form->addRow(tr("Drop TX if the program freezes:"), frozen);
+    connect(frozen, QOverload<int>::of(&QSpinBox::valueChanged), tci_,
+            [this](int s) { tci_->setFrozenLimitS(s); });
 
     auto *initial = new QCheckBox(tr("Send full state to clients on connect"), grp);
     initial->setChecked(tci_->sendInitialState());
@@ -8729,6 +8745,23 @@ QWidget *SettingsDialog::buildPaGainTab() {
         connect(page, &QObject::destroyed, [trimLabels]() { delete trimLabels; });
     }
 
+    if (stream_) {
+        auto *pcGrp = new QGroupBox(tr("Power curve (per band)"), page);
+        auto *pcBox = new QVBoxLayout(pcGrp);
+        auto *pcText = new QLabel(
+            tr("Measures how many watts each Drive setting makes on the band you "
+               "are on.  It only measures: your Drive and Tune settings stay as "
+               "they are.  Calibrate the PWR meter for the band first.  Use a "
+               "dummy load, with the amplifier out of line."), pcGrp);
+        pcText->setWordWrap(true);
+        pcText->setProperty("paDir", true);
+        pcBox->addWidget(pcText);
+        auto *curve = new PowerCurveBox(pcGrp);
+        if (powerCurveSetup_) powerCurveSetup_(curve);
+        pcBox->addWidget(curve);
+        root->addWidget(pcGrp);
+    }
+
     root->addStretch(1);
 
     // Stage B — refresh the per-band "tuned" marks live (so the operator
@@ -9654,6 +9687,55 @@ QWidget *SettingsDialog::buildTxTab() {
                     if (enBox->isChecked() != on) enBox->setChecked(on);
                 });
         form->addRow(enBox);
+
+        // "My voice": a learned frequency instead of the standard 338 Hz.
+        auto *voice = new QCheckBox(grp);
+        voice->setToolTip(tr(
+            "On: the phase rotator runs at the frequency Lyra learned from "
+            "your voice.  Off: the standard 338 Hz.  What it learned is "
+            "kept either way."));
+        const auto showVoice = [this, voice]() {
+            const QSignalBlocker b(voice);
+            const double hz = stream_->phrotVoiceHz();
+            voice->setEnabled(hz > 0.0);
+            voice->setChecked(stream_->phrotVoiceOn());
+            voice->setText(hz > 0.0
+                ? tr("Use my voice's setting (%1 Hz)").arg(hz, 0, 'f', 0)
+                : tr("Use my voice's setting (not learned yet)"));
+        };
+        showVoice();
+        connect(voice, &QCheckBox::toggled, this, [this](bool on) {
+            stream_->setPhrotVoice(on, stream_->phrotVoiceHz());
+        });
+        connect(stream_, &lyra::ipc::HL2Stream::phrotVoiceChanged, voice, showVoice);
+        form->addRow(voice);
+
+        PhrotLearnBox::Links links;
+        links.nowHz = [this]() {
+            return stream_->phrotEnabled() ? stream_->phrotCornerHz() : 0.0;
+        };
+        links.use = [this](double hz) {
+            stream_->setPhrotVoice(true, hz);
+            stream_->setPhrotEnabled(true);
+        };
+        links.whyNot = [this]() -> QString {
+            if (prefs_ && prefs_->micSource() == QLatin1String("tci"))
+                return tr("The transmit audio comes from a TCI program now. Choose "
+                          "your mic first.");
+            const QString m = prefs_ ? prefs_->mode() : QString();
+            if (m.startsWith(QLatin1String("DIG")) || m.startsWith(QLatin1String("CW")))
+                return tr("Choose a voice mode first (SSB, AM or FM).");
+            return {};
+        };
+        links.band = [this]() {
+            lyra::tx::PhrotBand b;
+            if (prefs_) {
+                b.lowHz  = prefs_->txFilterLow();
+                b.highHz = prefs_->txBandwidth();
+            }
+            return b;
+        };
+        form->addRow(new PhrotLearnBox(std::move(links), grp));
 
         rightCol->addWidget(grp);   // §15.28 — AUDIO + GAIN column
     }
@@ -12453,6 +12535,22 @@ QWidget *SettingsDialog::buildDspTab() {
     grid->setColumnStretch(2, 1);
     outer->addWidget(box);
 
+    if (auto *mem = AgcMemory::instance()) {
+        auto *agcBox = new QGroupBox(tr("AGC"));
+        auto *agcLay = new QVBoxLayout(agcBox);
+        auto *chk = new QCheckBox(tr("Remember AGC for each band and mode"));
+        chk->setChecked(mem->enabled());
+        chk->setToolTip(tr(
+            "Each band keeps its own AGC speed, threshold and Auto setting "
+            "for SSB, CW, digital, AM, SAM, DSB and FM.  TX profiles then "
+            "leave AGC alone.  Off = one AGC setting everywhere."));
+        connect(chk, &QCheckBox::toggled, mem, &AgcMemory::setEnabled);
+        connect(mem, &AgcMemory::enabledChanged, chk,
+                [chk, mem]() { chk->setChecked(mem->enabled()); });
+        agcLay->addWidget(chk);
+        outer->addWidget(agcBox);
+    }
+
     // Why Lyra's DSP page is so much smaller than Thetis's "DSP → Options"
     // (heads off the "where are my buffer / filter-size / latency knobs?"
     // questions).
@@ -13908,6 +14006,50 @@ QWidget *SettingsDialog::buildBackupRestoreTab() {
                         lyra::dsp::WdspNative::wisdomFilePath())));
         }
     });
+
+    if (lyra::testcopy::isTestCopy()) {
+        auto *copyDesc = new QLabel(
+            tr("This test version keeps its own settings.  Use this to bring "
+               "over what you have changed in your normal Lyra since: bands, "
+               "profiles, power curves, AGC memory and layout.  Your normal "
+               "Lyra is only read, never changed."), recGrp);
+        copyDesc->setWordWrap(true);
+        bumpFont(copyDesc);
+        recV->addWidget(copyDesc);
+        auto *copyRow = new QHBoxLayout();
+        auto *copyBtn = new QPushButton(
+            tr("Copy settings from normal Lyra…"), recGrp);
+        copyRow->addWidget(copyBtn);
+        copyRow->addStretch(1);
+        recV->addLayout(copyRow);
+        connect(copyBtn, &QPushButton::clicked, this, [this]() {
+            if (QMessageBox::question(this, tr("Copy settings from normal Lyra"),
+                    tr("The settings of your normal Lyra replace the ones in "
+                       "this test version the next time you start it.\n\n"
+                       "PureSignal will be off, and Lyra waits for Start.\n\n"
+                       "A snapshot of this test version is saved first.\n\n"
+                       "Continue?"),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                != QMessageBox::Yes)
+                return;
+            const int keep = QSettings().value(
+                QLatin1String(lyra::backup::kKeepCount),
+                lyra::backup::kKeepCountDefault).toInt();
+            if (lyra::backup::saveSnapshot(tr("Before copy from normal Lyra"),
+                                           /*automatic=*/false, keep).isEmpty()) {
+                QMessageBox::warning(this, tr("Nothing was changed"),
+                    tr("The snapshot could not be saved, so nothing will be "
+                       "copied."));
+                return;
+            }
+            QSettings s;
+            s.setValue(QLatin1String(lyra::testcopy::kAgainKey), true);
+            s.sync();
+            refreshSnapshotList();
+            QMessageBox::information(this, tr("Ready to copy"),
+                tr("Close and reopen Lyra to copy the settings."));
+        });
+    }
 
     auto *resetDesc = new QLabel(
         tr("The panic button: put every Lyra setting back to how a fresh "

@@ -171,6 +171,13 @@ constexpr double kAutoAgcMaxGainCeilDb   = 120.0;  // dB; deskHPSDR's natural cl
 // runs knee ~-115 / ~111 dB on the Brick with no audio death, so the ceiling
 // is a runaway SAFETY bound, not the operating point.  120 matches deskHPSDR
 // SetRXAAGCTop clamp [-20,120]; the robust spectrum floor lands the knee.)
+// Offset for anyone who never set one.  0 (the old start) lifts the band noise
+// all the way to full output: about 106 dB max gain on a typical HF floor, a
+// loud hiss in headphones.  +25 gives about 81 dB.
+constexpr double kAutoAgcMarginDefaultDb = 25.0;
+constexpr double kAutoAgcMarginMinDb     = -30.0;
+constexpr double kAutoAgcMarginMaxDb     =  60.0;
+constexpr int    kAutoAgcHoldMs          = 1000;  // after a band jump
 constexpr double kAutoAgcFloorEmaAlpha   = 0.10;   // ~5 s TC at the 500 ms tick (deskHPSDR parity)
 constexpr double kAutoAgcFloorJumpDb     = 8.0;    // |floor-ema|>this => reseed (self-heal domain shift)
 constexpr double kAutoAgcKneeDeadbandDb  = 0.5;    // skip re-push if knee moves < this (anti-chatter)
@@ -725,9 +732,12 @@ WdspEngine::WdspEngine(WdspNative *wdsp, QObject *parent)
     agcThreshDb_ = std::clamp(
         s.value(QStringLiteral("dsp/agcThreshDb"), kAgcThreshDbFs).toDouble(),
         kAgcThreshMinDbFs, kAgcThreshMaxDbFs);
+    manualAgcThreshDb_ = agcThreshDb_;
     autoAgcThresh_ = s.value(QStringLiteral("dsp/autoAgcThresh"), false).toBool();
     autoAgcMarginDb_ = std::clamp(
-        s.value(QStringLiteral("dsp/autoAgcMargin"), 0.0).toDouble(), -30.0, 30.0);
+        s.value(QStringLiteral("dsp/autoAgcMargin"),
+                kAutoAgcMarginDefaultDb).toDouble(),
+        kAutoAgcMarginMinDb, kAutoAgcMarginMaxDb);
     anfEnabled_  = s.value(QStringLiteral("dsp/anfEnabled"), false).toBool();
     lmsEnabled_  = s.value(QStringLiteral("dsp/lmsEnabled"), false).toBool();
     lmsStrength_ = std::clamp(
@@ -4088,13 +4098,53 @@ void WdspEngine::setAgcThreshDb(double db)
 {
     // A manual threshold touch releases the latch (reference-faithful: any
     // manual AGC-T adjustment turns Auto off).
-    if (autoAgcThresh_) setAutoAgcThresh(false);
+    endAutoAgc();
     db = std::clamp(db, kAgcThreshMinDbFs, kAgcThreshMaxDbFs);
+    manualAgcThreshDb_ = db;
     const bool changed = (agcThreshDb_ != db);
     applyAgcThreshNoPersist(db);
     QSettings().setValue(QStringLiteral("dsp/agcThreshDb"), db);
     if (changed)
         emitLog(QStringLiteral("[wdsp] AGC threshold %1 dBFS").arg(db, 0, 'f', 0));
+}
+
+void WdspEngine::setManualAgcThreshDb(double db)
+{
+    manualAgcThreshDb_ = std::clamp(db, kAgcThreshMinDbFs, kAgcThreshMaxDbFs);
+}
+
+double WdspEngine::agcNoiseOffsetDb() const
+{
+    const double bwHz = std::max(1.0,
+        std::abs(passbandHighHz_ - passbandLowHz_));
+    const double rate = std::max(1.0, static_cast<double>(cfg_.inRate));
+    return 10.0 * std::log10(bwHz * kAgcThreshFftSize / rate);
+}
+
+void WdspEngine::setAgcSliderDb(double wantDb)
+{
+    if (std::isnan(agcMaxGainDb())) return;   // not running
+    wantDb = std::clamp(wantDb, -20.0, kAutoAgcMaxGainCeilDb);
+    // max gain = K - (threshold + noise offset); see kAutoAgcThreshTransferK.
+    if (autoAgcThresh_) {
+        // threshold = floor + margin - noise offset, so the offset drops out.
+        // Worked out from the floor, not from the gain in use, so dragging
+        // while transmitting or against a limit cannot pile up.
+        if (autoAgcFloorEma_ == 0.0) return;  // no noise reading yet
+        setAutoAgcMarginDb(std::round(
+            kAutoAgcThreshTransferK - wantDb - autoAgcFloorEma_));
+        return;
+    }
+    setAgcThreshDb(kAutoAgcThreshTransferK - wantDb - agcNoiseOffsetDb());
+    const double got = agcMaxGainDb();
+    if (!std::isnan(got) && std::abs(got - wantDb) >= 0.5)
+        setAgcThreshDb(agcThreshDb_ - (wantDb - got));
+}
+
+void WdspEngine::holdAutoAgc()
+{
+    autoAgcHoldUntilMs_ = QDateTime::currentMSecsSinceEpoch() + kAutoAgcHoldMs;
+    autoAgcEmaSeeded_ = false;
 }
 
 void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb)
@@ -4111,11 +4161,7 @@ void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb
     // No-persist: the auto-tracked knee is transient (only the operator's
     // manual value + the latch on/off flag persist).  Gated on an actual
     // change so a stable band doesn't re-log every re-track tick.
-    const double bwHz = std::max(1.0,
-        std::abs(passbandHighHz_ - passbandLowHz_));
-    const double rate = std::max(1.0, static_cast<double>(cfg_.inRate));
-    const double noiseOffset =
-        10.0 * std::log10(bwHz * kAgcThreshFftSize / rate);
+    const double noiseOffset = agcNoiseOffsetDb();
     // Max-gain ceiling as a knee LOWER-BOUND (red-team: the load-bearing fix).
     // max_gain = K - (thresh + noiseOffset) is affine slope -1, so
     // max_gain <= ceiling  <=>  thresh >= K - ceiling - noiseOffset.  Folding it
@@ -4131,6 +4177,8 @@ void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb
     // would chatter at the tick rate (the == short-circuit below rarely fires
     // with a continuously-moving EMA).
     if (std::abs(knee - agcThreshDb_) < kAutoAgcKneeDeadbandDb) return;
+    if (knee < agcThreshDb_
+        && QDateTime::currentMSecsSinceEpoch() < autoAgcHoldUntilMs_) return;
     applyAgcThreshNoPersist(knee);
     emitLog(QStringLiteral(
         "[wdsp] Auto AGC-T: floor %1 dBFS(raw) margin %2 - noiseOffset %3 "
@@ -4143,20 +4191,34 @@ void WdspEngine::applyAutoAgcThresh(double passbandFloorRawDbFs, double marginDb
 void WdspEngine::setAutoAgcThresh(bool on)
 {
     if (autoAgcThresh_ == on) return;
+    if (!on) {
+        // Back to the gain set by hand, before anyone hears that Auto ended.
+        applyAgcThreshNoPersist(manualAgcThreshDb_);
+        endAutoAgc();
+        return;
+    }
     autoAgcThresh_ = on;
     QSettings().setValue(QStringLiteral("dsp/autoAgcThresh"), on);
     emit autoAgcThreshChanged();
-    emitLog(QStringLiteral("[wdsp] Auto AGC-T %1")
-                .arg(on ? QStringLiteral("engaged (latched)")
-                        : QStringLiteral("released")));
+    emitLog(QStringLiteral("[wdsp] Auto AGC-T engaged (latched)"));
     // Engage: seed the EMA fresh then track immediately rather than waiting up
     // to 500 ms for the timer.
-    if (on) { autoAgcEmaSeeded_ = false; retrackAutoAgc(); }
+    autoAgcEmaSeeded_ = false;
+    retrackAutoAgc();
+}
+
+void WdspEngine::endAutoAgc()
+{
+    if (!autoAgcThresh_) return;
+    autoAgcThresh_ = false;
+    QSettings().setValue(QStringLiteral("dsp/autoAgcThresh"), false);
+    emit autoAgcThreshChanged();
+    emitLog(QStringLiteral("[wdsp] Auto AGC-T released"));
 }
 
 void WdspEngine::setAutoAgcMarginDb(double db)
 {
-    db = std::clamp(db, -30.0, 30.0);
+    db = std::clamp(db, kAutoAgcMarginMinDb, kAutoAgcMarginMaxDb);
     if (autoAgcMarginDb_ == db) return;
     autoAgcMarginDb_ = db;
     QSettings().setValue(QStringLiteral("dsp/autoAgcMargin"), db);
@@ -4210,7 +4272,12 @@ void WdspEngine::retrackAutoAgc()
     // the real bug fix).  Self-heal domain shifts (rate / mode / passband /
     // P1<->P2 / band all move the floor's value or meaning) by reseeding on a
     // large jump, so no external reset hooks are needed.
-    if (!autoAgcEmaSeeded_
+    const bool held =
+        QDateTime::currentMSecsSinceEpoch() < autoAgcHoldUntilMs_;
+    if (held) {
+        autoAgcFloorEma_  = floor;   // keep starting fresh until it settles
+        autoAgcEmaSeeded_ = false;
+    } else if (!autoAgcEmaSeeded_
         || std::abs(floor - autoAgcFloorEma_) > kAutoAgcFloorJumpDb) {
         autoAgcFloorEma_  = floor;
         autoAgcEmaSeeded_ = true;

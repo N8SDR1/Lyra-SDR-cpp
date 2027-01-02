@@ -98,6 +98,7 @@
 // #91 VOX — pure mic-RMS gate (hardware-free decision core).
 #include "tx/CwKeyerConfig.h"
 #include "tx/PaddleKey.h"
+#include "tx/PttLine.h"
 #include "tx/VoxDetector.h"
 #include "tx/VoxKeyGate.h"
 #include "tx/CwSwrDwell.h"
@@ -823,6 +824,7 @@ public:
         // for the same ALC ceiling).  Operator on/off, mirrors the
         // reference's Setup PHROT-enable checkbox.  Empty = no-op.
         std::function<void(bool)> setPhrotRun;
+        std::function<void(double)> setPhrotCorner;   // Hz
         // #107 — FM operator knobs.  setFmDeviation(Hz) → SetTXAFMDeviation;
         // setCtcssFreq(Hz) → SetTXACTCSSFreq; setCtcssRun(on) →
         // SetTXACTCSSRun.  Run is mode-gated (FM only) by applyCtcssRun().
@@ -1180,6 +1182,13 @@ public:
     double  levelerMaxGainLinear()  const { return levelerMaxGainLinear_;  }
     int     levelerDecayMs()        const { return levelerDecayMs_;        }
     bool    phrotEnabled()          const { return phrotEnabled_;          }
+    // "My voice": the learned rotator frequency (0 = never learned) and
+    // whether it is in use.  Not in use = the engine's standard 338 Hz.
+    double  phrotVoiceHz()          const { return phrotVoiceHz_;          }
+    bool    phrotVoiceOn()          const { return phrotVoiceOn_;          }
+    double  phrotCornerHz()         const {
+        return phrotVoiceOn_ && phrotVoiceHz_ > 0.0 ? phrotVoiceHz_ : kPhrotStandardHz;
+    }
     // §15.31 — ATT-on-TX operator surface getters.
     bool    attOnTxEnabled()        const { return attOnTxEnabled_;        }
     bool    rx2GroundOnTx()         const {
@@ -1463,6 +1472,18 @@ public slots:
     // Only while the tune carrier is armed; disarming it, however that
     // happens, gives the dial's frequency back.  0 = back to the dial now.
     void setSweepTxHz(quint32 hz);
+    // A drive of 0..255 on a band as what the radio is told, 0..1, after
+    // PA Gain.  The measured power curves are kept against this.
+    double drivePart(int raw, int band) const;
+    // The measured curve of a band, per radio, as saved text.
+    QString powerCurve(int band) const;
+    void    setPowerCurve(int band, const QString &json);   // empty = forget
+    // Drive and Tune shown in watts, and where the sliders end (0 = full
+    // power).  Per radio.  Display only: see drivewatts.h.
+    bool   driveInWatts() const;
+    void   setDriveInWatts(bool on);
+    double driveWattsTop() const;
+    void   setDriveWattsTop(double watts);
     bool sweepingTx() const {
         return sweepTxHz_.load(std::memory_order_relaxed) != 0;
     }
@@ -1619,6 +1640,10 @@ public:
         // Forward-compat: Cw lands with its subsystem, same pattern.
     };
     void requestMox(bool on, PttSource source);     // explicit
+    // Who is about to ask for transmit, for the log only ("TX: keyed by ...").
+    // Used by the next request and then forgotten.
+    Q_INVOKABLE void keyedBy(const QString &who) { keyedBy_ = who; }
+    void logPttHeldAtConnect();
 
     // Read the source of the currently-active (or most-recently-active)
     // PTT request.  Stable across the keydown/keyup transitions; gets
@@ -1725,6 +1750,7 @@ public slots:
     void setLevelerMaxGainLinear(double linear);
     void setLevelerDecayMs(int decay_ms);
     void setPhrotEnabled(bool on);   // #109 phase rotator on/off
+    void setPhrotVoice(bool on, double hz);   // hz 0 = nothing learned
     // §15.31 — ATT-on-TX enable + dB value.  Persist under tx/<key>,
     // emit the changed signal, and (if keyed right now) re-apply to the
     // wire live so the operator sees the effect mid-TX.
@@ -1972,6 +1998,8 @@ signals:
     // TX-0c-pa-drive — operator-tunable drive DAC level changed (via
     // Settings SpinBox or persistence reload).  Raw 0..255 wire value.
     void txDriveLevelChanged(int level);
+    // PA Gain, meter trim, a power curve or the watts display changed.
+    void powerCalChanged();
     // TX-0c-tune — tune-tone armed state changed (via TX panel button,
     // operator unarm, or the moxActiveChanged(false) safety auto-clear).
     void tuneEnabledChanged(bool on);
@@ -2023,6 +2051,7 @@ signals:
     void levelerMaxGainLinearChanged(double linear);
     void levelerDecayMsChanged(int decay_ms);
     void phrotEnabledChanged(bool on);   // #109 phase rotator
+    void phrotVoiceChanged();
     // §15.31 — ATT-on-TX operator surface.
     void attOnTxEnabledChanged(bool on);
     void rx2GroundOnTxChanged(bool on);
@@ -2193,6 +2222,7 @@ private:
     // to the WDSP TX channel.  Called from the operator toggle, every TX
     // mode change, and channel open.  Auto-OFF in DIGU/DIGL (mode 7/9).
     void applyPhrotRun();
+    void applyPhrotCorner();
     // Push the EFFECTIVE ALC ceiling and Leveler run.  In DIGU/DIGL (mode
     // 7/9) the ALC max gain is held at 1.0 or below, so it only limits
     // peaks over full scale, and the Leveler is off: both ride the gain of
@@ -2667,7 +2697,8 @@ private:
     // construction).  Replaces the prior `thread_local bool prev`
     // inside the wire-side `hw_ptt_sink` lambda; reference-
     // faithful "FSM polls prn->ptt_in on its own clock" posture.
-    bool                 lastHwPttLevel_ = false;
+    lyra::tx::PttLine    hwPttLine_;
+    QString              keyedBy_;   // see keyedBy()
     QTimer               hwPttTimer_;
 
     // ── #91 VOX ── all Qt-main-thread state (onVoxPoll sole owner)
@@ -2980,6 +3011,10 @@ private:
     // toggle just hands over control).  Forwarded to TxControl.setPhrotRun.
     static constexpr bool kDefaultPhrotEnabled = true;
     bool   phrotEnabled_          = kDefaultPhrotEnabled;
+    static constexpr double kPhrotStandardHz = 338.0;   // engine create-time value
+    double phrotVoiceHz_          = 0.0;
+    bool   phrotVoiceOn_          = false;
+    double phrotCornerSent_       = kPhrotStandardHz;   // what the engine runs now
     // §15.31 — ATT-on-TX operator surface.  Default ENABLED / 31 dB
     // (kAttOnTxDb) = the reference HL2 working posture.  Touched by the
     // Q_PROPERTY setters on the Qt main thread; the FSM reads them on

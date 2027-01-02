@@ -60,6 +60,20 @@ int main(int argc, char **argv) {
         CHECK(lyra::testcopy::importSettings(n, s, p) == -1);
         CHECK(s.value("a/num").toInt() == 9);
     }
+    {   // asked for again: normal settings win, test-only ones stay
+        put(r + "/T/snapshots/s.ini", "old"); put(r + "/T/clips/cq.wav", "mine");
+        QSettings n(ni, QSettings::IniFormat), s(ti, QSettings::IniFormat);
+        s.setValue("only/here", 5); s.setValue("tx/psArmed", true);
+        CHECK(lyra::testcopy::importSettings(n, s, p, true) == 9);
+        CHECK(s.value("a/num").toDouble() == 3.25);
+        CHECK(s.value("only/here").toInt() == 5);
+        CHECK(!s.value("tx/psArmed").toBool());
+        CHECK(!s.value("hw/autoStartOnLaunch").toBool());
+        CHECK(s.value("clips/dir").toString() == r + "/T/clips");
+        CHECK(get(r + "/T/snapshots/s.ini") == "snap");
+        CHECK(!QFile::exists(r + "/T/snapshots/s.ini.new"));
+        CHECK(get(r + "/T/clips/cq.wav") == "mine");
+    }
     CHECK(get(ni) == before);                       // normal Lyra untouched
     CHECK(get(r + "/myclips/cq.wav") == "cq");
     {   // no normal Lyra on this PC

@@ -129,6 +129,7 @@ void WaterfallIdController::fireOnce() {
     const int ms = stream_->pushWaterfallIdAudio(call, prefs_->wfIdLevel(), lsb);
     if (ms <= 0) { exitFlat(); return; }    // nothing rendered → undo the flat switch
     burstActive_ = true;
+    stream_->keyedBy(QStringLiteral("Waterfall ID"));
     stream_->requestMox(true);              // key — the TX pump paints the bridge burst
     unkey_->start(ms + 250);                // burst length + a short keyup tail
 }

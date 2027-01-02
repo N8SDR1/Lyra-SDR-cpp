@@ -106,6 +106,7 @@ signals:
 
 private:
     void setBaselineFromActive();
+    Profile captureForCompare() const;   // live state; AGC left out when per band
 
     ProfileBindings b_;
     ProfileStore    store_;

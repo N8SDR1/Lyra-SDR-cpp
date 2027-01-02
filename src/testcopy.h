@@ -15,7 +15,15 @@ struct Paths {
 
 // Returns how many settings were copied; -1 when nothing was done because the
 // test copy already has settings or the normal Lyra has none.
-int importSettings(QSettings &normal, QSettings &test, const Paths &p);
+// With again = true it copies over settings the test copy already has. What
+// only the test copy knows stays.
+int importSettings(QSettings &normal, QSettings &test, const Paths &p,
+                   bool again = false);
+
+// True in a test copy, false in normal Lyra.
+bool isTestCopy();
+// Set this key to copy the normal Lyra's settings again at the next start.
+inline constexpr char kAgainKey[] = "testCopy/importAgain";
 
 // Call right after the application name is set. Does nothing in normal Lyra.
 void runOnFirstStart();

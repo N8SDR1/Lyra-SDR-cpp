@@ -8,6 +8,7 @@
 #include "statusbus.h"
 #include "timesync.h"
 #include "bandmemory.h"
+#include "agcmemory.h"
 #include "genslots.h"
 #include "xvtrslots.h"
 #include "time_stations.h"
@@ -31,6 +32,7 @@
 #include "metermodel.h"
 #include "tunermemory.h"
 #include "profile/ProfileManager.h"  // complete type for setContextProperty(QObject*)
+#include "rig/RigScope.h"
 #include "profile/CompanionLauncher.h" // #193 launch digital app on explicit profile pick
 #include "appsstore.h"
 #include "webreceivers.h"
@@ -74,6 +76,8 @@
 #include "audioscopepanel.h"
 #include "chipmenu.h"
 #include "swrsweeppanel.h"
+#include "powercurvebox.h"
+#include "drivewatts.h"
 #include "panelrack.h"
 #include "usb_bcd.h"
 
@@ -928,6 +932,52 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         });
     }
 
+    // AGC per band and mode (optional).  After bandMemory_, so on a band
+    // change that band's mode is already in place when this looks.
+    if (auto *we = qobject_cast<lyra::dsp::WdspEngine *>(wdspEngine_)) {
+        auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+        AgcMemoryLinks l;
+        l.key = [this, st]() -> QString {
+            if (!st || (desk_ && desk_->attached()) || lyra::deskApplyQuiet())
+                return {};
+            const QString band = st->bandIdFor(st->rx1FreqHz());
+            return lyra::rig::scope::rigKey(QStringLiteral("agc_mem/"))
+                 + (band.isEmpty() ? QStringLiteral("other") : band)
+                 + QLatin1Char('/')
+                 + lyra::profile::ProfileManager::modeFamily(prefs_->mode());
+        };
+        l.speed          = [we]() { return we->agcMode(); };
+        l.setSpeed       = [we](const QString &m) { we->setAgcMode(m); };
+        l.thresholdDb    = [we]() { return we->agcThreshDb(); };
+        l.setThresholdDb = [we](double db) { we->setAgcThreshDb(db); };
+        l.autoOn         = [we]() { return we->autoAgcThresh(); };
+        l.setAutoOn      = [we](bool on) { we->setAutoAgcThresh(on); };
+        l.offsetDb       = [we]() { return we->autoAgcMarginDb(); };
+        l.setOffsetDb    = [we](double db) { we->setAutoAgcMarginDb(db); };
+        l.setManualThresholdDb = [we](double db) { we->setManualAgcThreshDb(db); };
+        // Ahead of the memory, so a recalled offset already sees the hold.
+        if (st)
+            connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, we,
+                    [we, st, last = qint64(st->rx1FreqHz())]() mutable {
+                const qint64 hz = st->rx1FreqHz();
+                if (std::abs(hz - last) >= 100000) we->holdAutoAgc();
+                last = hz;
+            });
+        agcMemory_ = new AgcMemory(std::move(l), this);
+        connect(prefs_, &Prefs::modeChanged, agcMemory_, &AgcMemory::onPlaceChanged);
+        if (st)
+            connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged,
+                    agcMemory_, &AgcMemory::onPlaceChanged);
+        for (auto sig : {&lyra::dsp::WdspEngine::agcModeChanged,
+                         &lyra::dsp::WdspEngine::autoAgcThreshChanged,
+                         &lyra::dsp::WdspEngine::autoAgcMarginDbChanged})
+            connect(we, sig, agcMemory_, &AgcMemory::onAgcChanged);
+        connect(we, &lyra::dsp::WdspEngine::agcThreshDbChanged, agcMemory_,
+                [this, we]() {
+            if (!we->autoAgcThresh()) agcMemory_->onAgcChanged();
+        });
+    }
+
     // Tuner panel — manual-ATU tuning memory (tracks the dial vs stored
     // Input/Output/Inductor points per antenna).  Pure UI + QSettings.
     tuner_ = new TunerMemory(qobject_cast<lyra::ipc::HL2Stream *>(stream_), this);
@@ -1748,6 +1798,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         // 0 if that override was cleared without rewriting the slider.
         if (!st->tuneEnabled())
             st->setTuneDriveOverride(-1);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteTune, this, [this, deskTxRefuse](bool on) {
@@ -1769,6 +1820,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         }
         desk_->setKeying(true);
         st->setTuneEnabled(true);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteTwoTone, this, [this, deskTxRefuse](bool on) {
@@ -1790,6 +1842,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         }
         desk_->setKeying(true);
         st->setTwoToneEnabled(true);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
     });
     connect(desk_, &DeskLink::remoteDigital, this, [this, deskTxLimit](bool on) {
@@ -1828,6 +1881,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
         if (tci_) tci_->armDeskDigitalInput();
         if (!st->tuneEnabled())
             st->setTuneDriveOverride(-1);
+        st->keyedBy(QStringLiteral("Remote"));
         st->requestMox(true);
         if (st->moxActive())
             desk_->sendDigitalState(true);
@@ -2396,7 +2450,7 @@ MainWindow::MainWindow(QObject *discovery, QObject *stream,
                 lyra::midi::MidiController::makeRig(t, [this](QString m) {
                     m.replace(QStringLiteral("MIDI: "), QStringLiteral("Shortcut: "));
                     statusBar()->showMessage(m, 6000);
-                }), this);
+                }, QStringLiteral("a keyboard shortcut")), this);
             connect(t.stream, &lyra::ipc::HL2Stream::moxActiveChanged, keys_,
                     [this](bool on) { if (!on) keys_->noteMoxOff(); });
             connect(qApp, &QGuiApplication::applicationStateChanged, keys_,
@@ -2700,7 +2754,30 @@ void MainWindow::dumpDockMinimums() {
     qInfo("[mins] wrote %s", qUtf8Printable(path));
 }
 
+void MainWindow::setUpDriveWatts() {
+    DriveWattsLinks l;
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    l.enabled = [st]() { return st && st->driveInWatts(); };
+    l.top     = [st]() { return st ? st->driveWattsTop() : 0.0; };
+    l.watts   = [this]() { return driveWattsNow(); };
+    driveWatts_ = new DriveWatts(std::move(l), this);
+    using S = lyra::ipc::HL2Stream;
+    if (st)
+        for (auto sig : {&S::powerCalChanged, &S::rx1FreqChanged, &S::rx2FreqChanged,
+                         &S::splitEnabledChanged, &S::runningChanged})
+            connect(st, sig, driveWatts_, &DriveWatts::refreshSoon);
+    if (p2Bridge_)
+        connect(p2Bridge_, &lyra::wire::P2RxBridge::runningChanged, driveWatts_,
+                &DriveWatts::refreshSoon);
+    if (prefs_)
+        for (auto sig : {&Prefs::modeChanged, &Prefs::digitalDriveEnabledChanged,
+                         &Prefs::digitalDrivePctChanged})
+            connect(prefs_, sig, driveWatts_, &DriveWatts::refreshSoon);
+    driveWatts_->refreshSoon();
+}
+
 QQuickWidget *MainWindow::makeQuick(const QString &qmlFile) {
+    if (!driveWatts_) setUpDriveWatts();
     auto *qw = new QQuickWidget(this);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     // Expose all four services to every panel; each binds what it uses.
@@ -2732,6 +2809,10 @@ QQuickWidget *MainWindow::makeQuick(const QString &qmlFile) {
         QStringLiteral("Status"), statusBus_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("BandMemory"), bandMemory_);
+    qw->rootContext()->setContextProperty(
+        QStringLiteral("AgcMemory"), agcMemory_);
+    qw->rootContext()->setContextProperty(
+        QStringLiteral("DriveWatts"), driveWatts_);
     qw->rootContext()->setContextProperty(
         QStringLiteral("Gen"), gen_);
     qw->rootContext()->setContextProperty(
@@ -3462,20 +3543,7 @@ void MainWindow::buildDocks() {
     if (auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_)) {
         auto *sw = new lyra::ui::SwrSweepPanel(this);
         lyra::ui::SwrSweepPanel::Host h;
-        h.radio.refuse = [this, st]() -> QString {
-            if (desk_ && desk_->deskSide())
-                return tr("The sweep runs at the shack, not from a remote desk.");
-            if (!radioRunning()) return tr("Start the radio first.");
-            if (p2Bridge_ && p2Bridge_->isRunning()
-                && (!p2Bridge_->txBenchArmed() || p2Bridge_->txFaultLatched()))
-                return tr("Transmit is not enabled for this radio.");
-            if (st->txInhibit()) return tr("TX Inhibit is on.");
-            if (st->keyRequested()) return tr("You are transmitting. Unkey first.");
-            if (st->splitEnabled()) return tr("Turn SPLIT off first.");
-            if (xvtr_ && xvtr_->matchingSlot(qint64(st->rx1FreqHz())) >= 0)
-                return tr("You are on a transverter band. Go to an HF band first.");
-            return {};
-        };
+        h.radio.refuse = [this]() { return whyNoTestCarrier(); };
         h.radio.carrier = [st](bool on) {
             if (st->tuneEnabled() == on) return;
             if (on) st->armSteadyTune();        // never pulses
@@ -3488,7 +3556,10 @@ void MainWindow::buildDocks() {
             if (st->tuneDriveOverride() != raw) st->setTuneDriveOverride(raw);
         };
         h.radio.txHz   = [st](quint32 hz) { st->setSweepTxHz(hz); };
-        h.radio.key    = [st](bool on) { st->requestMox(on); };
+        h.radio.key    = [st](bool on) {
+            st->keyedBy(QStringLiteral("SWR Sweep"));
+            st->requestMox(on);
+        };
         h.radio.wanted = [st]() { return st->moxRequested(); };
         h.radio.onAir  = [st]() { return st->moxActive(); };
         h.radio.fwdW   = [st]() { return st->fwdPowerCalW(); };
@@ -3952,6 +4023,149 @@ Full credits and reference notes: see the <i>Credits and References</i> section 
     });
 }
 
+// A carrier Lyra sends by itself goes through the checks the Tune button has.
+QString MainWindow::whyNoTestCarrier() const {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st) return tr("There is no radio.");
+    if (desk_ && desk_->deskSide())
+        return tr("This runs at the shack, not from a remote desk.");
+    if (!radioRunning()) return tr("Start the radio first.");
+    if (p2Bridge_ && p2Bridge_->isRunning()
+        && (!p2Bridge_->txBenchArmed() || p2Bridge_->txFaultLatched()))
+        return tr("Transmit is not enabled for this radio.");
+    if (st->txInhibit()) return tr("TX Inhibit is on.");
+    if (st->keyRequested()) return tr("You are transmitting. Unkey first.");
+    if (st->splitEnabled()) return tr("Turn SPLIT off first.");
+    if (xvtr_ && xvtr_->matchingSlot(qint64(st->rx1FreqHz())) >= 0)
+        return tr("You are on a transverter band. Go to an HF band first.");
+    return {};
+}
+
+// A band's power curve as it was saved; empty when there is none or it is damaged.
+static PowerCurveBox::Curve savedCurve(lyra::ipc::HL2Stream *st, int band) {
+    PowerCurveBox::Curve c;
+    const QJsonObject o = QJsonDocument::fromJson(st->powerCurve(band).toUtf8()).object();
+    c.when = QDateTime::fromString(o[QLatin1String("when")].toString(), Qt::ISODate);
+    for (const QJsonValue &v : o[QLatin1String("points")].toArray()) {
+        const QJsonArray a = v.toArray();
+        const lyra::tx::PowerPoint p{a[0].toInt(-1), a[1].toDouble(-1), a[2].toDouble(-1)};
+        if (a.size() != 3 || p.raw < 0 || p.raw > 255 || p.watts < 0.0 || p.part > 1.0
+            || p.part <= (c.points.empty() ? 0.0 : c.points.back().part))
+            return PowerCurveBox::Curve{};
+        c.points.push_back(p);
+    }
+    return c;
+}
+
+// Watts at every drive 0..255 on the band we transmit on, as things are now;
+// empty where percent is the honest thing to show.
+std::vector<double> MainWindow::driveWattsNow() const {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st || !radioRunning() || (desk_ && desk_->deskSide())) return {};
+    const bool split = st->splitEnabled();
+    const quint32 hz = split ? st->txFreqHz() : st->rx1FreqHz();
+    if (xvtr_ && xvtr_->matchingSlot(qint64(hz)) >= 0) return {};
+    // The HL2 sends CW past the fine power setting, so its CW watts differ.
+    if (!(p2Bridge_ && p2Bridge_->isRunning()) && st->txModeIsCw()) return {};
+    const int band = lyra::paPowerBandIndexForFreq(int(hz));
+    const auto curve = savedCurve(st, band).points;
+    if (curve.empty()) return {};
+    const int cut = prefs_ && prefs_->digitalDriveEnabled()
+                        && prefs_->mode().startsWith(QLatin1String("DIG"))
+                    ? prefs_->digitalDrivePct() : 100;
+    const double trim = st->pwrTrimForBand(band);
+    std::vector<double> w(256);
+    for (int r = 0; r < 256; ++r)
+        w[std::size_t(r)] = trim * lyra::tx::wattsAt(curve, st->drivePart(r * cut / 100, band));
+    return w;
+}
+
+void MainWindow::setUpPowerCurve(PowerCurveBox *box) {
+    auto *st = qobject_cast<lyra::ipc::HL2Stream *>(stream_);
+    if (!st) return;
+    PowerCurveBox::Host h;
+    h.radio.refuse = [this, st]() -> QString {
+        const QString no = whyNoTestCarrier();
+        if (!no.isEmpty()) return no;
+        if (!st->paEnabled()) return tr("Enable PA is off. Turn it on first.");
+        if (st->txModeIsCw()) return tr("Switch out of CW first.");
+        if (st->capArmed() && st->maxOutputW() > 0.0)
+            return tr("Turn off Enable Max cap first, or it holds the power down. "
+                      "Turn it on again before the amplifier goes back in line.");
+        if (st->psArmed()) return tr("Turn PureSignal off first.");
+        if (prefs_ && prefs_->digitalDriveEnabled()
+            && prefs_->mode().startsWith(QLatin1String("DIG")))
+            return tr("The digital drive reduction is on. Switch to SSB first.");
+        if (p2Bridge_ && p2Bridge_->isRunning() && !p2Bridge_->txOnAirValidated()
+            && p2Bridge_->txDriveLimitPercent() < 100)
+            return tr("The drive is limited to %1 % for this radio.")
+                       .arg(p2Bridge_->txDriveLimitPercent());
+        return {};
+    };
+    h.radio.carrier = [st](bool on) {
+        if (!on) {
+            if (st->tuneEnabled()) st->setTuneEnabled(false);
+            return;
+        }
+        st->armSteadyTune();                    // never pulses
+        // Marks the carrier as a test one, so the meter calibration and the
+        // Max cap do not learn from it.
+        st->setSweepTxHz(st->txFreqHz());
+    };
+    h.radio.drive = [st](int raw) {
+        if (st->tuneDriveOverride() == raw) return false;
+        st->setTuneDriveOverride(raw);          // only while the carrier is armed
+        return true;
+    };
+    h.part = [st](int raw, int band) { return st->drivePart(raw, band); };
+    h.dialBand = [st]() { return lyra::paPowerBandIndexForFreq(int(st->rx1FreqHz())); };
+    h.radio.part = [h](int raw) { return h.part(raw, h.dialBand()); };
+    h.radio.coarse = [this]() { return !(p2Bridge_ && p2Bridge_->isRunning()); };
+    h.radio.key    = [st](bool on) {
+        st->keyedBy(QStringLiteral("the power curve measurement"));
+        st->requestMox(on);
+    };
+    h.radio.wanted = [st]() { return st->moxRequested(); };
+    h.radio.onAir  = [st]() { return st->moxActive(); };
+    h.radio.fwdW   = [st]() { return st->fwdPowerW(); };
+    h.radio.revW   = [st]() { return st->revPowerW(); };
+    h.radio.protection = [st]() {
+        return st->swrProtectTripped() ? st->swrProtectReason() : QString();
+    };
+    h.trim  = [st](int band) { return st->pwrTrimForBand(band); };
+    h.curve = [st](int band) { return savedCurve(st, band); };
+    h.save = [st](int band, const PowerCurveBox::Curve &c) {
+        if (c.points.empty()) { st->setPowerCurve(band, {}); return; }
+        QJsonArray a;
+        for (const auto &p : c.points) a.append(QJsonArray{p.raw, p.part, p.watts});
+        st->setPowerCurve(band, QString::fromUtf8(QJsonDocument(QJsonObject{
+            {QStringLiteral("when"), c.when.toString(Qt::ISODate)},
+            {QStringLiteral("points"), a}}).toJson(QJsonDocument::Compact)));
+    };
+    h.inWatts    = [st]() { return st->driveInWatts(); };
+    h.setInWatts = [st](bool on) { st->setDriveInWatts(on); };
+    h.top        = [st]() { return st->driveWattsTop(); };
+    h.setTop     = [st](double w) { st->setDriveWattsTop(w); };
+    h.driveRaw = [st]() { return st->txDriveLevel(); };
+    h.tuneRaw  = [this, st]() {
+        const int m = prefs_ ? int(prefs_->tuneDriveMode()) : 0;
+        return m == Prefs::TuneDriveTune    ? qRound(prefs_->tuneDrivePct() * 2.55)
+             : m == Prefs::TuneDriveFixed   ? qRound(prefs_->fixedTuneDrivePct() * 2.55)
+                                            : st->txDriveLevel();
+    };
+    h.confirm = [box](const QString &text) {
+        QMessageBox ask(QMessageBox::Warning, tr("Power curve"), text, QMessageBox::NoButton, box);
+        auto *go = ask.addButton(tr("Transmit"), QMessageBox::AcceptRole);
+        ask.setDefaultButton(ask.addButton(QMessageBox::Cancel));
+        ask.exec();
+        return ask.clickedButton() == go;
+    };
+    box->setHost(std::move(h));
+    connect(st, &lyra::ipc::HL2Stream::moxIntentPulse, box, &PowerCurveBox::onKeyIntent);
+    connect(st, &lyra::ipc::HL2Stream::rx1FreqChanged, box, &PowerCurveBox::onDialMoved);
+    if (prefs_) connect(prefs_, &Prefs::modeChanged, box, &PowerCurveBox::onDialMoved);
+}
+
 void MainWindow::ensureSettingsDialog() {
     // Constructed once, kept hidden.  The shell is cheap (lazy tabs);
     // each page is built on first visit after the dialog paints.
@@ -3964,6 +4178,7 @@ void MainWindow::ensureSettingsDialog() {
             voiceKeyer_, recorder_, converter_,
             profiles_, companion_, serialPtt_, serialCwKey_, catServers_,
             p2Bridge_, desk_, qrv_, midi_, keys_, this);
+        settingsDlg_->setPowerCurveSetup([this](PowerCurveBox *b) { setUpPowerCurve(b); });
         connect(settingsDlg_, &SettingsDialog::openQrvPanelRequested,
                 this, &MainWindow::showQrvPanel);
         // Opening a radio whose per-rig profile differs from the active rig
@@ -7395,6 +7610,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                 const bool inDialog = fw && qobject_cast<QDialog *>(fw->window());
                 if (!isEditableFocus(fw) && !inDialog
                     && !QApplication::activePopupWidget()) {
+                    st->keyedBy(QStringLiteral("the space bar"));
                     st->requestMox(true);        // key ON
                     spaceConsumedPress_ = true;
                     return true;

@@ -608,8 +608,7 @@ public:
     // One-shot Auto: set the knee from the measured passband noise floor
     // (WDSP-dBFS raw, from MeterModel.noiseFloorWdspRawDbFs()) + marginDb.
     // Subtracts the per-bin noise_offset (WDSP re-adds it internally), so
-    // the effective knee lands on the floor + margin.  marginDb 0 matches
-    // the reference's default (knee on the floor).
+    // the effective knee lands on the floor + margin.
     Q_INVOKABLE void applyAutoAgcThresh(double passbandFloorRawDbFs,
                                         double marginDb);
     // Latching Auto AGC-T.  autoAgcThresh() is the live on/off state.
@@ -621,6 +620,14 @@ public:
     // Offset (dB) the latch anchors above the floor.  Persisted; re-tracks
     // immediately when the latch is engaged.  +ve lowers the AGC max-gain.
     Q_INVOKABLE void setAutoAgcMarginDb(double db);
+    // AGC slider: the wanted max gain (-20..120 dB).  Auto off = moves the
+    // threshold; Auto on = moves the offset, and Auto stays on.
+    Q_INVOKABLE void setAgcSliderDb(double wantDb);
+    // The threshold Auto gives back when it is turned off.
+    void setManualAgcThreshDb(double db);
+    // A jump to another band: Auto may only lower the gain until the noise
+    // reading has settled, then starts fresh.
+    void holdAutoAgc();
     // Resulting AGC max-gain (WDSP GetRXAAGCTop); NaN when not running.  The
     // reference-comparable number to dial the offset against.
     double agcMaxGainDb() const;
@@ -1272,6 +1279,8 @@ private:
     // Clamp/store/push agcThreshDb_ + emit, WITHOUT persisting to QSettings.
     // The no-persist core of setAgcThreshDb; the latch timer uses this.
     void applyAgcThreshNoPersist(double db);
+    double agcNoiseOffsetDb() const;   // passband vs one FFT bin, dB
+    void endAutoAgc();                 // Auto off, threshold left as it is
     void ensureCwScpLocal();    // lazy load of scp_local.txt (GUI thread)
     // Push ANF (auto-notch) + LMS (line enhancer) run/vals.  No-op when
     // closed; channel-parameterized for RX2 reuse.
@@ -1553,7 +1562,9 @@ private:
     // latch is engaged.  agcFloorProvider_ is injected at wire-up.  Margin 0
     // matches the reference (knee on the measured floor).
     bool    autoAgcThresh_    = false;
-    double  autoAgcMarginDb_  = 0.0;
+    double  autoAgcMarginDb_  = 25.0;     // see kAutoAgcMarginDefaultDb
+    double  manualAgcThreshDb_ = -100.0;  // last threshold set by hand
+    qint64  autoAgcHoldUntilMs_ = 0;      // band jump, see holdAutoAgc()
     QTimer  autoAgcTimer_;
     std::function<double()> agcFloorProvider_;
     // Auto AGC-T stabilization (2026-09-10, deskHPSDR-informed + 2 red-team):

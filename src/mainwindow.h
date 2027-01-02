@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <vector>
 #include <QHash>
 #include <QImage>
 #include <QMainWindow>
@@ -57,6 +58,7 @@ class TunerMemory;
 
 class Prefs;
 class SettingsDialog;
+class PowerCurveBox;
 class Help;
 class HelpHint;
 class HelpCard;
@@ -69,6 +71,8 @@ class BandPlan;
 class StatusBus;
 class TimeSync;
 class BandMemory;
+class AgcMemory;
+class DriveWatts;
 class GenSlots;
 class XvtrSlots;
 class TimeStations;
@@ -345,6 +349,10 @@ private:
     void importSettings();
     void restoreBackup(const QString &path);
     void relaunch();
+    QString whyNoTestCarrier() const;   // SWR sweep, power curve; empty = may transmit
+    void setUpPowerCurve(PowerCurveBox *box);
+    std::vector<double> driveWattsNow() const;
+    void setUpDriveWatts();
     void ensureSettingsDialog();   // construct settingsDlg_ if needed (lazy tabs; no startup warmup)
     void openSettings();
     void showQrvPanel();
@@ -494,6 +502,8 @@ private:
     StatusBus                  *statusBus_ = nullptr; // transient status messages (QML+C++)
     int                         lastBandState_ = -1;  // -1 unknown / 0 out-of-band / 1 in-band
     TimeSync                   *timeSync_ = nullptr;  // NTP clock-drift check
+    DriveWatts                 *driveWatts_ = nullptr; // Drive / Tune sliders in watts (optional)
+    AgcMemory                  *agcMemory_ = nullptr; // AGC per band + mode (optional)
     BandMemory                 *bandMemory_ = nullptr;// per-band mode/dB-range memory
     GenSlots                   *gen_ = nullptr;       // GEN1/2/3 general-coverage slots
     XvtrSlots                  *xvtr_ = nullptr;      // Band-dock transverter slots

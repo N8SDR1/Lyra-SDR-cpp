@@ -18,6 +18,8 @@ digital-mode ALC / Leveler hold-off landed in v0.25.36.
 **v0.25.56** fixes a crash when changing the Rate and shows finer panadapter detail as you zoom.
 **v0.25.57** adds instant replay, playback of recordings and recording of your own TX audio, and fixes low power readings on ANAN-7000DLE / 8000DLE class radios.
 **v0.25.22** remains the return point.
+**In test now:** Drive and Tune in watts, pulsed tune, AGC for each band and mode, Learn my voice, SWR Sweep, KiwiSDR inside Lyra, Send on air, Audio Scope, WDSP 2.2 and DIV AUTO. See **[Test Version](Test-Version)**.
+**In the next test version:** AGC gain slider, a better Auto AGC, and a PTT that is already on at connect no longer transmits.
 **Next:** G2 on-air validation, then Linux.
 **macOS stays a separate branch** (`macos-port`);
 it is not merged into the Windows tree. Brent tracks trunk into that
